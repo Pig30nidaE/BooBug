@@ -1,0 +1,122 @@
+{
+  "name": "boobug-studio",
+  "publisher": "boobug",
+  "displayName": "BooBug Dungeon",
+  "description": "Explore a local C program with Clang and LLDB.",
+  "version": "0.3.0",
+  "engines": {
+    "vscode": "^1.99.0"
+  },
+  "main": "./workbench/extension.cjs",
+  "activationEvents": [
+    "onStartupFinished",
+    "onDebugResolve:boobug-lldb",
+    "onLanguage:c"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Compiling and running local C programs requires workspace trust."
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "boobug.openMap",
+        "title": "Open Dungeon",
+        "icon": "$(symbol-namespace)",
+        "category": "BooBug"
+      },
+      {
+        "command": "boobug.build",
+        "title": "Build C Project",
+        "category": "BooBug"
+      },
+      {
+        "command": "boobug.debug",
+        "title": "Debug C Project",
+        "category": "BooBug"
+      },
+      {
+        "command": "boobug.sample",
+        "title": "Open Sample Project",
+        "category": "BooBug"
+      },
+      {
+        "command": "boobug.leaks",
+        "title": "Check Memory at Exit",
+        "category": "BooBug"
+      },
+      {
+        "command": "boobug.requestEdit",
+        "title": "Request Function Edit",
+        "category": "BooBug"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "boobug.openMap",
+          "when": "resourceLangId == c",
+          "group": "navigation@5"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "BooBug",
+      "properties": {
+        "boobug.sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "description": "C translation units relative to the project folder. Leave empty to discover regular sources. Textually included C files are compiled through their parent."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "workbench.startupEditor": "none",
+      "workbench.secondarySideBar.defaultVisibility": "hidden",
+      "workbench.colorTheme": "Dark Modern",
+      "debug.openDebug": "openOnDebugBreak",
+      "workbench.editor.enablePreview": false
+    },
+    "debuggers": [
+      {
+        "type": "boobug-lldb",
+        "label": "BooBug · Clang / LLDB",
+        "languages": [
+          "c"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Translation units relative to the folder."
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "boobug-lldb",
+            "request": "launch",
+            "name": "Debug C project"
+          }
+        ]
+      }
+    ]
+  }
+}

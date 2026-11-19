@@ -1,0 +1,27 @@
+{
+  "name": "boobug",
+  "displayName": "BooBug",
+  "description": "Local C dungeon debugger",
+  "version": "0.2.0",
+  "main": "desktop/main.cjs",
+  "scripts": {
+    "start": "node workbench/start.mjs",
+    "art": "node art/render.mjs",
+    "build": "node workbench/package.mjs",
+    "package:mac": "node workbench/package.mjs",
+    "verify:desktop": "node scripts/workbench-acceptance.cjs"
+  },
+  "dependencies": {
+    "tree-sitter-c": "0.24.1",
+    "web-tree-sitter": "0.26.3"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.0",
+    "electron": "45.4.1",
+    "esbuild": "0.28.2",
+    "monaco-editor": "0.52.2",
+    "pixelbolt": "0.18.0",
+    "playwright-core": "1.65.1"
+  },
+  "productName": "BooBug"
+}
