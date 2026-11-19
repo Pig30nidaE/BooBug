@@ -112,8 +112,8 @@ TypeScript 웹 앱 하나. 화면은 왼쪽 코드 에디터, 오른쪽 2D 탑�
 
 ## 문서
 
-- `docs/design_live_sync.md` — Live Sync 설계
-- `docs/tasks_2.2.md` — 2.2 작업 목록
+- `.kiro/specs/live-sync/design.md` — Live Sync 설계
+- `.kiro/specs/live-sync/tasks.md` — 2.2 작업 목록
 - `CONTRIBUTING.md` — 부품별 폴더, 담당, 로컬 환경. 규칙은 README의 협업 규칙을 따른다
 
 ## 협업 규칙
@@ -223,15 +223,15 @@ Biome 설정은 `biome.json`에 있다(T1에서 만든다). 아래 "켜야 함",
 | G2 | 브랜치 이름: `종류/짧은-설명`. 종류는 feat, fix, refactor, test, docs, chore. 예: `feat/patch-preview` | 아니요 |
 | G3 | 커밋 메시지는 Conventional Commits: `종류(범위): 요약`. 요약은 명령형, 50자 이하. 예: `feat(live-sync): add patch commit` | 아니요 |
 | G4 | PR은 작게. 바뀐 줄이 대략 400줄을 넘으면(`pnpm-lock.yaml`·생성 파일 제외) 나눈다 | 아니요 |
-| G5 | PR 설명에 무엇을, 왜(`docs/tasks_*.md`의 작업 번호), 어떻게 확인하는지 적는다. 화면 변경은 캡처나 짧은 녹화를 붙인다 | 아니요 |
+| G5 | PR 설명에 무엇을, 왜(`.kiro/specs/*/tasks.md`의 작업 번호), 어떻게 확인하는지 적는다. 화면 변경은 캡처나 짧은 녹화를 붙인다 | 아니요 |
 | G6 | 상대방이 승인한 뒤 squash merge로 합친다 | 아니요 |
 
 ### Kiro 규칙
 
 | ID | 규칙 |
 |---|---|
-| K1 | 새 모듈이나 큰 기능은 설계(`docs/design_*.md`)와 작업 목록(`docs/tasks_*.md`)을 먼저 만든다 |
-| K2 | 작업을 끝낸 PR에서 `docs/tasks_*.md`의 해당 작업 상태도 같이 바꾼다 |
+| K1 | 새 모듈이나 큰 기능은 설계(`.kiro/specs/*/design.md`)와 작업 목록(`.kiro/specs/*/tasks.md`)을 먼저 만든다 |
+| K2 | 작업을 끝낸 PR에서 `.kiro/specs/*/tasks.md`의 해당 작업 상태도 같이 바꾼다 |
 | K3 | Kiro가 만든 코드도 같은 규칙을 따른다. 작성자가 직접 읽고 이해한 뒤 PR을 올린다 |
 
 ## 시작하기

@@ -4,14 +4,14 @@
 
 ## 왜
 
-<!-- docs/tasks_*.md의 작업 번호. 예) Task 2.2 / T7 -->
+<!-- .kiro/specs/*/tasks.md의 작업 번호. 예) Task 2.2 / T7 -->
 
 ## 어떻게 확인했나
 
 - [ ] `pnpm check` 통과
 - [ ] 직접 실행해 봄 (`pnpm dev`)
 - [ ] 화면이 바뀌면 캡처나 짧은 녹화 첨부
-- [ ] 작업이 끝났으면 `docs/tasks_*.md` 상태도 바꿈
+- [ ] 작업이 끝났으면 `.kiro/specs/*/tasks.md` 상태도 바꿈
 
 ## 계약 변경
 

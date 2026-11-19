@@ -1,6 +1,6 @@
 # Tasks: 2.2 게임 내 수정 → 코드 에디터 + 실행 프로그램 반영
 
-기준 설계: `design_live_sync.md` (Live Sync). 괄호 안 숫자는 설계 문서의 장 번호다.
+기준 설계: `design.md` (Live Sync). 괄호 안 숫자는 설계 문서의 장 번호다.
 
 ## 0. 범위
 
