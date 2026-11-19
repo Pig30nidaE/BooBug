@@ -118,7 +118,7 @@ TypeScript 웹 앱 하나. 화면은 왼쪽 코드 에디터, 오른쪽 2D 탑�
 - `.kiro/specs/live-sync/tasks.md` — 2.2 작업 목록
 - `CONTRIBUTING.md` — 부품별 폴더, 담당, 로컬 환경. 규칙은 README의 협업 규칙을 따른다
 - `.kiro/steering/` — Kiro가 읽는 안내. 늘: 제품, 기술, 구조, 결정, 팀 규칙. `src/` 파일 작업 때: Live Sync spec
-- `.kiro/hooks/` — Kiro hook. G1 main 보호, 저장한 파일 Biome 검사, tsc 타입 검사(T1까지 꺼 둠)
+- `.kiro/hooks/` — Kiro hook. G1 main 보호, G7 force push 금지, 저장한 파일 Biome 검사, tsc 타입 검사(T1까지 꺼 둠)
 
 ## 협업 규칙
 
@@ -198,7 +198,7 @@ Biome 설정은 `biome.json`에 있다(T1에서 만든다). 아래 "켜야 함",
 
 | 도구로 안 되는 규칙 | 맡는 곳 |
 |---|---|
-| A4, S1, S3의 모듈 상수, S4의 PascalCase `.ts` 클래스 확인, S7, S10의 C 파일, S9, Q1–Q4, C1–C3, G1–G6, K1–K3 | PRoof 모델 검사기 |
+| A4, S1, S3의 모듈 상수, S4의 PascalCase `.ts` 클래스 확인, S7, S10의 C 파일, S9, Q1–Q4, C1–C3, G1–G7, K1–K3 | PRoof 모델 검사기 |
 
 ### 공통 계약 규칙
 
@@ -219,13 +219,19 @@ Biome 설정은 `biome.json`에 있다(T1에서 만든다). 아래 "켜야 함",
 | Q3 | live-sync/의 안정 ID와 패치 위치 계산은 속성 기반 테스트(fast-check)가 통과해야 한다 | `src/live-sync/**` | 아니요 |
 | Q4 | 테스트는 동작을 확인해야 한다. 단언이 없거나 반환값에 `toBeDefined()`만 하는 테스트는 위반 | `**/__tests__/**`, `**/*.test.ts` | 아니요 |
 
-### 브랜치·커밋·PR 규칙
+### 브랜치·커밋 규칙
 
 | ID | 규칙 | 자동 수정 |
 |---|---|---|
 | G1 | main에 직접 커밋하지 않는다 | 아니요 |
 | G2 | 브랜치 이름: `종류/짧은-설명`. 종류는 feat, fix, refactor, test, docs, chore. 예: `feat/patch-preview` | 아니요 |
 | G3 | 커밋 메시지는 Conventional Commits: `종류(범위): 요약`. 요약은 명령형, 50자 이하. 예: `feat(live-sync): add patch commit` | 아니요 |
+| G7 | force push는 어떤 경우에도 하지 않는다(`-f`, `--force`, `--force-with-lease`, `+` refspec 모두). 이미 push한 커밋은 새 커밋이나 `git revert`로 바로잡는다 | 아니요 |
+
+### PR 규칙
+
+| ID | 규칙 | 자동 수정 |
+|---|---|---|
 | G4 | PR은 작게. 바뀐 줄이 대략 400줄을 넘으면(`pnpm-lock.yaml`·생성 파일 제외) 나눈다 | 아니요 |
 | G5 | PR 설명에 무엇을, 왜(`.kiro/specs/*/tasks.md`의 작업 번호), 어떻게 확인하는지 적는다. 화면 변경은 캡처나 짧은 녹화를 붙인다 | 아니요 |
 | G6 | 상대방이 승인한 뒤 squash merge로 합친다 | 아니요 |

@@ -92,6 +92,13 @@ function currentBranch(dir) {
   }
 }
 
+// -f, --force, --force-with-lease[=...], --force-if-includes, and short clusters like -uf.
+function isForceOption(arg) {
+  if (arg === "--force" || arg === "--force-if-includes") return true;
+  if (arg === "--force-with-lease" || arg.startsWith("--force-with-lease=")) return true;
+  return /^-[A-Za-z]*f[A-Za-z]*$/.test(arg);
+}
+
 function normalizeRef(ref, branch) {
   let r = ref.replace(/^\+/, "");
   if (r === "HEAD" || r === "@") r = branch;
@@ -134,10 +141,18 @@ export function checkGit(words, dir, branchOf = currentBranch) {
         j += 1;
         continue;
       }
+      if (isForceOption(a)) {
+        return `G7: force push는 어떤 경우에도 하지 않는다 (${a}). 새 커밋이나 git revert로 바로잡는다.`;
+      }
       if (a.startsWith("-")) continue;
       positional.push(a);
     }
     const refspecs = positional.slice(1);
+    for (const spec of refspecs) {
+      if (spec.startsWith("+")) {
+        return `G7: force push는 어떤 경우에도 하지 않는다 (${spec}). 새 커밋이나 git revert로 바로잡는다.`;
+      }
+    }
     if (refspecs.length === 0) {
       if (branch === PROTECTED) {
         return "G1: main에서 인자 없는 git push는 main을 올린다. 기능 브랜치에서 push한다.";
