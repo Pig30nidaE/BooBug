@@ -28,6 +28,7 @@
       </button>
       <div class="header-actions">
         <span id="mode" class="execution-state" role="status"></span>
+        <input id="programArgs" type="text" aria-label="Program arguments" placeholder="Arguments" title='Program arguments, e.g. input.txt "two words"' spellcheck="false" autocomplete="off" />
         <button id="run" data-icon="play" data-tip="Start debugging · F5">Debug</button
         ><button
           id="livePause"
@@ -327,6 +328,7 @@
             Save
           </button>
         </div>
+        <div id="sourceEmpty" class="source-empty">Open a file from the project to start editing.</div>
         <div id="codeEditor" data-worker="{{WORKER}}"></div>
         <div class="editor-status">
           <span id="sourceCursor">Ln 1, Col 1</span><span>C / UTF-8</span
@@ -402,7 +404,7 @@
         <h1 id="welcomeTitle">Choose your workspace</h1>
         <div class="layout-options">
           <button id="chooseDungeon" class="layout-option">
-            <strong>Dungeon</strong
+            <strong>BooBug IDE</strong
             ><small>Dungeon and source side by side</small></button
           ><button id="chooseCode" class="layout-option">
             <strong>VS Code Style</strong
@@ -423,7 +425,7 @@
       </div>
       <label for="layoutMode">Workspace layout</label
       ><select id="layoutMode">
-        <option value="dungeon">Custom Dungeon IDE</option>
+        <option value="dungeon">BooBug IDE</option>
         <option value="code">VS Code Style</option>
       </select>
       <label for="editorSize"

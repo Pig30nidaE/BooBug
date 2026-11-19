@@ -69,7 +69,7 @@
           "type": "string",
           "scope": "window",
           "enum": ["dungeon","code"],
-          "enumItemLabels": ["Custom Dungeon IDE", "VS Code Style"],
+          "enumItemLabels": ["BooBug IDE", "VS Code Style"],
           "enumDescriptions": ["Map on the left with a floating file explorer.", "Native Explorer and editor with the map on the right."],
           "default": "code",
           "description": "Choose the workspace layout."

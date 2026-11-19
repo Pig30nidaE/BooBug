@@ -10,6 +10,30 @@ const { Trace } = require('./trace.cjs');
 const { workspaceLayout } = require('./layout.cjs');
 const { sourceHost } = require('./source-host.cjs');
 
+function programArguments(text) {
+  const args = [];
+  let word = '', quote = '', started = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (!quote && /\s/.test(ch)) {
+      if (started) args.push(word);
+      word = '';
+      started = false;
+      continue;
+    }
+    started = true;
+    if (quote && ch === quote) quote = '';
+    else if (!quote && (ch === '"' || ch === "'")) quote = ch;
+    else if (ch === '\\' && quote !== "'" && (!quote || ['"', '\\'].includes(text[i + 1]))) {
+      if (++i === text.length) throw Error('Program arguments end with an unfinished escape.');
+      word += text[i];
+    } else word += ch;
+  }
+  if (quote) throw Error('Close the quote in Program arguments.');
+  if (started) args.push(word);
+  return args;
+}
+
 function activate(context) {
   const { window, workspace, commands, debug, Uri } = vscode;
   const out = window.createOutputChannel('BooBug');
@@ -54,6 +78,7 @@ function activate(context) {
   let captures = [],
     run = 0,
     selectedObject;
+  let argumentText = '';
   let browsingRoot;
   const browsing = new Map(), folders = new Map();
   const layout = workspaceLayout(context, () => panel, (editor) => {
@@ -65,13 +90,14 @@ function activate(context) {
   }, () => source.native(vscode.ViewColumn.One));
   keep(layout);
   const post = (msg) => panel?.webview.postMessage(msg);
-  const source = sourceHost(post, rootFolder, (file, line) => {
+  const source = sourceHost(post, rootFolder, async (file, line) => {
+    await selectAnalysisFile(file);
     const room = rooms.find(r => !r.scope && r.file === file && r.start <= line && line <= r.end);
     if (room && room.name !== selected) {
       selected = room.name;
       post({ type: 'selection', fn: selected });
     }
-  });
+  }, (doc) => project?.files.includes(doc.fileName));
   let consoleText = '';
   function output(text) {
     consoleText = (consoleText + text).slice(-32000);
@@ -95,6 +121,7 @@ function activate(context) {
   const contents = (file) =>
     docAt(file)?.getText() ?? fs.readFile(file, 'utf8');
   let chosenSources,
+    standaloneFile,
     preparing = false;
   function rootFolder() {
     const folder =
@@ -106,6 +133,20 @@ function activate(context) {
     if (file?.scheme === 'file' && /\.[ch]$/.test(file.fsPath))
       return path.dirname(file.fsPath);
     return project?.root;
+  }
+  async function selectAnalysisFile(file) {
+    if (typeof file !== 'string' || !file.endsWith('.c')) return;
+    const next = workspace.getWorkspaceFolder(Uri.file(file)) ? undefined : file;
+    if (next === standaloneFile) return;
+    standaloneFile = next;
+    chosenSources = undefined;
+    clearTimeout(timer);
+    scan?.abort();
+    if (active) await debug.stopDebugging(active.session);
+    await refresh();
+    consoleText = '';
+    output('');
+    setState('ready');
   }
   function paint() {
     for (const editor of window.visibleTextEditors) {
@@ -206,6 +247,7 @@ function activate(context) {
     post({
       type: 'model',
       root: rootFolder(),
+      sourceFile: standaloneFile,
       rooms,
       revision,
       selected,
@@ -218,23 +260,20 @@ function activate(context) {
     });
   }
   async function refresh(configured) {
-    const root = rootFolder();
+    const single = standaloneFile ||
+      (!workspace.workspaceFolders?.length && window.activeTextEditor?.document.fileName);
+    const root = single?.endsWith?.('.c') ? path.dirname(single) : rootFolder();
     if (!root) return;
     const token = ++sequence;
-    const single =
-      !workspace.workspaceFolders?.length &&
-      window.activeTextEditor?.document.fileName;
     const requested =
       configured ||
       chosenSources ||
       workspace.getConfiguration('boobug', Uri.file(root)).get('sources');
     const next = await discover(
       root,
-      requested?.length
-        ? requested
-        : single?.endsWith?.('.c')
-          ? [single]
-          : undefined,
+      single?.endsWith?.('.c')
+        ? [single]
+        : requested?.length ? requested : undefined,
     );
     const text = new Map(
       await Promise.all(next.files.map(async (f) => [f, await contents(f)])),
@@ -407,7 +446,7 @@ function activate(context) {
       media = Uri.joinPath(context.extensionUri, 'media');
     panel = window.createWebviewPanel(
       'boobug.dungeon',
-      'Dungeon',
+      'BooBug IDE',
       vscode.ViewColumn.Two,
       {
         enableScripts: true,
@@ -439,7 +478,6 @@ function activate(context) {
     }))
       html = html.replaceAll('{{' + k + '}}', v);
     web.html = html;
-    await layout.apply();
   }
   async function captureStop(session, thread, frame, epoch, inspection) {
     if (!frame.source?.path || !active || state !== 'paused') return;
@@ -513,6 +551,7 @@ function activate(context) {
       return;
     }
     if (state !== 'paused') return;
+    active.inspectedThread = thread;
     const epoch = ++stopEpoch,
       session = active.session;
     const reply = await session.customRequest('stackTrace', {
@@ -552,6 +591,7 @@ function activate(context) {
     if (layout.custom()) {
       try {
         await source.open(uri, undefined, true, picked);
+        await selectAnalysisFile(uri.fsPath);
         return;
       } catch (err) {
         // Let the registered native editor handle binary formats.
@@ -559,6 +599,7 @@ function activate(context) {
       }
     }
     await commands.executeCommand('vscode.open', uri, {preview: false, viewColumn: layout.codeColumn()});
+    await selectAnalysisFile(uri.fsPath);
   }
   async function pickExplorerFile(create, folder) {
     const root = rootFolder();
@@ -621,9 +662,14 @@ function activate(context) {
     }
   }
   async function message(m) {
+    if (m.type === 'programArgs' && typeof m.text === 'string') {
+      argumentText = m.text;
+      return;
+    }
     if (m.type === 'ready') {
+      post({ type: 'programArgs', text: argumentText });
       source.reset();
-      layout.post();
+      await layout.apply();
       if (layout.custom()) await layout.source();
       post({ type: 'output', text: consoleText });
       post({
@@ -634,11 +680,17 @@ function activate(context) {
       return;
     }
     if (m.type === 'layoutChoice') return layout.choose(m.value);
-    if (['editSource','sourceCursor','saveSource','recoverSource','sourceBreakpoint'].includes(m.type)) return source.handle(m);
+    if (['editSource','sourceCursor','saveSource','closeSource','recoverSource','sourceBreakpoint'].includes(m.type)) return source.handle(m);
     if (m.type === 'preference') return layout.preference(m.key,m.value);
     if (m.type === 'action') {
       if (m.id === 'openSample') return chooseSample('lantern');
       if (m.id === 'newFile' || m.id === 'pickFile') return pickExplorerFile(m.id === 'newFile', m.folder);
+      const stepCommands = { liveContinue: 'continue', liveOver: 'next', liveInto: 'stepIn', liveOut: 'stepOut' };
+      if (layout.custom() && Object.hasOwn(stepCommands, m.id)) {
+        if (state === 'paused' && Number.isInteger(active?.inspectedThread))
+          return active.session.customRequest(stepCommands[m.id], { threadId: active.inspectedThread });
+        return;
+      }
       const actions = {
         buildProject:'boobug.build', checkMemory:'boobug.leaks',
         openProject:'workbench.action.files.openFolder', nativeSettings:'workbench.action.openSettings',
@@ -767,6 +819,7 @@ function activate(context) {
       preparing = true;
       let build;
       try {
+        const args = cfg.args ?? programArguments(argumentText);
         chosenSources = cfg.sources;
         const p = await forBuild(chosenSources);
         const savedRevision = revision;
@@ -783,7 +836,7 @@ function activate(context) {
           name: cfg.name || 'Debug C project',
           program: build.binary,
           cwd: p.root,
-          args: cfg.args || [],
+          args,
           env: {
             ...cfg.env,
             BOOBUG_TRACE: build.log,
@@ -878,6 +931,8 @@ function activate(context) {
               }
             }
             if (m.type === 'event' && m.event === 'stopped') {
+              // The dungeon reveals the stop in its own editor. Keep native focus where it is.
+              if (panel && layout.custom()) m.body.preserveFocusHint = true;
               stream.read();
               record.stopReason = m.body.reason;
               setState('paused');
@@ -918,6 +973,7 @@ function activate(context) {
     }),
     debug.onDidChangeActiveStackItem((item) => {
       if (
+        (panel && layout.custom()) ||
         state !== 'paused' ||
         !active ||
         item?.session?.id !== active.session.id ||
@@ -926,13 +982,17 @@ function activate(context) {
         return;
       inspect(item.threadId, item.frameId).catch(e => out.appendLine(e.message));
     }),
-    window.onDidChangeActiveTextEditor((editor) => {
-      if (editor && state === 'paused' && active && layout.custom() && source.inProject(editor.document))
-        layout.showPausedWorld().catch(fail);
-    }),
+    window.onDidChangeActiveTextEditor(gate(async (editor) => {
+      if (!editor) return;
+      if (state === 'paused' && active && layout.custom() && source.inProject(editor.document))
+        await layout.showPausedWorld();
+      if (!active && editor.document.uri.scheme === 'file')
+        await selectAnalysisFile(editor.document.fileName);
+    })),
   );
   async function leaks() {
     if (active || scan) throw Error('Stop the current run first.');
+    const args = programArguments(argumentText);
     const p = await forBuild();
     await showMap();
     const controller = (scan = new AbortController());
@@ -973,6 +1033,7 @@ function activate(context) {
         },
         controller.signal,
         p,
+        args,
       );
     } finally {
       scan = null;
@@ -1005,8 +1066,8 @@ function activate(context) {
   function changed(file) {
     if (
       !/\.[ch]$/.test(file) ||
-      !rootFolder() ||
-      !file.startsWith(rootFolder() + path.sep)
+      !(file === standaloneFile || project?.files.includes(file) ||
+        (rootFolder() && file.startsWith(rootFolder() + path.sep)))
     )
       return;
     if (scan) scan.abort();
@@ -1074,6 +1135,9 @@ function activate(context) {
     }),
   );
   async function initial() {
+    const doc = window.activeTextEditor?.document;
+    if (doc?.uri.scheme === 'file' && doc.fileName.endsWith('.c') &&
+        !workspace.getWorkspaceFolder(doc.uri)) standaloneFile = doc.fileName;
     if (!rootFolder()) return showMap();
     try { await refresh(); }
     catch (e) { if (!e.message.startsWith('No C sources in ')) throw e; }

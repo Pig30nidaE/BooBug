@@ -22,6 +22,7 @@ async function main() {
     await fs.mkdir(path.join(profile, 'User'), {recursive: true});
     await fs.writeFile(path.join(profile, 'User/settings.json'), JSON.stringify({
       'files.simpleDialog.enable': true, 'window.openFoldersInNewWindow': 'off',
+      'window.dialogStyle': 'custom',
     }));
     await fs.mkdir(path.join(source, 'include'));
     await fs.mkdir(path.join(source, 'notes'));
@@ -29,6 +30,8 @@ async function main() {
     await fs.writeFile(path.join(temp, 'external.txt'), 'External note\n');
     await fs.mkdir(path.join(temp, 'next-project'));
     await fs.copyFile(path.join(root, 'examples/lantern.c'), path.join(temp, 'next-project/lantern.c'));
+    await fs.mkdir(path.join(temp, 'native-project'));
+    await fs.copyFile(path.join(root, 'examples/lantern.c'), path.join(temp, 'native-project/native.c'));
   }
   if (haunted) {
     const file = path.join(source, 'haunted_dungeon.c');
@@ -54,10 +57,12 @@ async function main() {
     root,
     'release/BooBug-darwin-arm64/BooBug.app/Contents/MacOS/VSCodium',
   );
+  const workerTest = process.env.BOOBUG_TEST_WORKER === '1';
+  const lantern = path.resolve(path.dirname(exe), '../Resources/app/extensions/boobug-studio/examples/lantern.c');
   const child = spawn(
     exe,
     [
-      source,
+      workerTest ? lantern : source,
       '--disable-workspace-trust',
       '--skip-welcome',
       '--skip-release-notes',
@@ -138,6 +143,65 @@ async function main() {
       }
       throw Error('Map was lost while switching layout.');
     };
+    async function assertWorkspaceBounds(frame, label) {
+      const viewport = await frame.evaluate(() => {
+        const box = document.querySelector('#workspace').getBoundingClientRect();
+        const source = document.querySelector('#sourcePane').getBoundingClientRect();
+        return { width: innerWidth, height: innerHeight, workspace: box.toJSON(), source: source.toJSON(),
+          save: document.querySelector('#saveSource').getBoundingClientRect().toJSON() };
+      });
+      const editor = await page.locator('.part.editor').boundingBox();
+      console.log('Workspace bounds:', label, JSON.stringify(viewport), 'editor', JSON.stringify(editor));
+      assert.ok(viewport.width >= editor.width - 10, label + ': dungeon must fill the editor area');
+      assert.ok(viewport.source.right <= viewport.width + 1, label + ': code editor is clipped');
+      assert.ok(viewport.source.bottom <= viewport.height + 1, label + ': code editor bottom is clipped');
+      assert.ok(viewport.save.right <= viewport.width + 1, label + ': save button is clipped');
+      await evidence(page, label);
+    }
+    if (workerTest) {
+      await f.locator('#chooseDungeon').click();
+      await f.getByRole('tab', {name: 'lantern.c', exact: true}).waitFor();
+      const worker = f.getByRole('button', {name: 'worker()', exact: true});
+      await worker.click({button: 'right'});
+      await f.locator('#bp').click();
+      // Sample the actual left side every painted frame, including transient native reveals.
+      await page.evaluate(() => {
+        const inMap = () => document.elementFromPoint(innerWidth * .2, innerHeight * .45)?.tagName === 'IFRAME';
+        if (!inMap()) throw Error('Map did not fill the left panel before debugging');
+        window.lostMap = false;
+        function sample() {
+          if (!inMap()) window.lostMap = true;
+          requestAnimationFrame(sample);
+        }
+        requestAnimationFrame(sample);
+      });
+      await f.locator('#run').click();
+      const stopped = () => f.waitForFunction(() =>
+        document.querySelector('#mode').textContent === 'Debugger paused' &&
+        document.querySelector('#where').textContent.includes('worker:'));
+      await stopped();
+      const location = await f.locator('#where').innerText();
+      await f.locator('#liveOver').click();
+      await f.waitForFunction(previous => document.querySelector('#where').textContent !== previous, location);
+      await stopped();
+      await worker.click({button: 'right'});
+      await f.locator('#bp').click();
+      await f.locator('#liveContinue').click();
+      await f.waitForFunction(() => document.querySelector('#mode').textContent === 'Recorded session');
+      assert.equal(await page.evaluate(() => window.lostMap), false, 'Native UI appeared over the map');
+      await f.locator('#layout').click();
+      await f.locator('#layoutMode').selectOption({label: 'VS Code Style'});
+      await f.locator('#files').waitFor({state: 'hidden'});
+      f = await refreshedFrame();
+      await f.getByRole('button', {name: 'worker()', exact: true}).click({button: 'right'});
+      await f.locator('#bp').click();
+      await f.locator('#run').click();
+      await stopped();
+      await page.waitForFunction(() => /call stack/i.test(document.querySelector('.part.sidebar')?.innerText));
+      await page.locator('.part.editor .view-lines:visible').first().waitFor();
+      console.log('lantern.c: custom map stayed visible through break, step and continue; VS Code Style opened the native debugger.');
+      return;
+    }
     if (explorerTest) {
       const open = () => f.getByRole('button', {name: 'Project files', exact: true}).click();
       async function choosePath(button, target) {
@@ -146,8 +210,25 @@ async function main() {
         await input.fill(target);
         await input.press('Enter');
       }
+      assert.match(await f.locator('#chooseDungeon').innerText(), /BooBug IDE/);
       await f.locator('#chooseDungeon').click();
       await f.getByRole('tab', {name: 'main.c', exact: true}).waitFor();
+      await f.getByRole('button', {name:'Close main.c',exact:true}).click();
+      await f.getByRole('tab', {name:'main.c',exact:true}).waitFor({state:'detached'});
+      await f.locator('#sourceEmpty').waitFor();
+      assert.ok(await f.locator('#saveSource').isDisabled());
+      await evidence(page, 'closed-editor');
+      await open();
+      await f.getByRole('button', {name:'main.c',exact:true}).click();
+      await f.getByRole('tab', {name:'main.c',exact:true}).waitFor();
+      await f.locator('#codeEditor .view-lines').click();
+      await page.keyboard.press('Meta+w');
+      await f.getByRole('tab', {name:'main.c',exact:true}).waitFor({state:'detached'});
+      await f.locator('#world').waitFor();
+      await open();
+      await f.getByRole('button', {name:'main.c',exact:true}).click();
+      await f.getByRole('tab', {name:'main.c',exact:true}).waitFor();
+      await assertWorkspaceBounds(f, 'first-folder');
       await open();
       await f.locator('#fileTree summary', {hasText:'include'}).click();
       await f.getByRole('button', {name:'options.h',exact:true}).waitFor();
@@ -160,6 +241,10 @@ async function main() {
       await f.locator('#fileSearch').fill('options');
       await f.locator('#fileMatches [data-file="include/options.h"]').click();
       await f.getByRole('tab', {name:'options.h',exact:true}).waitFor();
+      await f.getByRole('tab', {name:'main.c',exact:true}).click();
+      await f.getByRole('button', {name:'Close include/options.h',exact:true}).click();
+      await f.getByRole('tab', {name:'options.h',exact:true}).waitFor({state:'detached'});
+      assert.equal(await f.getByRole('tab', {name:'main.c',exact:true}).getAttribute('aria-selected'), 'true');
       await open();
       await f.locator('#newFile').click();
       const picker = page.locator('.quick-input-widget input:visible').first();
@@ -171,9 +256,18 @@ async function main() {
       assert.equal(await fs.readFile(created,'utf8'), '');
       await page.keyboard.type('Remember the lantern');
       await f.waitForFunction(() => document.querySelector('#sourceSync').textContent === 'Unsaved');
-      await f.locator('#saveSource').click();
-      await f.waitForFunction(() => document.querySelector('#sourceSync').textContent === 'Saved');
+      await f.getByRole('button', {name:'Close notes/todo.txt',exact:true}).click();
+      await page.getByRole('button', {name:'Cancel',exact:true}).click();
+      assert.ok(await f.getByRole('tab', {name:'todo.txt',exact:true}).isVisible());
+      assert.equal(await f.locator('#sourceSync').innerText(), 'Unsaved');
+      await f.getByRole('button', {name:'Close notes/todo.txt',exact:true}).click();
+      await page.getByRole('button', {name:'Save',exact:true}).click();
+      await f.getByRole('tab', {name:'todo.txt',exact:true}).waitFor({state:'detached'});
       assert.equal(await fs.readFile(created,'utf8'), 'Remember the lantern');
+      await open();
+      await f.getByRole('button', {name:'todo.txt',exact:true}).click();
+      await f.getByRole('tab', {name:'todo.txt',exact:true}).waitFor();
+      await f.waitForFunction(() => document.querySelector('#sourceSync').textContent === 'Saved');
       await open();
       await f.locator('#fileTree [aria-current="page"][data-file="notes/todo.txt"]').waitFor();
       await choosePath('#pickFile', path.join(temp, 'external.txt'));
@@ -181,11 +275,67 @@ async function main() {
       await f.waitForFunction(() => /External\s+note/.test(document.querySelector('#codeEditor .view-lines').textContent));
       assert.equal(await f.locator('#projectName').textContent(), sampleName);
       await open();
+      await choosePath('#pickFile', path.join(temp, 'next-project/lantern.c'));
+      await f.getByRole('tab', {name:'lantern.c',exact:true}).waitFor();
+      await f.getByRole('button', {name:'worker()',exact:true}).waitFor();
+      assert.equal(await f.locator('.room-pin').count(), 2);
+      assert.equal(await f.locator('#projectName').textContent(), 'lantern.c');
+      assert.match(await f.locator('#worldSummary').innerText(), /lantern\.c/);
+      await evidence(page, 'external-c-target');
+      await f.getByRole('tab', {name:'main.c',exact:true}).click();
+      await f.getByRole('button', {name:'get_next_line()',exact:true}).waitFor();
+      assert.equal(await f.locator('.room-pin').count(), 11);
+      await f.getByRole('tab', {name:'lantern.c',exact:true}).click();
+      await f.getByRole('button', {name:'worker()',exact:true}).waitFor();
+      await open();
+      await f.getByRole('button', {name:'Build project',exact:true}).click();
+      await f.waitForFunction(() => document.querySelector('#debugOutput').textContent.includes('Build complete.'));
+      await f.locator('#run').click();
+      await f.waitForFunction(() => document.querySelector('#mode').textContent === 'Recorded session', {}, {timeout:30000});
+      assert.match(await f.locator('#debugOutput').innerText(), /Lantern [123] glows at/);
+      await f.getByRole('tab', {name:'main.c',exact:true}).click();
+      await f.getByRole('button', {name:'get_next_line()',exact:true}).waitFor();
+      await f.locator('#layout').click();
+      await f.locator('#layoutMode').selectOption('code');
+      await f.locator('body[data-layout="code"]').waitFor();
+      await page.keyboard.press('Meta+p');
+      const quick = page.locator('.quick-input-widget input:visible').first();
+      await quick.fill(path.join(temp, 'native-project/native.c'));
+      await quick.press('Enter');
+      await f.waitForFunction(() => document.querySelector('#worldSummary').textContent.includes('native.c'));
+      assert.equal(await f.locator('.room-pin').count(), 2);
+      await f.locator('#layout').click();
+      await f.locator('#layoutMode').selectOption('dungeon');
+      await f.getByRole('tab', {name:'native.c',exact:true}).waitFor();
+      await f.waitForFunction(() => document.querySelector('#codeEditor .view-lines').textContent.includes('pthread_create'));
+      await f.locator('#layout').click();
+      await f.locator('#layoutMode').selectOption('code');
+      await f.locator('body[data-layout="code"]').waitFor();
+      await page.keyboard.press('Meta+p');
+      await quick.fill(path.join(source, 'main.c'));
+      await quick.press('Enter');
+      await f.getByRole('button', {name:'get_next_line()',exact:true}).waitFor();
+      await f.locator('#layout').click();
+      await f.locator('#layoutMode').selectOption('dungeon');
+      await f.locator('body[data-layout="dungeon"]').waitFor();
+      console.log('Analysis target: external C file, tab changes, native editor, build and Debug passed.');
+      await open();
       await choosePath('#pickFolder', path.join(temp, 'next-project'));
       // Enter navigates into a directory. OK opens that directory as the project.
       await page.locator('.quick-input-widget:visible').getByRole('button', {name:'OK', exact:true}).click();
       const next = await refreshedFrame('next-project');
       await next.getByRole('tab', {name:'lantern.c',exact:true}).waitFor();
+      await assertWorkspaceBounds(next, 'second-folder');
+      f = next;
+      for (const [target, name] of [[source, sampleName], [path.join(temp,'next-project'), 'next-project']]) {
+        await open();
+        await choosePath('#pickFolder', target);
+        await page.locator('.quick-input-widget:visible').getByRole('button', {name:'OK',exact:true}).click();
+        f = await refreshedFrame(name);
+        await f.getByRole('tab').first().waitFor();
+        await assertWorkspaceBounds(f, 'reopened-' + name);
+      }
+      console.log('Tabs: close, reopen, inactive close, Cmd+W and unsaved save/cancel passed.');
       console.log('Explorer: nested and empty folders, typed icons, search, cancel, create, open external file and switch project passed.');
       return;
     }
@@ -313,7 +463,7 @@ async function main() {
       await f.waitForFunction(() => document.querySelector('#sourceSync').textContent === 'Unsaved');
       await changeMode('VS Code Style');
       await page.waitForFunction(() => [...document.querySelectorAll('.part.editor .view-lines')].some(e => /test\sedit/.test(e.textContent)));
-      await changeMode('Custom Dungeon IDE');
+      await changeMode('BooBug IDE');
       await f.waitForFunction(() => /test\sedit/.test(document.querySelector('#codeEditor').textContent));
       await f.locator('#saveSource').click();
       await f.waitForFunction(() => document.querySelector('#sourceSync').textContent === 'Saved');
@@ -355,7 +505,7 @@ async function main() {
       await f.locator('#divider').focus();
       await page.keyboard.press('ArrowLeft');
       await changeMode('VS Code Style');
-      await changeMode('Custom Dungeon IDE');
+      await changeMode('BooBug IDE');
       assert.equal(await f.locator('#divider').getAttribute('aria-valuenow'),'59');
       console.log('Shell: shared unsaved edit, disk save, 60/40 split and restored size passed.');
       await f.getByRole('button',{name:'main()',exact:true}).click({button:'right'});
@@ -459,7 +609,7 @@ async function main() {
       });
       await f.getByText('Map legend', { exact: true }).click();
     }
-    await changeMode('Custom Dungeon IDE');
+    await changeMode('BooBug IDE');
     await f.locator('#files').waitFor();
     assert.match(await f.locator('#where').innerText(), /ft_strlen:48/);
     assert.equal(await f.locator('#mode').innerText(), 'Debugger paused');
@@ -704,7 +854,7 @@ async function main() {
       'LLDB captures;',
       await f.locator('#notice').innerText(),
     );
-    await changeMode('Custom Dungeon IDE');
+    await changeMode('BooBug IDE');
     await f.locator('#files').waitFor();
     await f.locator('#files').click();
     await f
@@ -728,7 +878,7 @@ async function main() {
     const preservedCursor = await at();
     await changeMode('VS Code Style');
     await f.locator('#files').waitFor({ state: 'hidden' });
-    await changeMode('Custom Dungeon IDE');
+    await changeMode('BooBug IDE');
     await f.locator('#files').waitFor();
     const restored = await f.locator('.world-pane').boundingBox();
     assert.ok(

@@ -48,7 +48,7 @@ function scanner(args, options) {
     });
   });
 }
-async function checkLeaks(source, file, revision, notify, signal, project) {
+async function checkLeaks(source, file, revision, notify, signal, project, args = []) {
   const session = randomUUID();
   const send = (type, body) => notify({ type, revision, session, ...body });
   send('state', { phase: 'building', detail: 'Compiling for macOS leaks' });
@@ -68,7 +68,7 @@ async function checkLeaks(source, file, revision, notify, signal, project) {
       timeout: 20000,
     };
     const stdout = await scanner(
-      ['--noContent', '--outputGraph=' + graph, '--atExit', '--', build.binary],
+      ['--noContent', '--outputGraph=' + graph, '--atExit', '--', build.binary, ...args],
       options,
     );
     send('output', { text: stdout });

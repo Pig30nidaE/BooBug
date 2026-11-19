@@ -8,6 +8,7 @@
     "start": "node workbench/start.mjs",
     "art": "node art/render.mjs",
     "build": "node workbench/package.mjs",
+    "build:dev": "CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder",
     "package:mac": "node workbench/package.mjs",
     "verify:desktop": "node scripts/workbench-acceptance.cjs"
   },

@@ -2,10 +2,11 @@ const vscode = require('vscode');
 const path = require('node:path');
 
 // Only documents opened by the host can be edited from the webview.
-function sourceHost(post, root, onCursor) {
+function sourceHost(post, root, onCursor, inAnalysis) {
   const docs = new Map(),
     cursors = new Map(),
     applying = new Set(),
+    closing = new Set(),
     published = new Map();
   let current,
     opening = 0;
@@ -29,7 +30,7 @@ function sourceHost(post, root, onCursor) {
   async function open(uri, cursor, focus = false, picked = false) {
     const order = ++opening,
       doc = await vscode.workspace.openTextDocument(uri);
-    if (order !== opening || (!inProject(doc) && !picked && !docs.has(doc.fileName))) return;
+    if (order !== opening || (!inProject(doc) && !picked && !inAnalysis(doc) && !docs.has(doc.fileName))) return;
     docs.set(doc.fileName, doc);
     current = doc;
     if (cursor) cursors.set(doc.fileName, cursor);
@@ -97,12 +98,33 @@ function sourceHost(post, root, onCursor) {
       } finally {
         applying.delete(doc.fileName);
       }
+    } else if (m.type === 'closeSource') {
+      if (closing.has(doc.fileName)) return;
+      closing.add(doc.fileName);
+      try {
+        if (doc.isDirty) {
+          const choice = await vscode.window.showWarningMessage(
+            'Save changes to ' + path.basename(doc.fileName) + ' before closing?',
+            { modal: true },
+            { title: 'Save' },
+            { title: 'Cancel', isCloseAffordance: true },
+          );
+          if (choice?.title !== 'Save' || !(await doc.save()) || doc.isDirty) return;
+        }
+        docs.delete(doc.fileName);
+        cursors.delete(doc.fileName);
+        published.delete(doc.fileName);
+        if (current === doc) current = undefined;
+        post({ type: 'sourceClosed', file: doc.fileName });
+      } finally {
+        closing.delete(doc.fileName);
+      }
     } else if (m.type === 'sourceCursor') {
       if (![m.line, m.column].every((n) => Number.isSafeInteger(n) && n > 0))
         return;
       current = doc;
       cursors.set(doc.fileName, { line: m.line, column: m.column });
-      onCursor(doc.fileName, m.line);
+      await onCursor(doc.fileName, m.line);
     } else if (m.type === 'recoverSource' && typeof m.draft === 'string') {
       await vscode.env.clipboard.writeText(m.draft);
       snapshot(doc, { recovered: true });

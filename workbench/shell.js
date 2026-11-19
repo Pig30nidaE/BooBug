@@ -199,7 +199,7 @@ export function workbench(send) {
     );
   }
   function receive(m) {
-    if (m.type === 'source' || m.type === 'sourceLocation') source.receive(m);
+    if (['source', 'sourceLocation', 'sourceClosed'].includes(m.type)) source.receive(m);
     if (m.type === 'layout') {
       document.body.dataset.layout = m.value;
       $('layoutMode').value = m.value;
@@ -213,13 +213,14 @@ export function workbench(send) {
     if (m.type === 'model') {
       const project = m.root?.split('/').pop();
       $('explorerRoot').textContent = project || 'Project files';
-      $('projectName').textContent = project || 'Files';
+      $('projectName').textContent = m.sourceFile?.split('/').pop() || project || 'Files';
       $('emptyTitle').textContent = project
         ? 'No C files in this folder'
         : 'Open a C project';
       $('emptyProject').hidden = m.rooms.length > 0;
       $('worldSummary').textContent =
-        m.rooms.filter((r) => !r.scope).length + ' functions';
+        m.rooms.filter((r) => !r.scope).length + ' functions' +
+        (m.sourceFile ? ' · ' + m.sourceFile.split('/').pop() : '');
     }
     if (m.type === 'model' || m.type === 'breaks') {
       allBreaks = m.breakpoints;
@@ -246,6 +247,12 @@ export function workbench(send) {
       )
         return;
       const accel = e.metaKey || e.ctrlKey;
+      if (accel && e.key.toLowerCase() === 'w') {
+        e.preventDefault();
+        e.stopPropagation();
+        source.close();
+        return;
+      }
       const id =
         accel && e.key.toLowerCase() === 'p'
           ? 'files'

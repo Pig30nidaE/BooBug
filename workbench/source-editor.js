@@ -96,23 +96,44 @@ export function sourceEditor(send) {
       });
     decorations.set(rows);
   }
+  function close(tab = active) {
+    if (tab) settled(() => send('closeSource', { file: tab.file }));
+  }
   function draw() {
-    if (!active) return;
     $('sourceTabs').replaceChildren(
       ...Array.from(tabs.values(), (tab) => {
         const button = document.createElement('button');
         button.setAttribute('role', 'tab');
         button.setAttribute('aria-selected', String(tab === active));
         button.title = tab.relative;
+        button.setAttribute('aria-label', tab.relative.split('/').pop());
         button.textContent =
           tab.relative.split('/').pop() +
           (tab.dirty || tab.pending ? ' •' : '');
         button.onclick = () => activate(tab, null, true);
-        return button;
+        const item = document.createElement('div');
+        item.className = 'source-tab';
+        const dismiss = document.createElement('button');
+        dismiss.className = 'source-close';
+        dismiss.textContent = '×';
+        dismiss.title = 'Close ' + tab.relative;
+        dismiss.setAttribute('aria-label', 'Close ' + tab.relative);
+        dismiss.onclick = () => close(tab);
+        item.append(button, dismiss);
+        return item;
       }),
     );
-    $('recoverSource').hidden = !active.conflict;
-    $('saveSource').hidden = !!active.conflict;
+    $('codeEditor').hidden = !active;
+    $('sourceEmpty').hidden = !!active;
+    $('recoverSource').hidden = !active?.conflict;
+    $('saveSource').hidden = !!active?.conflict;
+    $('saveSource').disabled = !active;
+    if (!active) {
+      $('sourceCursor').textContent = 'No file open';
+      $('sourceSync').textContent = '';
+      return;
+    }
+    editor.layout();
     $('sourceSync').textContent = active.conflict
       ? 'File changed elsewhere'
       : active.pending
@@ -155,6 +176,23 @@ export function sourceEditor(send) {
   }
   function receive(m) {
     init();
+    if (m.type === 'sourceClosed') {
+      const tab = tabs.get(m.file);
+      if (!tab) return;
+      const index = [...tabs.keys()].indexOf(m.file);
+      tabs.delete(m.file);
+      if (active === tab) {
+        editor.setModel(null);
+        active = undefined;
+        const remaining = [...tabs.values()];
+        const next = remaining[Math.min(index, remaining.length - 1)];
+        if (next) activate(next, null, true);
+        else decorations.clear();
+      }
+      tab.model.dispose();
+      draw();
+      return;
+    }
     let tab = tabs.get(m.file);
     if (m.type === 'sourceLocation') {
       if (tab) activate(tab, m.cursor, m.focus);
@@ -230,6 +268,7 @@ export function sourceEditor(send) {
     receive,
     settled,
     save,
+    close,
     get relative() {
       return active?.relative;
     },

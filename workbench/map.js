@@ -384,6 +384,7 @@ $('overview').onclick = () => {
 };
 $('in').onclick = () => map.zoom(1.25);
 $('out').onclick = () => map.zoom(0.8);
+$('programArgs').oninput = (e) => send('programArgs', { text: e.target.value });
 $('run').onclick = () => shell.source.settled(() => send('debug'));
 $('request').onclick = () => showBubble({ type: 'room', fn: map.selected });
 $('paste').onclick = () => send('paste');
@@ -426,6 +427,10 @@ const legend = {
 };
 map.image.src = $('world').dataset.sheet;
 window.addEventListener('message', async ({ data: m }) => {
+  if (m.type === 'programArgs') {
+    $('programArgs').value = m.text;
+    return;
+  }
   shell.receive(m);
   explorer.receive(m);
   if (m.type === 'layout') {

@@ -36,12 +36,9 @@ function workspaceLayout(context, getPanel, openSource, restoreSource) {
     if (mode === lastMode) return post();
     if (custom()) {
       panel.reveal(panel.viewColumn, false);
-      if (window.tabGroups.all.length > 1) {
-        await commands.executeCommand(
-          'workbench.action.maximizeEditorHideSidebar',
-        );
-        maximized = true;
-      }
+      await commands.executeCommand('workbench.action.maximizeEditorHideSidebar');
+      maximized = true;
+      await commands.executeCommand('workbench.action.exitZenMode');
       await commands.executeCommand('workbench.action.toggleZenMode');
       enteredZen = true;
       await source();
