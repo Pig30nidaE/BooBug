@@ -1,3 +1,7 @@
+import { nightBackdrop } from './night-backdrop.js';
+import { roomDesign, hasFloor, inlay } from './room-design.js';
+import { arrange } from './room-layout.js';
+import { plot, wander } from './graveyard.js';
 const tileKey = (u, v) => u + ',' + v;
 const worldPoint = ({ u, v }) => ({ x: (u - v) * 16, y: (u + v) * 8 });
 const neighbors = [
@@ -10,13 +14,44 @@ const same = (a, b) => a.u === b.u && a.v === b.v;
 
 // Props use the back walls, thread lanes cross the center, heap ghosts
 // occupy the front edges. Coordinates are local to each 7 × 7 room.
-const propTiles = [[2,1],[1,2],[4,1],[1,4],[5,1],[1,5],[3,1],[1,3],[1,1]];
-const heapTiles = [[2,5],[5,3],[4,5],[5,2],[3,5],[5,4],[5,5]];
+const propTiles = [
+  [2, 1],
+  [3, 1],
+  [4, 1],
+  [1, 4],
+  [5, 1],
+  [1, 5],
+  [5, 3],
+  [1, 3],
+  [3, 5],
+  [4, 5],
+  [5, 4],
+];
 const threadLanes = [
-  [[2,2],[4,4]], [[2,4],[2,3]], [[3,3],[3,2]], [[4,2],[4,3]],
+  [
+    [2, 2],
+    [4, 4],
+  ],
+  [
+    [2, 4],
+    [2, 3],
+  ],
+  [
+    [3, 3],
+    [3, 2],
+  ],
+  [
+    [4, 2],
+    [4, 3],
+  ],
 ];
 const threadInks = ['#caa7f0', '#97ddc3', '#f3b6a9', '#afcff3'];
-const markerInk = {live: '#75beff', paused: '#e2bd72', replay: '#c6a5ed', last: '#c6a5ed'};
+const markerInk = {
+  live: '#75beff',
+  paused: '#e2bd72',
+  replay: '#c6a5ed',
+  last: '#c6a5ed',
+};
 function route(start, end, allowed) {
   start = { u: Math.round(start.u), v: Math.round(start.v) };
   const queue = [start],
@@ -49,16 +84,53 @@ function layout(definitions) {
   let maxU = 0,
     maxV = 0;
   for (const [i, def] of definitions.entries()) {
-    const u = (i % cols) * 11,
-      v = Math.floor(i / cols) * 11;
-    const r = { ...def, u, v, center: { u: u + 3, v: v + 3 } };
+    const u = (i % cols) * 9,
+      v = Math.floor(i / cols) * 9;
+    const design = roomDesign(def);
+    const r = {
+      ...def,
+      u,
+      v,
+      design,
+      edges: [],
+      center: { u: u + 3, v: v + 3 },
+    };
+    r.propTiles = propTiles
+      .filter(([u, v]) => hasFloor(design.shape, u, v))
+      .map(([u, v]) => (design.mirrored ? [v, u] : [u, v]));
     rooms.set(def.name, r);
     for (let a = 0; a < 7; a++)
-      for (let b = 0; b < 7; b++)
-        tiles.set(tileKey(u + a, v + b), { u: u + a, v: v + b, room: r });
+      for (let b = 0; b < 7; b++) {
+        if (!hasFloor(design.shape, a, b)) continue;
+        const solid =
+          (a === 1 && b === 2) || (a === 2 && b === 5) || (a === 5 && b === 2);
+        const tile = {
+          u: u + (design.mirrored ? b : a),
+          v: v + (design.mirrored ? a : b),
+          col: a,
+          row: b,
+          room: r,
+          solid,
+        };
+        tiles.set(tileKey(tile.u, tile.v), tile);
+      }
     maxU = Math.max(maxU, u + 6);
     maxV = Math.max(maxV, v + 6);
   }
+  for (const t of tiles.values()) {
+    t.sides = neighbors.filter(
+      ([du, dv]) => !tiles.has(tileKey(t.u + du, t.v + dv)),
+    );
+    for (const [du, dv] of t.sides) {
+      const mid = { u: t.u + du / 2, v: t.v + dv / 2 };
+      t.room.edges.push({
+        a: worldPoint({ u: mid.u + dv / 2, v: mid.v - du / 2 }),
+        b: worldPoint({ u: mid.u - dv / 2, v: mid.v + du / 2 }),
+        depth: t.u + t.v + (du + dv < 0 ? -0.50 : 0.82),
+      });
+    }
+  }
+  if (definitions.length) gates.add(tileKey(0, 3));
   const gate = (r, t) => {
     const dx = t.u - r.u,
       dy = t.v - r.v;
@@ -84,6 +156,9 @@ function layout(definitions) {
     );
     for (const p of [a, ...path]) tiles.set(tileKey(p.u, p.v), p);
   };
+  const ordered = [...rooms.values()];
+  for (let i = 1; i < ordered.length; i++)
+    connect(ordered[i], ordered[i % cols ? i - 1 : i - cols]);
   for (const r of rooms.values())
     for (const name of r.calls) connect(r, rooms.get(name));
   return { rooms, tiles, gates, connect };
@@ -93,6 +168,7 @@ export class Dungeon {
   constructor(canvas, actions) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
+    this.motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
     this.actions = actions;
     this.image = new Image();
     this.buttons = new Map();
@@ -128,6 +204,13 @@ export class Dungeon {
     this.names = new Map();
     this.workerCount = 0;
     this.allocCount = 0;
+    this.freeSlots = [];
+    this.nextSlot = 0;
+    this.heapPage = 0;
+    this.released = [];
+    this.recentFree = new Map();
+    this.effects = new Map();
+    this.tracked = null;
     this.location = null;
     this.actors = new Map();
     this.heap = new Map();
@@ -140,7 +223,20 @@ export class Dungeon {
     this.recording = false;
     this.freezeMotion = false;
   }
-  model(rooms) {
+  model(rooms, order) {
+    const topology = JSON.stringify(
+      rooms.map((r) => [r.name, r.calls, roomDesign(r).key]),
+    );
+    if (!order && this.topology === topology) {
+      // Source ranges and declarations can change without moving any floor tile.
+      for (const def of rooms) Object.assign(this.rooms.get(def.name), def);
+      return;
+    }
+    this.topology = topology;
+    const lookup = new Map(rooms.map((r) => [r.name, r]));
+    rooms = (
+      order || arrange(rooms, new Map(), [...this.rooms.keys()]).order
+    ).map((id) => lookup.get(id));
     for (const label of this.labels.values()) label.remove();
     this.labels.clear();
     for (const room of rooms) {
@@ -148,7 +244,14 @@ export class Dungeon {
       b.className = 'room-pin';
       b.textContent = (room.label || room.name) + (room.scope ? '' : '()');
       b.setAttribute('aria-label', b.textContent);
-      b.title = 'Select ' + room.name + '; double-click for definition';
+      const design = roomDesign(room);
+      b.dataset.roomKind = design.key;
+      b.style.setProperty('--room-ink', design.ink);
+      b.title =
+        b.textContent +
+        ' · ' +
+        design.title +
+        (room.file ? ' · ' + room.file.split('/').at(-1) : '');
       b.onclick = () => this.actions.pick({ type: 'room', fn: room.name });
       b.ondblclick = () => this.actions.definition(room.name);
       b.oncontextmenu = (e) => {
@@ -176,6 +279,16 @@ export class Dungeon {
             key = tileKey(u, v);
           if (!this.tiles.has(key)) this.surround.set(key, { u, v });
         }
+    // Reserve the outer border for scenery. The central passages carry execution.
+    for (const p of this.surround.values()) {
+      const seed = (Math.imul(p.u + 90, 73856093) ^ Math.imul(p.v + 60, 19349663)) >>> 0;
+      p.soil = seed % 6 < 3 ? 0 : 1 + seed % 2;
+      const touchesPath = neighbors.some(([u, v]) => this.tiles.has(tileKey(p.u + u, p.v + v)));
+      if (touchesPath) continue;
+      if (seed % 17 === 0) p.scenery = ['crookedYew', 51];
+      else if (seed % 19 === 0) p.scenery = ['pumpkins', 32];
+      else if (seed % 23 === 0) p.scenery = ['ironFence', 32];
+    }
     this.userCamera = false;
     this.fit();
   }
@@ -185,8 +298,13 @@ export class Dungeon {
     this.canvas.height = Math.round(r.height);
   }
   fit() {
+    this.roomTarget = null;
+    this.followZoom = null;
     if (!this.tiles.size) return;
     const p = [...this.tiles.values()].map(worldPoint);
+    for (const h of this.heap.values())
+      if (h.page === this.heapPage)
+        p.push(worldPoint(h), worldPoint({ u: h.u + h.size, v: h.v + 2 }));
     const minX = Math.min(...p.map((p) => p.x)) - 24,
       maxX = Math.max(...p.map((p) => p.x)) + 24;
     const minY = Math.min(...p.map((p) => p.y)) - 37,
@@ -212,13 +330,15 @@ export class Dungeon {
     };
   }
   zoom(factor) {
+    this.followZoom = null;
     this.camera.zoom = Math.max(0.23, Math.min(5, this.camera.zoom * factor));
     this.userCamera = true;
   }
   follow() {
+    this.roomTarget = null;
     this.following = true;
     this.userCamera = true;
-    this.camera.zoom = Math.max(this.camera.zoom, 1.8);
+    this.followZoom = Math.max(this.camera.zoom, 1.8);
   }
   bind() {
     const c = this.canvas;
@@ -247,6 +367,7 @@ export class Dungeon {
         dy = p.y - down.y;
       if (!moved && Math.hypot(dx, dy) < 4) return;
       moved = true;
+      this.roomTarget = null;
       this.following = false;
       this.userCamera = true;
       this.camera.x -= dx / this.camera.zoom;
@@ -292,31 +413,43 @@ export class Dungeon {
     const allowed = (u, v, prev) => {
       const a = this.tiles.get(tileKey(prev.u, prev.v)),
         b = this.tiles.get(tileKey(u, v));
-      if (!b) return false;
+      if (!b || b.solid) return false;
+      if (b.sides?.length && !this.gates.has(tileKey(u, v))) return false;
       return (
         a?.room === b.room ||
         this.gates.has(tileKey(u, v)) ||
         this.gates.has(tileKey(prev.u, prev.v))
       );
     };
-    let path = route(last, dest, allowed);
-    if (
-      !path.length &&
-      !same({ u: Math.round(last.u), v: Math.round(last.v) }, dest)
-    ) {
-      const origin = this.tiles.get(
-        tileKey(Math.round(last.u), Math.round(last.v)),
-      )?.room;
-      const target = this.tiles.get(tileKey(dest.u, dest.v))?.room;
-      if (origin && target && origin !== target) {
-        this.connect(origin, target);
-        this.sorted = [...this.tiles.values()].sort(
-          (a, b) => a.u + a.v - b.u - b.v,
-        );
-        path = route(last, dest, allowed);
-      }
+    actor.path.push(...route(last, dest, allowed));
+  }
+  roomAt(p) {
+    return this.tiles.get(tileKey(Math.round(p.u), Math.round(p.v)))?.room;
+  }
+  headTo(a, dest, direct = false) {
+    a.destination = dest;
+    const end = a.path.at(-1);
+    if (end && !direct) {
+      // Finish the doorway crossing already on screen. Only the next destination
+      // changes when events arrive faster than the character can walk.
+      const endRoom = this.roomAt(end);
+      if (endRoom !== this.roomAt(a) || endRoom === this.roomAt(dest)) return;
     }
-    actor.path.push(...path);
+    if (end) a.path.splice(1); // Finish the current tile edge before turning.
+    this.walk(a, dest);
+  }
+  resumeFrom(previous) {
+    for (const [id, a] of this.actors) {
+      const before = previous.get(id);
+      if (!before || before.dead || a.dead) continue;
+      const dest = a.destination || { u: a.u, v: a.v };
+      a.u = before.u;
+      a.v = before.v;
+      a.dir = before.dir;
+      a.born = before.born;
+      a.path = before.path.slice(0, 1);
+      this.headTo(a, dest, true);
+    }
   }
   actor(id, r, time) {
     let a = this.actors.get(id);
@@ -337,24 +470,63 @@ export class Dungeon {
   observe(e, { seek = false } = {}) {
     const r = this.rooms.get(e.fn);
     if (!r) return;
-    const now = performance.now(),
-      a = this.actor(e.thread, r, now);
+    const now = performance.now();
+    if (e.kind === 'leak' || e.kind === 'uaf') {
+      const addr = BigInt(e.ptr);
+      const owner =
+        e.kind === 'leak'
+          ? this.heap.get(e.ptr)
+          : [...this.recentFree.values()]
+              .reverse()
+              .find(
+                (h) =>
+                  addr >= BigInt(h.ptr) &&
+                  addr < BigInt(h.ptr) + BigInt(h.bytes),
+              );
+      if (owner && e.kind === 'leak') owner.corrupt = 'leak';
+      this.faults.push({
+        ...e,
+        ...(owner
+          ? { u: owner.u, v: owner.v, page: owner.page, number: owner.number }
+          : r.center),
+        born: now,
+      });
+      return;
+    }
+    const a = this.actor(e.thread, r, seek ? -10000 : now);
     if (!this.names.has(e.thread)) {
-      if (e.kind === 'thread-start') this.names.set(e.thread, 'Worker ' + ++this.workerCount);
-      else if (e.kind === 'enter' && (r.label || r.name) === 'main') this.names.set(e.thread, 'Main thread');
+      if (e.kind === 'thread-start')
+        this.names.set(e.thread, 'Worker ' + ++this.workerCount);
+      else if (e.kind === 'enter' && (r.label || r.name) === 'main')
+        this.names.set(e.thread, 'Main thread');
     }
     if (!this.focusThread) this.focusThread = e.thread;
-    if (e.kind === 'enter') a.stack.push(r.name);
+    if (e.kind === 'enter') {
+      a.stack.push(r.name);
+      if (!seek)
+        for (const v of r.variables)
+          if (v.array?.onEntry)
+            this.effects.set('line:' + r.name + ':' + v.line, now);
+    }
     let next = r;
     if (e.kind === 'exit') {
       a.stack.pop();
       next = this.rooms.get(a.stack.at(-1)) || r;
-      if (!a.stack.length && (r.label || r.name) === 'main') a.dead = now;
+      if (!a.stack.length && (r.label || r.name) === 'main') a.exiting = true;
     }
-    if (e.kind === 'thread-exit') a.dead = now;
+    if (e.kind === 'thread-exit') a.exiting = true;
     if (e.kind === 'wait') a.wait = true;
     if (e.kind === 'wake') a.wait = false;
-    if (['enter', 'exit', 'execute', 'thread-start', 'wait'].includes(e.kind)) {
+    if (
+      [
+        'enter',
+        'exit',
+        'execute',
+        'thread-start',
+        'wait',
+        'debug-stop',
+      ].includes(e.kind)
+    ) {
       const loop =
         e.kind === 'execute' &&
         next.branches.findLast(
@@ -364,72 +536,126 @@ export class Dungeon {
             e.line <= b.end,
         );
       if (loop) a.loopEdge = (a.loopEdge || 0) + 1;
-      const dest = this.target(next, e.thread, e.line, loop ? a.loopEdge : 0);
+      const line = next.name === e.returnTo?.fn ? e.returnTo.line : e.line;
+      const dest = this.target(next, e.thread, line, loop ? a.loopEdge : 0);
+      // A coverage hook can precede the entry hook at the same function prologue.
+      if (e.kind === 'execute' && a.stack.length && a.stack.at(-1) !== r.name)
+        return;
       if (seek) {
+        a.destination = dest;
         Object.assign(a, dest);
         a.path = [];
       } else {
-        if (!this.recording && a.path.length > 28) a.path = [];
-        this.walk(a, dest);
+        this.headTo(a, dest);
       }
+      if (!seek && e.kind === 'execute')
+        this.effects.set('line:' + r.name + ':' + e.line, now);
       a.fn = next.name;
-      a.line = e.line;
+      a.line = line;
       this.pulse = { ...dest, time: now };
     }
     if (e.kind === 'alloc') {
-      this.heap.set(e.ptr, { ...e, ...this.memorySlot(r), number: ++this.allocCount, born: now });
+      const slot = this.freeSlots.pop() ?? this.nextSlot++;
+      const h = {
+        ...e,
+        ...plot(slot, e.bytes),
+        number: ++this.allocCount,
+        born: seek ? -10000 : now,
+      };
+      this.heap.set(e.ptr, h);
+      this.recentFree.delete(e.ptr);
       a.touch = now;
     }
     if (e.kind === 'free') {
       const h = this.heap.get(e.ptr);
       if (h) {
-        if (seek) this.heap.delete(e.ptr);
-        else h.dead = now;
+        this.heap.delete(e.ptr);
+        this.freeSlots.push(h.slot);
+        this.recentFree.set(e.ptr, h);
+        if (!seek) this.released.push({ ...h, dead: now });
+        if (this.pointer?.heap === h) this.pointer = null;
       }
       a.touch = now;
     }
     if (
       seek &&
-      (e.kind === 'thread-exit' || (e.kind === 'exit' && (r.label || r.name) === 'main'))
+      (e.kind === 'thread-exit' ||
+        (e.kind === 'exit' && (r.label || r.name) === 'main'))
     )
       this.actors.delete(e.thread);
-    if (e.kind === 'uaf' || e.kind === 'leak')
-      this.faults.push({
-        ...e,
-        ...this.target(r, e.thread, e.line),
-        born: now,
-      });
   }
-  memorySlot(r) {
-    const occupied = new Set(
-      [...this.heap.values()]
-        .filter((h) => h.fn === r.name && !h.dead)
-        .map((h) => tileKey(h.u, h.v)),
+  inspectHeap(page = this.heapPage) {
+    this.roomTarget = null;
+    this.heapPage = page;
+    const marks = [...this.heap.values(), ...this.faults].filter(
+      (h) => h.page === page,
     );
-    for (const [u, v] of heapTiles) {
-      const p = {u: r.u + u, v: r.v + v};
-      if (!occupied.has(tileKey(p.u, p.v))) return p;
-    }
-    // Fan extra allocations along the same front ledge.
-    for (let tier = 1; ; tier++) {
-      const inset = 0.36 * (1 - 1 / (tier + 1));
-      for (const [u, v] of heapTiles) {
-        const p = {u: r.u + u - inset, v: r.v + v - inset};
-        if (!occupied.has(tileKey(p.u, p.v))) return p;
-      }
-    }
+    const pts = marks.flatMap((h) => [
+      worldPoint(h),
+      worldPoint({ u: h.u + (h.size || 2), v: h.v + 2 }),
+    ]);
+    const xs = pts.map((p) => p.x),
+      ys = pts.map((p) => p.y);
+    const minX = pts.length ? Math.min(...xs) : -200,
+      maxX = pts.length ? Math.max(...xs) : -70;
+    const minY = pts.length ? Math.min(...ys) : -40,
+      maxY = pts.length ? Math.max(...ys) : 55;
+    this.camera = {
+      x: (minX + maxX) / 2,
+      y: (minY + maxY) / 2 - 6,
+      zoom: Math.max(
+        0.5,
+        Math.min(
+          2.7,
+          (this.canvas.width - 60) / (maxX - minX + 100),
+          (this.canvas.height - 64) / (maxY - minY + 70),
+        ),
+      ),
+    };
+    this.following = false;
+    this.userCamera = true;
+  }
+  checkpoint() {
+    const actors = new Map(
+      [...this.actors]
+        .filter(([, a]) => !a.dead && !a.exiting)
+        .map(([id, a]) => [
+          id,
+          { ...a, ...a.destination, path: [], born: -10000, touch: 0 },
+        ]),
+    );
+    return structuredClone({
+      actors,
+      slots: this.slots,
+      names: this.names,
+      heap: this.heap,
+      faults: this.faults,
+      workerCount: this.workerCount,
+      allocCount: this.allocCount,
+      nextSlot: this.nextSlot,
+      freeSlots: this.freeSlots,
+      recentFree: this.recentFree,
+      focusThread: this.focusThread,
+    });
+  }
+  restore(snapshot) {
+    const page = this.heapPage,
+      tracked = this.tracked;
+    this.reset();
+    if (snapshot) Object.assign(this, structuredClone(snapshot));
+    this.heapPage = page;
+    this.tracked = tracked;
+    this.recording = true;
+    this.freezeMotion = true;
   }
   stopped(thread, frame) {
     this.paused = true;
     this.focusThread = thread;
-    for (const actor of this.actors.values()) {
-      const lastRoom = this.rooms.get(actor.fn);
-      if (lastRoom) Object.assign(actor, this.target(lastRoom,actor.id,actor.line), {path:[]});
-    }
+    for (const actor of this.actors.values()) actor.settling = false;
     this.pc = null;
     if (this.following) {
       this.userCamera = true;
-      this.camera.zoom = Math.max(this.camera.zoom, 2.15);
+      this.followZoom = Math.max(this.camera.zoom, 2.15);
     }
     if (!frame?.local) return;
     const r = this.rooms.get(frame.name);
@@ -437,8 +663,10 @@ export class Dungeon {
     const now = performance.now(),
       a = this.actor(thread, r, now);
     const dest = this.target(r, thread, frame.line);
-    Object.assign(a, dest, { fn: r.name, path: [], line: frame.line });
+    this.headTo(a, dest, true);
+    Object.assign(a, { fn: r.name, line: frame.line, settling: true });
     delete a.dead;
+    delete a.exiting;
     this.pc = { ...dest, fn: r.name, line: frame.line };
     this.pulse = { ...dest, time: now };
     this.selected = r.name;
@@ -471,6 +699,40 @@ export class Dungeon {
         h,
       );
   }
+  masonry(name, x, bottom, design, accent = false) {
+    const key = name + design.ink + accent;
+    this.floorArt ??= new Map();
+    if (!this.floorArt.has(key)) {
+      const f = this.atlas.frames[name].frame,
+        tile = document.createElement('canvas');
+      tile.width = f.w;
+      tile.height = f.h;
+      const c = tile.getContext('2d');
+      c.drawImage(this.image, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
+      c.globalCompositeOperation = 'source-atop';
+      c.fillStyle = design.ink + (accent ? '24' : '0c');
+      c.fillRect(0, 0, f.w, f.h);
+      this.floorArt.set(key, tile);
+    }
+    this.ctx.drawImage(this.floorArt.get(key), x - 16, bottom - 32, 32, 32);
+  }
+  outline(objects, room, ink, width) {
+    const c = this.ctx;
+    // Edge light sits on its own wall, behind any character or prop in front.
+    for (const {a, b, depth} of room.edges) {
+      objects.push({depth, draw: () => {
+        c.beginPath();
+        c.moveTo(a.x, a.y);
+        c.lineTo(b.x, b.y);
+        c.strokeStyle = ink;
+        c.lineWidth = width;
+        c.lineCap = 'round';
+        c.stroke();
+        c.lineWidth = 1;
+        c.lineCap = 'butt';
+      }});
+    }
+  }
   clip(name, ms) {
     const a = this.atlas.animations[name];
     if (!a) return name;
@@ -484,44 +746,70 @@ export class Dungeon {
     }
     return a.frames.at(-1);
   }
-  drawActor(a, now, dt) {
-    if (!this.paused && !this.freezeMotion && a.path.length) {
-      const next = a.path[0],
-        du = next.u - a.u,
-        dv = next.v - a.v,
-        dist = Math.hypot(du, dv);
-      const speed =
-        (this.recording ? 11 : Math.min(35, 10 + a.path.length / 2)) * dt;
-      if (dist <= speed) {
-        Object.assign(a, next);
-        a.path.shift();
-      } else {
-        a.u += (du * speed) / dist;
-        a.v += (dv * speed) / dist;
+  advance(a, now, dt) {
+    if (
+      this.freezeMotion ||
+      (this.paused && !a.settling) ||
+      a.dead ||
+      now - a.born < 300
+    )
+      return;
+    const rate = this.recording ? Math.sqrt(this.playbackSpeed || 1) : 1;
+    let budget = Math.min(0.56, dt * Math.min(12, 7.4 * rate));
+    while (budget > 0) {
+      if (!a.path.length && a.destination && !same(a, a.destination))
+        this.walk(a, a.destination);
+      const next = a.path[0];
+      if (!next) break;
+      const du = next.u - a.u,
+        dv = next.v - a.v;
+      const distance = Math.hypot(du, dv);
+      if (distance) {
+        const step = Math.min(budget, distance);
+        a.u += (du * step) / distance;
+        a.v += (dv * step) / distance;
+        a.dir = du > 0 ? 'east' : du < 0 ? 'west' : dv > 0 ? 'south' : 'north';
+        budget -= step;
+        if (step < distance) break;
       }
-      const dx = du - dv,
-        dy = du + dv;
-      a.dir = dy < 0 ? (dx < 0 ? 'west' : 'north') : dx < 0 ? 'south' : 'east';
+      Object.assign(a, a.path.shift());
+      const gate = tileKey(a.u, a.v);
+      if (this.gates.has(gate)) this.effects.set('gate:' + gate, now);
     }
+    if (
+      !a.path.length &&
+      a.exiting &&
+      (!a.destination || same(a, a.destination))
+    )
+      a.dead = now;
+  }
+  drawActor(a, now) {
     const p = worldPoint(a),
       active = a.id === this.location?.thread;
     const phase = a.dead
       ? 'thread-disappear'
       : now - a.born < 380
         ? 'thread-spawn'
-        : this.paused
+        : this.freezeMotion || (this.paused && !a.settling)
           ? 'thread-idle'
-          : a.touch && now - a.touch < 220
-            ? 'thread-interact'
-            : a.wait
-              ? 'thread-wait'
-              : a.path.length
-                ? 'stride-' + a.dir
+          : a.path.length
+            ? 'stride-' + a.dir
+            : a.touch && now - a.touch < 220
+              ? 'thread-interact'
+              : a.wait
+                ? 'thread-wait'
                 : 'thread-idle';
     return {
       depth: a.u + a.v + 0.15,
       draw: () => {
         this.shadow(p, 7);
+        if (phase === 'thread-spawn' || phase === 'thread-disappear')
+          this.sprite(
+            this.clip('stepRune', now - (a.dead || a.born)),
+            p.x,
+            p.y + 13,
+            32,
+          );
         if (active) {
           const c = this.ctx;
           c.strokeStyle = markerInk[this.location.mode];
@@ -563,6 +851,7 @@ export class Dungeon {
     for (const h of this.hits) {
       if (
         h.type === 'room' ||
+        h.ground ||
         h.x + h.w < 0 ||
         h.y + h.h < 0 ||
         h.x > width ||
@@ -601,7 +890,10 @@ export class Dungeon {
         h.type === 'thread'
           ? 'Inspect ' + this.threadName(h.thread) + ' · ' + h.thread
           : h.type === 'variable'
-            ? 'Inspect ' + h.variable.name + ' in ' + (this.rooms.get(h.fn)?.label || h.fn)
+            ? 'Inspect ' +
+              h.variable.name +
+              ' in ' +
+              (this.rooms.get(h.fn)?.label || h.fn)
             : h.type + ' ' + h.event.ptr;
       b.setAttribute('aria-label', b.title);
       b.style.left = h.x + 'px';
@@ -624,8 +916,19 @@ export class Dungeon {
       const rect = el.getBoundingClientRect();
       occupied.push({x: rect.left - box.left, y: rect.top - box.top, w: rect.width, h: rect.height});
     };
+    // At reading zoom, keep the room's identifying prop visible behind floating tags.
+    const z = this.camera.zoom;
+    if (z > 1.15) {
+      const room = this.rooms.get(this.location?.fn ?? this.selected);
+      if (room) {
+        const {mirrored, key} = room.design;
+        const p = this.screen(worldPoint({u: room.u + (mirrored ? 2 : 1), v: room.v + (mirrored ? 1 : 2)}));
+        const size = (key === 'hall' ? 53 : 46) * z;
+        occupied.push({x: p.x - .36*size, y: p.y - .76*size, w: .72*size, h: .61*size});
+      }
+    }
     for (const el of this.labels.values()) reserve(el);
-    for (const el of scene.querySelectorAll('.worldtools,.selected,#context')) reserve(el);
+    for (const el of scene.querySelectorAll('.worldtools,.selected,#context,#roomCompass')) reserve(el);
 
     const items = [];
     const shown = new Set();
@@ -749,29 +1052,33 @@ export class Dungeon {
     const c = this.ctx,
       W = this.canvas.width,
       H = this.canvas.height;
-    const a = this.actors.get(this.location?.thread ?? this.focusThread);
-    if (this.following && a && !a.dead) {
+    for (const actor of this.actors.values()) this.advance(actor, now, dt);
+    const a = this.actors.get(
+      this.tracked ?? this.location?.thread ?? this.focusThread,
+    );
+    if (this.roomTarget) {
+      const target = worldPoint(this.roomTarget);
+      const k = this.reduceCameraMotion ? 1 : 1 - Math.exp(-dt * 8);
+      this.camera.x += (target.x - this.camera.x) * k;
+      this.camera.y += (target.y - this.camera.y) * k;
+      if (Math.hypot(target.x-this.camera.x,target.y-this.camera.y) < 1) this.roomTarget = null;
+    } else if (this.following && a && !a.dead) {
       const target = worldPoint(a),
         k = 1 - Math.exp(-dt * 5);
+      if (this.followZoom != null)
+        this.camera.zoom += (this.followZoom - this.camera.zoom) * k;
       this.camera.x += (target.x - this.camera.x) * k;
       this.camera.y += (target.y - this.camera.y) * k;
     }
     c.setTransform(1, 0, 0, 1, 0, 0);
-    c.fillStyle = '#181523';
-    c.fillRect(0, 0, W, H);
-    const fog = c.createRadialGradient(
-      W * 0.48,
-      H * 0.48,
-      0,
-      W * 0.48,
-      H * 0.48,
-      Math.max(W, H) * 0.7,
-    );
-    fog.addColorStop(0, '#433149');
-    fog.addColorStop(0.68, '#292235');
-    fog.addColorStop(1, '#171521');
-    c.fillStyle = fog;
-    c.fillRect(0, 0, W, H);
+    if (!W || !H) return;
+    if (!this.sky || this.skyWidth !== W || this.skyHeight !== H) {
+      this.sky = nightBackdrop(W, H, this.image, this.atlas);
+      this.skyWidth = W;
+      this.skyHeight = H;
+    }
+    c.imageSmoothingEnabled = false;
+    c.drawImage(this.sky, 0, 0, W, H);
     const z = this.camera.zoom;
     c.setTransform(
       z,
@@ -783,22 +1090,38 @@ export class Dungeon {
     );
     c.imageSmoothingEnabled = false;
     this.hits = [];
+    const ambientTime = document.body.dataset.reducedMotion === 'true' || this.motionPreference.matches ? 0 : now;
     const objects = [];
-    for (const p of this.surround.values()) {
-      const tile = worldPoint(p),
-        seed = Math.abs(p.u * 37 + p.v * 19);
-      this.sprite('earth' + (seed % 7 === 0 ? 1 : 0), tile.x, tile.y + 20);
-      if (seed % 17 === 0)
-        objects.push({
-          depth: p.u + p.v - 0.2,
-          draw: () =>
-            this.sprite(seed % 2 ? 'pine' : 'tree', tile.x, tile.y + 5, 33),
-        });
-      else if (seed % 13 === 0)
-        objects.push({
-          depth: p.u + p.v - 0.2,
-          draw: () => this.sprite('grave', tile.x, tile.y + 5, 23),
-        });
+    if (this.heap.size || this.released.length || this.faults.length) {
+      // The cemetery shares a causeway with the entrance. Its acreage never moves a room.
+      for (let u = -13; u <= -3; u++)
+        for (let v = -1; v <= 15; v++) {
+          const p = worldPoint({ u, v });
+          this.sprite(
+            'earth' + (Math.abs(u * 31 + v * 7) % 6 === 0 ? 1 : 0),
+            p.x,
+            p.y + 20,
+          );
+          if ((u === -13 || v === -1) && (u + v) % 5 === 0)
+            objects.push({
+              depth: u + v - 0.4,
+              draw: () => this.sprite('grave', p.x, p.y + 3, 19),
+            });
+        }
+      for (let u = -5; u <= -1; u++) {
+        const p = worldPoint({ u, v: 3 });
+        this.sprite('processionStone0', p.x, p.y + 16);
+      }
+    }
+    for (const ground of this.surround.values()) {
+      const p = worldPoint(ground), s = this.screen(p);
+      if (s.x < -45*z || s.x > W+45*z || s.y < -35*z || s.y > H+65*z) continue;
+      if (ground.u < 0 && ground.v === 3 && (this.heap.size || this.released.length || this.faults.length)) continue;
+      this.sprite('leafLoam' + ground.soil, p.x, p.y + 16);
+      if (ground.scenery) {
+        const [name, size] = ground.scenery;
+        objects.push({depth: ground.u + ground.v, draw: () => this.sprite(name, p.x, p.y + 7, size)});
+      }
     }
     for (const t of this.sorted) {
       const p = worldPoint(t),
@@ -811,52 +1134,57 @@ export class Dungeon {
       )
         continue;
       const r = t.room,
-        du = t.u - r?.u,
-        dv = t.v - r?.v;
-      const variant = !r
-        ? 5
-        : du === 3 && dv === 3
-          ? 5
-          : (du === 2 || du === 4) && dv === 3
-            ? 4
-            : Math.abs((t.u * 53 + t.v * 23) % 4);
-      this.sprite('isoFloor' + variant, p.x, p.y + 16);
-      if (!r) continue;
+        du = t.col,
+        dv = t.row;
+      if (!r) {
+        this.sprite('processionStone' + Math.abs((t.u * 7 + t.v) % 3), p.x, p.y + 16);
+        continue;
+      }
+      const accent = inlay(r.design.pattern, du, dv);
+      const stone = 'isoFloor' + Math.abs((t.u * 53 + t.v * 23) % 4);
+      const inlayTile = r.design.key === 'hall' ? 'oxbloodRunner' :
+        r.design.key === 'water' ? 'cryptWater' : 'ritualSlate';
+      this.masonry(accent ? inlayTile : stone, p.x, p.y + 16, r.design, accent);
       // Transform the room tile hit in reverse isometric coordinates in pick fallback.
       this.hit('room', r.name, { x: p.x, y: p.y + 6 }, 19, 12);
       const gate = this.gates.has(tileKey(t.u, t.v));
       if (gate) {
         objects.push({
           depth: t.u + t.v - 0.4,
-          draw: () => this.sprite('arch', p.x, p.y + 2, 29),
+          draw: () => {
+            const lit =
+              now - (this.effects.get('gate:' + tileKey(t.u, t.v)) ?? -10000) <
+                560 ||
+              (a && a.path.slice(0, 2).some((n) => same(n, t)));
+            this.sprite('harvestGate', p.x, p.y + 5, 34);
+            if (!lit) this.sprite('door', p.x, p.y + 2, 16);
+            else this.sprite(this.clip('stepRune', now), p.x, p.y + 12, 25);
+          },
         });
         continue;
       }
-      for (const [edge, side] of [
-        [dv === 0, 'right'],
-        [du === 0, 'left'],
-      ]) {
-        if (edge)
+      for (const [u, v] of t.sides) {
+        const side = v < 0 ? 'right' : 'left';
+        if (v < 0 || u < 0)
           objects.push({
             depth: t.u + t.v - 0.55,
-            draw: () => this.sprite('isoWall' + side, p.x, p.y + 8),
+            draw: () => this.masonry(((du + 2*dv) % 3 === 1 ? 'chapelWall' : 'isoWall') + side,
+              p.x, p.y + 8, r.design),
           });
       }
-      for (const [edge, side] of [
-        [du === 6, 'right'],
-        [dv === 6, 'left'],
-      ]) {
-        if (edge)
+      for (const [u, v] of t.sides) {
+        const side = u > 0 ? 'right' : 'left';
+        if (u > 0 || v > 0)
           objects.push({
             depth: t.u + t.v + 0.8,
-            draw: () => this.sprite('isoRim' + side, p.x, p.y + 16),
+            draw: () => this.masonry('isoRim' + side, p.x, p.y + 16, r.design),
           });
       }
-      if ((du === 0 && dv === 1) || (dv === 0 && du === 5)) {
+      if ((du === 0 && dv === 2) || (dv === 0 && du === 4)) {
         objects.push({
           depth: t.u + t.v - 0.3,
           draw: () => {
-            this.sprite(this.clip('burn', now + du * 200), p.x, p.y - 4, 24);
+            this.sprite(this.clip('emberPost', ambientTime + du * 200), p.x, p.y + 9, 33);
             const g = c.createRadialGradient(
               p.x,
               p.y - 17,
@@ -865,8 +1193,8 @@ export class Dungeon {
               p.y - 17,
               24,
             );
-            g.addColorStop(0, '#ffb85845');
-            g.addColorStop(1, '#ff985500');
+            g.addColorStop(0, '#ffae5268');
+            g.addColorStop(1, '#ff781800');
             c.fillStyle = g;
             c.fillRect(p.x - 24, p.y - 41, 48, 48);
           },
@@ -881,63 +1209,131 @@ export class Dungeon {
           depth: t.u + t.v + 0.12,
           draw: () => this.sprite('column', p.x, p.y + 3, 31),
         });
-      if (du === 6 && dv === 5)
+      if ((du === 5 && dv === 2) || (du === 2 && dv === 5))
         objects.push({
           depth: t.u + t.v + 0.1,
           draw: () =>
             this.sprite(
-              (r.label || r.name) === 'main' ? 'pumpkins' : 'candleRing',
+              this.clip(du === 5 ? r.design.right : r.design.left, ambientTime),
               p.x,
               p.y + 6,
-              27,
+              33,
             ),
         });
-      if (du === 3 && dv === 5) this.sprite('grate', p.x, p.y + 14, 25);
+      if (du === 3 && dv === 5 && r.design.key === 'water')
+        this.sprite('grate', p.x, p.y + 14, 25);
       const branch = dv === 3 && r.branches[du - 2];
       if (branch && du >= 2 && du <= 4) {
-        const frame = branch.kind === 'switch' ? 'gateSwitch' : branch.kind === 'if' ? 'gateIf' : 'gateLoop';
+        const frame =
+          branch.kind === 'switch'
+            ? 'gateSwitch'
+            : branch.kind === 'if'
+              ? 'gateIf'
+              : 'gateLoop';
         this.sprite(frame, p.x, p.y + 10, 26);
+        const line = this.location?.line;
+        if (
+          this.pulse &&
+          this.location?.fn === r.name &&
+          line > branch.line &&
+          line <= branch.end &&
+          now - this.pulse.time < 350
+        ) {
+          const side =
+            branch.alternative && line >= branch.alternative ? 1 : -1;
+          this.sprite(
+            this.clip('stepRune', now - this.pulse.time),
+            p.x + side * 8,
+            p.y + 14,
+            23,
+          );
+        }
       }
-      if (du === 1 && dv === 0)
+      if (du === 1 && dv === 2)
         objects.push({
           depth: t.u + t.v - 0.2,
-          draw: () =>
-            this.sprite(
-              this.clip(r.fixture || ((r.label || r.name) === 'main' ? 'altar' : 'shelf'), now),
-              p.x,
-              p.y + 3,
-              29,
-            ),
+          draw: () => {
+            const size = r.design.key === 'hall' ? 53 : 46;
+            this.shadow(p, 8);
+            this.sprite(this.clip(r.design.landmark, ambientTime), p.x, p.y + 5, size);
+          },
         });
     }
-    const location = this.location;
-    const room = this.rooms.get(location?.fn);
-    if (room) {
-      // The last observed source room can precede the sprite on a long walk.
-      c.beginPath();
-      for (const [i, [du, dv]] of [[0,0],[6,0],[6,6],[0,6]].entries()) {
-        const p = worldPoint({u: room.u + du, v: room.v + dv});
-        if (i === 0) c.moveTo(p.x, p.y);
-        else c.lineTo(p.x, p.y);
+    const location = this.location,
+      room = this.rooms.get(location?.fn);
+    const actor = this.actors.get(location?.thread);
+    const physical = actor && !actor.dead ? this.roomAt(actor) : null;
+    const presenceKey = [
+      room?.name,
+      room?.design.key,
+      location?.line,
+      location?.mode,
+      location?.thread,
+      physical?.name,
+      !!actor && !actor.dead,
+    ].join('|');
+    if (presenceKey !== this.presenceKey) {
+      this.presenceKey = presenceKey;
+      this.actions.presence?.({
+        room,
+        physical,
+        point: location,
+        actor: actor?.dead ? null : actor,
+      });
+    }
+    if (
+      room &&
+      actor &&
+      !actor.dead &&
+      actor.path.length &&
+      physical !== room
+    ) {
+      // Show the near end of the actual walking route, including its door tiles.
+      for (const n of actor.path.slice(0, 6)) {
+        const p = worldPoint(n);
+        this.sprite('mote', p.x, p.y + 7, 17);
       }
-      c.closePath();
-      c.fillStyle = markerInk[location.mode] + '18';
-      c.strokeStyle = markerInk[location.mode] + 'b0';
-      c.lineWidth = 1.4;
-      c.fill();
-      c.stroke();
-      c.lineWidth = 1;
     }
     for (const r of this.rooms.values()) {
-      r.variables.slice(0, propTiles.length).forEach((v, i) => {
-        const [u, row] = propTiles[i];
+      r.variables.slice(0, r.propTiles.length).forEach((v, i) => {
+        const [u, row] = r.propTiles[i];
         const pos = { u: r.u + u, v: r.v + row },
           p = worldPoint(pos);
         objects.push({
           depth: pos.u + pos.v + 0.1,
           draw: () => {
-            this.shadow(p, 5);
-            this.sprite(v.sprite, p.x, p.y + 4, 24);
+            this.shadow(p, 3.5);
+            this.sprite(v.sprite, p.x, p.y + 7, 24);
+            if (v.array || v.fields) {
+              const total = v.array
+                ? v.array.count || Number(v.array.bound) || 1
+                : v.fields.length;
+              const age =
+                now -
+                (this.effects.get('line:' + r.name + ':' + v.line) ?? -10000);
+              const cells = Math.min(total, 5);
+              for (let cell = 0; cell < cells && cell * 45 <= age; cell++) {
+                const x = p.x + (cell - (cells - 1) / 2) * 6,
+                  y = p.y + 7 + cell * 1.4;
+                this.sprite(v.array ? 'isoFloor4' : 'isoFloor3', x, y + 1, 12);
+                this.sprite(v.array ? 'chest' : 'book', x, y - 1, 10);
+                if (this.camera.zoom > 1.5 && this.selected === r.name) {
+                  c.font = 'bold 4px monospace';
+                  c.fillStyle = '#f5dfac';
+                  c.fillText(
+                    v.array ? String(cell) : v.fields[cell].slice(0, 2),
+                    x - 2,
+                    y + 3,
+                  );
+                }
+              }
+            }
+            if (
+              now -
+                (this.effects.get('value:' + r.name + ':' + v.name) ?? -10000) <
+              600
+            )
+              this.sprite(this.clip('stepRune', now), p.x, p.y + 12, 27);
             this.hit('variable', r.name, { x: p.x, y: p.y + 2 }, 18, 16, {
               variable: v,
             });
@@ -961,9 +1357,9 @@ export class Dungeon {
       objects.push({
         depth: r.u + r.v + 16,
         draw: () => {
-          const isBp = [...(this.fileBreakpoints.get(r.file) || this.breakpoints)].some(
-            (n) => n >= r.start && n <= r.end,
-          );
+          const isBp = [
+            ...(this.fileBreakpoints.get(r.file) || this.breakpoints),
+          ].some((n) => n >= r.start && n <= r.end);
           const pin = this.labels.get(r.name),
             s = this.screen({ x: cen.x, y: cen.y + 14 });
           if (pin) {
@@ -973,6 +1369,9 @@ export class Dungeon {
             pin.dataset.selected = String(this.selected === r.name);
             pin.dataset.breakpoint = String(isBp);
             pin.dataset.pc = String(this.pc?.fn === r.name);
+            pin.dataset.traveler = String(
+              physical === r && !!room && r !== room,
+            );
             if (location?.fn === r.name) pin.dataset.location = location.mode;
             else delete pin.dataset.location;
           }
@@ -1007,50 +1406,86 @@ export class Dungeon {
         this.actors.delete(id);
         continue;
       }
-      objects.push(this.drawActor(actor, now, dt));
+      objects.push(this.drawActor(actor, now));
     }
-    for (const [key, h] of this.heap) {
-      if (h.dead && now - h.dead > 400) {
-        this.heap.delete(key);
-        continue;
-      }
-      const p = worldPoint(h);
+    const occupiedSlots = new Set([...this.heap.values()].map((h) => h.slot));
+    this.released = this.released.filter(
+      (h) => now - h.dead < 650 && !occupiedSlots.has(h.slot),
+    );
+    for (const h of [...this.released, ...this.heap.values()]) {
+      if (h.page !== this.heapPage) continue;
+      const fade = h.dead
+        ? 1 - (now - h.dead) / 650
+        : Math.min(1, (now - h.born + 50) / 400);
+      c.save();
+      c.globalAlpha = Math.max(0, fade);
+      for (let du = 0; du < h.size; du++)
+        for (let dv = 0; dv < 3; dv++) {
+          const p = worldPoint({ u: h.u + du, v: h.v + dv });
+          this.sprite(h.corrupt ? 'earth1' : 'isoFloor3', p.x, p.y + 16);
+          if ((du === 0 || du === h.size - 1) && dv === 0)
+            this.sprite('grave', p.x, p.y + 4, 21);
+          if (!h.dead)
+            this.hit('heap', h.fn, { x: p.x, y: p.y + 6 }, 23, 12, {
+              event: h,
+              ground: true,
+            });
+        }
+      c.restore();
+      const gait = wander(h, now),
+        p = worldPoint(gait);
       objects.push({
-        depth: h.u + h.v + 0.2,
+        depth: gait.u + gait.v + 0.2,
         draw: () => {
           const phase = h.dead
             ? 'disappear'
             : now - h.born < 400
               ? 'spawn'
-              : 'idle';
+              : gait.moving
+                ? 'walk'
+                : 'idle';
           this.shadow(p, 6);
+          if (!h.dead && !gait.moving)
+            this.sprite(this.clip('stepRune', now), p.x, p.y + 8, 14);
           this.sprite(
             this.clip('ghost-' + phase, now - (h.dead || h.born)),
             p.x,
-            p.y + 2,
+            p.y + 2 - (h.dead ? (now - h.dead) / 55 : 0),
             26,
           );
-          this.hit('heap', h.fn, { x: p.x, y: p.y }, 18, 23, { event: h });
+          if (!h.dead)
+            this.hit('heap', h.fn, { x: p.x, y: p.y + 2 }, 20, 25, {
+              event: h,
+            });
         },
       });
     }
     for (const f of this.faults) {
+      if (f.page !== undefined && f.page !== this.heapPage) continue;
       const p = worldPoint(f);
       objects.push({
         depth: f.u + f.v + 0.4,
         draw: () => {
           this.sprite(
             this.clip(
-              f.kind === 'uaf' ? 'zombie-idle' : 'ghost-idle',
+              f.kind === 'uaf' ? 'zombie-walk' : 'zombie-idle',
               now - f.born,
             ),
             p.x,
             p.y,
             30,
           );
+          if (f.kind === 'uaf')
+            this.sprite(this.clip('stopRune', now), p.x, p.y + 14, 32);
           this.hit('error', f.fn, p, 24, 28, { event: f });
         },
       });
+    }
+    if (room) {
+      const ink = markerInk[location.mode] || '#f1dc9a';
+      this.outline(objects, room, ink, 2.6 / z);
+    } else if (this.rooms.has(this.selected)) {
+      this.outline(objects, this.rooms.get(this.selected), '#f4cd916f', 1.6 / z);
     }
     objects.sort((a, b) => a.depth - b.depth).forEach((o) => o.draw());
     this.positionControls(W, H);

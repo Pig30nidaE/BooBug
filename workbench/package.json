@@ -65,6 +65,15 @@
     "configuration": {
       "title": "BooBug",
       "properties": {
+        "boobug.layout": {
+          "type": "string",
+          "scope": "window",
+          "enum": ["dungeon","code"],
+          "enumItemLabels": ["Custom Dungeon IDE", "VS Code Style"],
+          "enumDescriptions": ["Map on the left with a floating file explorer.", "Native Explorer and editor with the map on the right."],
+          "default": "code",
+          "description": "Choose the workspace layout."
+        },
         "boobug.sources": {
           "type": "array",
           "items": {
@@ -77,6 +86,10 @@
       }
     },
     "configurationDefaults": {
+      "zenMode.fullScreen": false,
+      "zenMode.centerLayout": false,
+      "zenMode.showTabs": "none",
+      "zenMode.restore": false,
       "workbench.startupEditor": "none",
       "workbench.secondarySideBar.defaultVisibility": "hidden",
       "workbench.colorTheme": "Dark Modern",

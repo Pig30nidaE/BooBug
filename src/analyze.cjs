@@ -28,7 +28,7 @@ function identifier(declarator) {
   }
   return node;
 }
-function variable(decl, part) {
+function variable(decl, part, records, constants) {
   const id = identifier(part);
   if (!id) return;
   const d =
@@ -36,7 +36,9 @@ function variable(decl, part) {
       ? part.childForFieldName('declarator')
       : part;
   if (d.type === 'function_declarator') return;
-  const pointer = d.type === 'pointer_declarator';
+  const arrayParameter =
+    d.type === 'array_declarator' && decl.type === 'parameter_declaration';
+  const pointer = d.type === 'pointer_declarator' || arrayParameter;
   const init = part.childForFieldName('value');
   const type = decl.childForFieldName('type')?.text || '';
   const storage = decl.namedChildren.some(
@@ -52,7 +54,7 @@ function variable(decl, part) {
           ? 'array'
           : pointer
             ? 'pointer'
-            : /^(struct|union)\b/.test(type)
+            : records.has(type) || /^(struct|union)\b/.test(type)
               ? 'record'
               : 'local';
   const sprites = {
@@ -64,7 +66,36 @@ function variable(decl, part) {
     record: 'cabinet',
     local: 'book',
   };
+  const array = d.type === 'array_declarator' && !arrayParameter;
+  let dimension = d;
+  while (dimension.childForFieldName('declarator')?.type === 'array_declarator')
+    dimension = dimension.childForFieldName('declarator');
+  const bound =
+    array &&
+    (dimension.childForFieldName('size')?.text ||
+      (init?.type === 'initializer_list' &&
+        !init.namedChildren.some((n) => n.type === 'initializer_pair') &&
+        String(
+          init.namedChildren.filter((n) => n.type !== 'comment').length,
+        )) ||
+      '?');
+  const fields =
+    !pointer &&
+    (records.get(type.replace(/^(struct|union)\s+/, '')) ||
+      decl
+        .childForFieldName('type')
+        ?.descendantsOfType('field_declaration')
+        .flatMap((f) =>
+          f.childrenForFieldName('declarator').map((p) => p.text),
+        ));
   return {
+    array: array
+      ? {
+          bound,
+          count: /^\d+$/.test(bound) ? Number(bound) : constants.get(bound),
+        }
+      : undefined,
+    fields: fields?.length ? fields : undefined,
     name: id.text,
     line: id.startPosition.row + 1,
     pointer,
@@ -84,11 +115,34 @@ async function analyze(source, file) {
   try {
     const rooms = [],
       globals = [];
+    const records = new Map(),
+      constants = new Map();
+    for (const def of tree.rootNode.namedChildren.filter(
+      (n) => n.type === 'preproc_def',
+    )) {
+      const name = def.childForFieldName('name')?.text,
+        value = def.childForFieldName('value')?.text.trim();
+      if (name && /^\d+$/.test(value)) constants.set(name, Number(value));
+    }
+    for (const node of tree.rootNode.descendantsOfType([
+      'struct_specifier',
+      'union_specifier',
+    ])) {
+      const body = node.childForFieldName('body');
+      if (!body) continue;
+      const fields = body.namedChildren.flatMap((f) =>
+        f.childrenForFieldName('declarator').map((p) => p.text),
+      );
+      const names = [node.childForFieldName('name')?.text];
+      if (node.parent?.type === 'type_definition')
+        names.push(node.parent.childForFieldName('declarator')?.text);
+      for (const name of names.filter(Boolean)) records.set(name, fields);
+    }
     for (const decl of tree.rootNode.namedChildren.filter(
       (n) => n.type === 'declaration',
     )) {
       for (const part of decl.childrenForFieldName('declarator')) {
-        const v = variable(decl, part);
+        const v = variable(decl, part, records, constants);
         if (v)
           globals.push({
             ...v,
@@ -104,8 +158,16 @@ async function analyze(source, file) {
       const variables = [];
       for (const decl of body.descendantsOfType('declaration')) {
         for (const part of decl.childrenForFieldName('declarator')) {
-          const prop = variable(decl, part);
-          if (prop) variables.push(prop);
+          const prop = variable(decl, part, records, constants);
+          if (prop) {
+            if (
+              prop.array?.count &&
+              prop.kind !== 'static' &&
+              decl.parent?.id === body.id
+            )
+              prop.array.onEntry = true;
+            variables.push(prop);
+          }
         }
       }
       const declarator = def.childForFieldName('declarator');
@@ -114,7 +176,7 @@ async function analyze(source, file) {
       )) {
         const p = param.childForFieldName('declarator');
         if (p) {
-          const v = variable(param, p);
+          const v = variable(param, p, records, constants);
           if (v) variables.push(v);
         }
       }
@@ -139,6 +201,9 @@ async function analyze(source, file) {
           kind: node.type.split('_')[0],
           line: node.startPosition.row + 1,
           end: node.endPosition.row + 1,
+          consequence:
+            node.childForFieldName('consequence')?.startPosition.row + 1 ||
+            null,
           alternative:
             node.childForFieldName('alternative')?.startPosition.row + 1 ||
             null,
@@ -172,11 +237,13 @@ async function analyze(source, file) {
                     ['read', 'write', 'open', 'fopen', 'fread'].includes(x),
                   )
                 ? 'sluice'
-                : calls.some((x) =>
-                      ['malloc', 'calloc', 'free', 'realloc'].includes(x),
-                    )
-                  ? 'cauldron'
-                  : 'shelf',
+                : calls.some((x) => ['malloc', 'calloc', 'realloc'].includes(x))
+                  ? calls.includes('free')
+                    ? 'cauldron'
+                    : 'crystal'
+                  : calls.includes('free')
+                    ? 'grave'
+                    : 'shelf',
         calls,
         branches,
       });

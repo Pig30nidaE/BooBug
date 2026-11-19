@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <time.h>
 #ifdef __linux__
 #include <sys/syscall.h>
 #endif
@@ -38,16 +39,22 @@ static void record(const char *kind, uintptr_t pc, uintptr_t ptr, size_t bytes) 
     pthread_mutex_lock(&trace_lock);
     if (count <= 20000) {
         char row[160];
-        int length = snprintf(row, sizeof row, "%s %llx %llx %llx %zu\n",
+        struct timespec stamp;
+        clock_gettime(CLOCK_MONOTONIC, &stamp);
+        unsigned long long us = (unsigned long long)stamp.tv_sec * 1000000 + stamp.tv_nsec / 1000;
+        int length = snprintf(row, sizeof row, "%s %llx %llx %llx %zu %llu\n",
             count == 20000 ? "limit" : kind, (unsigned long long)thread,
-            (unsigned long long)(pc - image_base), (unsigned long long)ptr, bytes);
+            (unsigned long long)(pc - image_base), (unsigned long long)ptr, bytes, us);
         (void)write(trace_fd, row, (size_t)length);
         ++count;
     }
     pthread_mutex_unlock(&trace_lock);
 }
 void __cyg_profile_func_enter(void *fn, void *caller) { record("enter", (uintptr_t)fn, 0, 0); }
-void __cyg_profile_func_exit(void *fn, void *caller) { record("exit", (uintptr_t)fn, 0, 0); }
+void __cyg_profile_func_exit(void *fn, void *caller) {
+    pthread_once(&initialized, setup);
+    record("exit", (uintptr_t)fn, (uintptr_t)caller - image_base, 0);
+}
 void __sanitizer_cov_trace_pc_guard_init(uint32_t *begin, uint32_t *end) {
     while (begin < end) *begin++ = 1;
 }
@@ -78,7 +85,6 @@ void __asan_on_error(void) {
 #endif
 
 #include <errno.h>
-#include <time.h>
 struct bb_start { void *(*entry)(void *); void *arg; };
 static void bb_end(void *pc) { record("thread-exit", (uintptr_t)pc, 0, 0); }
 static void *bb_start_thread(void *context) {

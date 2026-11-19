@@ -119,6 +119,52 @@ button:disabled {
 .room-pin {
   transform: translate(-50%, -50%);
   z-index: 1;
+  border-left: 3px solid var(--room-ink);
+  background: #1c1824f5;
+  color: #f1e7f0;
+  padding: 0 5px;
+  font-size: 11px;
+  box-shadow: 0 1px 3px #110f1b;
+}
+#roomCompass {
+  position: absolute;
+  pointer-events: none;
+  z-index: 3;
+  left: 10px;
+  top: 10px;
+  display: grid;
+  max-width: min(250px, calc(100% - 254px));
+  padding: 6px 11px 7px;
+  border: 1px solid #65576c;
+  border-left: 3px solid var(--room-ink);
+  color: #fff4e8;
+  background: #211c2af5;
+  box-shadow: 2px 3px 0 #130f1c88;
+}
+#roomCompass small {
+  color: var(--room-ink);
+  font: 700 9px/14px var(--vscode-font-family);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+#roomCompass strong,
+#compassDetail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#compassName {
+  font: 700 16px/1.4 var(--vscode-editor-font-family);
+}
+#compassDetail {
+  color: #d8cad7;
+  font-size: 10px;
+}
+@media (max-width: 470px) {
+  #roomCompass {
+    top: 42px;
+    max-width: calc(100% - 24px);
+  }
 }
 .room-pin[data-selected='true'] {
   color: #ffe0ad;
@@ -128,15 +174,29 @@ button:disabled {
   content: '● ';
   color: #ed8883;
 }
+.room-pin[data-traveler='true'] {
+  border-color: #ffddad;
+  border-style: dashed;
+}
 .room-pin[data-location] {
-  border-color: #75beff;
+  --active-ink: #a9daff;
+  z-index: 3;
+  padding: 1px 7px;
+  border: 2px solid #241b2b;
+  outline: 1px solid var(--active-ink);
+  background: var(--active-ink);
+  color: #211727;
+  font-weight: 800;
+}
+.room-pin[data-location]::after {
+  content: ' ◂';
 }
 .room-pin[data-location='paused'] {
-  border-color: #e2bd72;
+  --active-ink: #ffda88;
 }
 .room-pin[data-location='replay'],
 .room-pin[data-location='last'] {
-  border-color: #c6a5ed;
+  --active-ink: #ddc3f8;
 }
 .object-hit {
   padding: 0;
@@ -213,6 +273,153 @@ summary {
   width: 25px;
   height: 25px;
   image-rendering: pixelated;
+}
+.transport {
+  background: var(--vscode-sideBar-background);
+  border-top: 1px solid var(--vscode-panel-border);
+  padding: 7px 9px 8px;
+}
+.transport .tools {
+  flex-wrap: wrap;
+  gap: 4px;
+  border: 0;
+  padding: 5px 0 0;
+}
+.track {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--vscode-descriptionForeground);
+  font: 11px var(--vscode-editor-font-family);
+}
+#time {
+  width: 0;
+  accent-color: #b599ce;
+}
+#cursor {
+  white-space: nowrap;
+}
+.tools select,
+textarea {
+  font: inherit;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+  border-radius: 2px;
+}
+#replay:not(:disabled),
+#follow[aria-pressed='true'] {
+  border-color: #ad91c4;
+}
+.card {
+  position: absolute;
+  z-index: 5;
+  padding: 10px;
+  background: var(
+    --vscode-editorWidget-background,
+    var(--vscode-sideBar-background)
+  );
+  color: var(--vscode-foreground);
+  border: 1px solid var(--vscode-widget-border, #735e7d);
+  box-shadow: 0 3px 12px #0006;
+}
+#browser,
+#onboarding {
+  left: 8px;
+  top: 8px;
+  max-width: calc(100% - 16px);
+}
+#onboarding {
+  position: static;
+  max-width: none;
+  box-shadow: none;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+#browser {
+  max-height: 80%;
+  overflow: auto;
+  min-width: 180px;
+}
+#fileList button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: none;
+}
+#fileList button:hover {
+  background: var(--vscode-list-hoverBackground);
+}
+#fileList details {
+  border: 0;
+  padding: 1px 0 1px 8px;
+}
+#fileList summary {
+  padding: 2px;
+}
+#bubble {
+  left: 9px;
+  bottom: 42px;
+  width: min(280px, calc(100% - 18px));
+  max-height: calc(100% - 88px);
+  overflow: auto;
+  border-radius: 5px;
+}
+#bubble.right {
+  left: auto;
+  right: 9px;
+}
+.bubble-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 5px;
+}
+#bubble small,
+#facts {
+  display: block;
+  overflow-wrap: anywhere;
+}
+#bubble small {
+  color: var(--vscode-descriptionForeground);
+}
+#bubble label {
+  display: block;
+  margin-top: 6px;
+}
+#bubble textarea {
+  width: 100%;
+  resize: vertical;
+}
+#cells {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+#cells span {
+  border: 1px solid var(--vscode-panel-border);
+  padding: 2px 4px;
+  background: var(--vscode-editor-background);
+  font: 11px var(--vscode-editor-font-family);
+}
+#yardNav {
+  right: 8px;
+  top: 42px;
+  padding: 4px 6px;
+}
+#layout {
+  margin-left: auto;
+}
+#notice {
+  max-height: 42px;
+  overflow: auto;
+}
+.worldtools {
+  gap: 3px;
 }
 [hidden] {
   display: none !important;

@@ -1,3 +1,5 @@
+import { paintHallows } from './hallows.mjs';
+
 // Editable Pixelbolt source. The MCP renderer exports the PNG used by the map.
 export const crypt = {
   version: 1, name: 'lantern-crypt', width: 32, height: 32,
@@ -6,7 +8,7 @@ export const crypt = {
     k:'#171423', n:'#262139', d:'#352c49', s:'#51415f', h:'#726080', l:'#a58ba9',
     v:'#4c336f', p:'#7853a0', P:'#b78ee0', W:'#f2dded', a:'#612f39', o:'#ad5038',
     O:'#ed8645', g:'#ffc677', G:'#fff2b4', m:'#1e5156', t:'#38938a', T:'#78d4b2',
-    i:'#c2ffdc', b:'#41343d', w:'#785449', y:'#a97b57'
+    i:'#c2ffdc', b:'#41343d', w:'#785449', y:'#a97b57', D:'#383043', E:'#514054', H:'#aa724e'
   }, symbols: {}, frames: [], animations: {}
 };
 const frames = crypt.frames;
@@ -246,3 +248,5 @@ for (const kind of ['sluice','cauldron']) {
   }
   anim(kind,sequence);
 }
+
+paintHallows({ frame, anim, grid, rect, line, dot });

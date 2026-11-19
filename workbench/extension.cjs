@@ -7,6 +7,8 @@ const { compile } = require('../src/build.cjs');
 const { checkLeaks } = require('../src/leaks.cjs');
 const { world } = require('./model.cjs');
 const { Trace } = require('./trace.cjs');
+const { workspaceLayout } = require('./layout.cjs');
+const { sourceHost } = require('./source-host.cjs');
 
 function activate(context) {
   const { window, workspace, commands, debug, Uri } = vscode;
@@ -49,7 +51,32 @@ function activate(context) {
     autoFollow = true,
     lastObserved,
     stopEpoch = 0;
+  let captures = [],
+    run = 0,
+    selectedObject;
+  let browsingRoot;
+  const browsing = new Map(), folders = new Map();
+  const layout = workspaceLayout(context, () => panel, (editor) => {
+    if (source.inProject(editor?.document) || source.has(editor?.document)) return source.open(editor.document.uri, {
+      line: editor.selection.active.line + 1, column: editor.selection.active.character + 1,
+    });
+    const room = rooms.find(r => r.label === 'main') || rooms[0];
+    if (room) return source.open(Uri.file(room.file), { line: room.start, column: 1 });
+  }, () => source.native(vscode.ViewColumn.One));
+  keep(layout);
   const post = (msg) => panel?.webview.postMessage(msg);
+  const source = sourceHost(post, rootFolder, (file, line) => {
+    const room = rooms.find(r => !r.scope && r.file === file && r.start <= line && line <= r.end);
+    if (room && room.name !== selected) {
+      selected = room.name;
+      post({ type: 'selection', fn: selected });
+    }
+  });
+  let consoleText = '';
+  function output(text) {
+    consoleText = (consoleText + text).slice(-32000);
+    post({ type: 'output', text: consoleText });
+  }
   const fail = (err) => {
     out.appendLine(String(err.stack || err));
     window.showErrorMessage(String(err.message || err));
@@ -109,10 +136,11 @@ function activate(context) {
     }
   }
   async function locate(room, line = room.start, focus = false) {
+    if (layout.custom() && panel) return source.open(Uri.file(room.file), { line, column: 1 }, focus);
     const doc = await workspace.openTextDocument(Uri.file(room.file));
     const row = Math.max(0, Math.min(line - 1, doc.lineCount - 1));
     const editor = await window.showTextDocument(doc, {
-      viewColumn: vscode.ViewColumn.One,
+      viewColumn: layout.codeColumn(),
       preserveFocus: !focus,
       preview: false,
     });
@@ -132,6 +160,10 @@ function activate(context) {
     paint();
     post({ type: 'location', location });
     if (!location || !autoFollow || mode === 'last') return;
+    if (layout.custom()) {
+      source.open(Uri.file(room.file), { line: event.line, column: 1 }).catch(fail);
+      return;
+    }
     const editor = window.visibleTextEditors.find(
       (e) => e.document.uri.fsPath === room.file,
     );
@@ -148,7 +180,7 @@ function activate(context) {
         .then(async (d) => {
           if (location !== expected || !autoFollow) return;
           const e = await window.showTextDocument(d, {
-            viewColumn: vscode.ViewColumn.One,
+            viewColumn: layout.codeColumn(),
             preserveFocus: true,
             preview: true,
           });
@@ -173,11 +205,14 @@ function activate(context) {
   function sync() {
     post({
       type: 'model',
+      root: rootFolder(),
       rooms,
       revision,
       selected,
       breakpoints: breakpoints(),
       events,
+      captures,
+      run,
       state,
       location,
     });
@@ -225,6 +260,9 @@ function activate(context) {
     project = next;
     revision = hash;
     rooms = model;
+    selectedObject = null;
+    captures = [];
+    run++;
     events = [];
     lastObserved = null;
     location = null;
@@ -244,12 +282,16 @@ function activate(context) {
     }
     events.push(...message.events);
     post(message);
-    const point = message.events.findLast(
-      (e) => e.line && !['exit', 'thread-exit'].includes(e.kind),
+    const event = message.events.findLast(
+      (e) =>
+        e.returnTo?.line ||
+        (e.line && !['exit', 'thread-exit'].includes(e.kind)),
     );
-    if (point) {
-      lastObserved = point;
-      if (state === 'running') mark(point, 'live');
+    if (event) {
+      lastObserved = event.returnTo?.line
+        ? { ...event, ...event.returnTo }
+        : event;
+      if (state === 'running') mark(lastObserved, 'live');
     }
   }
   function packet() {
@@ -265,6 +307,7 @@ function activate(context) {
     );
     return {
       file: r.file,
+      element: selectedObject?.fn === r.name ? selectedObject : undefined,
       revision,
       node: r.name,
       fn: r.label,
@@ -313,13 +356,13 @@ function activate(context) {
     edit.replace(doc.uri, range, replacement);
     return workspace.applyEdit(edit);
   }
-  async function requestEdit() {
+  async function requestEdit(text) {
     const r = getRoom(selected);
     if (!r || r.scope) return;
     await locate(r);
     const p = packet();
     if (!p) return;
-    const instruction = await window.showInputBox({
+    const instruction = typeof text === 'string' ? text.trim() : await window.showInputBox({
       prompt: 'Change requested for ' + r.label + '()',
     });
     if (!instruction) return;
@@ -352,14 +395,12 @@ function activate(context) {
     await commands.executeCommand('vscode.openFolder', Uri.file(dest), false);
   }
   async function showMap(configured) {
-    if (!rootFolder()) {
-      await chooseSample('get_next_line');
-      return;
+    if (rootFolder()) {
+      try { await refresh(Array.isArray(configured) ? configured : undefined); }
+      catch (e) { if (!e.message.startsWith('No C sources in ')) throw e; }
     }
-    await refresh(Array.isArray(configured) ? configured : undefined);
     if (panel) {
-      panel.reveal(vscode.ViewColumn.Two, true);
-      sync();
+      panel.reveal(panel.viewColumn, true);
       return;
     }
     const base = Uri.joinPath(context.extensionUri, 'workbench'),
@@ -376,8 +417,10 @@ function activate(context) {
     );
     const web = panel.webview,
       uri = (dir, name) => web.asWebviewUri(Uri.joinPath(dir, name)).toString();
+    panel.iconPath = Uri.joinPath(base, 'portal-tab.png');
     panel.onDidDispose(() => {
       panel = undefined;
+      layout.closed().catch(fail);
     });
     panel.webview.onDidReceiveMessage(gate(message));
     let html = await fs.readFile(
@@ -386,14 +429,83 @@ function activate(context) {
     );
     for (const [k, v] of Object.entries({
       CSP: web.cspSource,
-      JS: uri(base, 'map.js'),
+      JS: uri(base, 'client.js'),
+      EDITORCSS: uri(base, 'client.css'),
+      WORKER: uri(base, 'editor.worker.js'),
+      MARK: uri(base, 'portal.png'),
+      ARCANE: uri(base, 'arcane.css'),
       CSS: uri(base, 'map.css'),
       PNG: uri(media, 'lantern-crypt.png'),
     }))
       html = html.replaceAll('{{' + k + '}}', v);
     web.html = html;
+    await layout.apply();
   }
-  async function inspect(thread) {
+  async function captureStop(session, thread, frame, epoch, inspection) {
+    if (!frame.source?.path || !active || state !== 'paused') return;
+    const fn = symbolKey(frame.source.path, frame.name),
+      r = getRoom(fn);
+    if (!r) return;
+    const cursor = events.length,
+      key = [cursor, thread, fn, frame.line].join('/'),
+      current = active;
+    if (current.captureKeys.has(key)) return;
+    const scopes = await session.customRequest('scopes', { frameId: frame.id });
+    const values = Object.create(null);
+    for (const s of scopes.scopes.filter(
+      (s) => !s.expensive && !/register/i.test(s.name),
+    )) {
+      const rows = await session.customRequest('variables', {
+        variablesReference: s.variablesReference,
+        count: 128,
+      });
+      for (const v of rows.variables)
+        if (r.variables.some((x) => x.name === v.name))
+          values[v.name] = v.value.slice(0, 512);
+    }
+    if (
+      epoch !== stopEpoch ||
+      current !== active ||
+      state !== 'paused' ||
+      current.captureKeys.has(key)
+    )
+      return;
+    const previous = captures.findLast(
+      (s) => s.thread === thread && s.fn === fn,
+    );
+    const sameCall =
+      previous &&
+      !events
+        .slice(previous.cursor, cursor)
+        .some(
+          (e) =>
+            e.thread === thread &&
+            e.fn === fn &&
+            ['exit', 'enter'].includes(e.kind),
+        );
+    const changed = sameCall
+      ? Object.keys(values).filter(
+          (n) =>
+            Object.hasOwn(previous.values, n) &&
+            previous.values[n] !== values[n],
+        )
+      : [];
+    const capture = {
+      cursor,
+      inspection,
+      fn,
+      file: r.file,
+      line: frame.line,
+      thread,
+      values,
+      changed,
+      breakpoint: current.stopReason === 'breakpoint',
+    };
+    current.captureKeys.add(key);
+    captures.push(capture);
+    post({ type: 'capture', capture });
+  }
+  async function inspect(thread, frameId) {
     if (!active) return;
     if (state === 'running') {
       active.wanted = thread;
@@ -408,10 +520,20 @@ function activate(context) {
       levels: 50,
     });
     if (epoch !== stopEpoch || state !== 'paused') return;
-    const frame = reply.stackFrames.find(
+    const threads = await session.customRequest('threads');
+    if (epoch !== stopEpoch || state !== 'paused') return;
+    const inspection = {
+      threads: threads.threads,
+      stack: reply.stackFrames.map(f => ({
+        name: f.name, line: f.line,
+        fn: f.source?.path && symbolKey(f.source.path, f.name),
+      })),
+    };
+    post({ type: 'inspection', ...inspection });
+    const frame = frameId !== undefined ? reply.stackFrames.find(f => f.id === frameId) : reply.stackFrames.find(
       (f) => f.source?.path && getRoom(symbolKey(f.source.path, f.name)),
     );
-    if (!frame) {
+    if (!frame?.source?.path || !getRoom(symbolKey(frame.source.path, frame.name))) {
       mark(null);
       return;
     }
@@ -423,14 +545,124 @@ function activate(context) {
       'paused',
     );
     post({ type: 'stopped', thread, fn: id, line: frame.line });
+    if (frame === reply.stackFrames[0])
+      await captureStop(session, thread, frame, epoch, inspection);
+  }
+  async function openExplorerFile(uri, picked = false) {
+    if (layout.custom()) {
+      try {
+        await source.open(uri, undefined, true, picked);
+        return;
+      } catch (err) {
+        // Let the registered native editor handle binary formats.
+        if (!/binary/i.test(err.message) && !/\.(png|jpe?g|gif|webp|pdf|ico)$/i.test(uri.path)) throw err;
+      }
+    }
+    await commands.executeCommand('vscode.open', uri, {preview: false, viewColumn: layout.codeColumn()});
+  }
+  async function pickExplorerFile(create, folder) {
+    const root = rootFolder();
+    const base = (root === browsingRoot && folders.get(folder)) || (root && Uri.file(root));
+    const uri = create
+      ? await window.showSaveDialog({title: 'New file', saveLabel: 'Create file', defaultUri: base ? Uri.joinPath(base, 'untitled.c') : undefined})
+      : (await window.showOpenDialog({title: 'Open file', defaultUri: base, canSelectFiles: true, canSelectFolders: false, canSelectMany: false}))?.[0];
+    if (!uri || uri.scheme !== 'file') return;
+    if (create) {
+      try {
+        await fs.writeFile(uri.fsPath, '', {flag: 'wx'});
+      } catch (err) {
+        if (err.code === 'EEXIST') throw Error('A file with that name already exists.');
+        throw err;
+      }
+    }
+    await openExplorerFile(uri, true);
+    if (create) changed(uri.fsPath);
+    post({type: 'explorerPicked'});
+  }
+  async function listExplorer(m) {
+    const root = rootFolder();
+    if (root !== browsingRoot) {
+      browsingRoot = root;
+      browsing.clear();
+      folders.clear();
+      if (root) folders.set('', Uri.file(root));
+    }
+    const reply = {type: 'files', generation: m.generation, folder: m.folder, search: m.search};
+    if (!root) return post({...reply, entries: []});
+    const ignored = ['.git', 'node_modules', 'dist', 'release', 'build'];
+    if (m.search) {
+      const found = await workspace.findFiles(new vscode.RelativePattern(Uri.file(root), '**/*'),
+        '**/{' + ignored.join(',') + '}/**', 2001);
+      if (root !== browsingRoot) return;
+      const entries = found.slice(0, 2000).map(uri => {
+        const key = path.relative(root, uri.fsPath);
+        browsing.set(key, uri);
+        return key;
+      });
+      return post({...reply, entries, truncated: found.length > entries.length});
+    }
+    const parent = folders.get(m.folder);
+    if (!parent) return post({...reply, entries: []});
+    try {
+      const items = await workspace.fs.readDirectory(parent);
+      if (root !== browsingRoot) return;
+      const entries = [];
+      for (const [name, type] of items) {
+        const directory = Boolean(type & vscode.FileType.Directory);
+        if (directory && (ignored.includes(name) || type & vscode.FileType.SymbolicLink)) continue;
+        if (!directory && !(type & vscode.FileType.File)) continue;
+        const key = path.join(m.folder, name), uri = Uri.joinPath(parent, name);
+        (directory ? folders : browsing).set(key, uri);
+        entries.push({name, directory});
+      }
+      return post({...reply, entries});
+    } catch (err) {
+      return post({...reply, error: err.message});
+    }
   }
   async function message(m) {
     if (m.type === 'ready') {
+      source.reset();
+      layout.post();
+      if (layout.custom()) await layout.source();
+      post({ type: 'output', text: consoleText });
       post({
         type: 'atlas',
         atlas: require('../media/lantern-crypt.atlas.json'),
       });
       sync();
+      return;
+    }
+    if (m.type === 'layoutChoice') return layout.choose(m.value);
+    if (['editSource','sourceCursor','saveSource','recoverSource','sourceBreakpoint'].includes(m.type)) return source.handle(m);
+    if (m.type === 'preference') return layout.preference(m.key,m.value);
+    if (m.type === 'action') {
+      if (m.id === 'openSample') return chooseSample('lantern');
+      if (m.id === 'newFile' || m.id === 'pickFile') return pickExplorerFile(m.id === 'newFile', m.folder);
+      const actions = {
+        buildProject:'boobug.build', checkMemory:'boobug.leaks',
+        openProject:'workbench.action.files.openFolder', nativeSettings:'workbench.action.openSettings',
+        livePause:'workbench.action.debug.pause', liveContinue:'workbench.action.debug.continue',
+        liveStop:'workbench.action.debug.stop', liveInto:'workbench.action.debug.stepInto',
+        liveOver:'workbench.action.debug.stepOver', liveOut:'workbench.action.debug.stepOut',
+      };
+      if (Object.hasOwn(actions,m.id)) return commands.executeCommand(actions[m.id]);
+      return;
+    }
+    if (m.type === 'files') return listExplorer(m);
+    if (m.type === 'openFile' && rootFolder() === browsingRoot && browsing.has(m.file))
+      return openExplorerFile(browsing.get(m.file));
+    if (m.type === 'object' && m.revision === revision && getRoom(m.fn)) {
+      selected = m.fn;
+      selectedObject = {
+        fn: m.fn,
+        file: getRoom(m.fn).file,
+        revision,
+        kind: m.kind,
+        name: m.name,
+        ptr: m.ptr,
+        line: m.line || getRoom(m.fn).start,
+      };
       return;
     }
     if (m.type === 'debug') return start();
@@ -439,12 +671,26 @@ function activate(context) {
       return;
     }
     if (m.type === 'replay') {
-      if (active || scan || m.revision !== revision) return;
-      mark(events[m.index], 'replay');
+      if (active || scan || m.revision !== revision || m.run !== run) return;
+      const stop =
+        m.stop &&
+        captures.findLast(
+          (s) =>
+            s.thread === m.thread &&
+            s.cursor === m.cursor &&
+            s.line === m.stopLine &&
+            s.fn === m.stopFn,
+        );
+      const event = events[m.index];
+      mark(
+        stop ||
+          (event?.returnTo?.file ? { ...event, ...event.returnTo } : event),
+        'replay',
+      );
       return;
     }
     if (m.type === 'thread') return inspect(m.thread);
-    if (m.type === 'request') return requestEdit();
+    if (m.type === 'request') return requestEdit(m.instruction);
     if (m.type === 'paste' && pendingEdit) {
       const replacement = await vscode.env.clipboard.readText();
       return propose(pendingEdit, replacement);
@@ -481,7 +727,7 @@ function activate(context) {
           variablesReference: scope.variablesReference,
         });
         const v = rows.variables.find((v) => v.name === m.variable);
-        if (v) {
+        if (v && state === 'paused' && active?.frame === f) {
           post({
             type: 'value',
             fn: r.name,
@@ -511,7 +757,8 @@ function activate(context) {
       type: 'boobug-lldb',
       request: 'launch',
       name: 'Debug C project',
-    });
+      ...(layout.custom() && { internalConsoleOptions: 'neverOpen' }),
+    }, layout.custom() ? { suppressDebugView: true, suppressDebugToolbar: true } : undefined);
   }
   const provider = {
     async resolveDebugConfiguration(folder, cfg) {
@@ -577,10 +824,15 @@ function activate(context) {
           build,
           revision: prepared.revision,
           verified: new Map(),
+          captureKeys: new Set(),
         };
         const breakpointRequests = new Map();
         prepared = null;
         active = record;
+        consoleText = '';
+        output('');
+        captures = [];
+        run++;
         const valid = () => active === record && revision === record.revision;
         events = [];
         lastObserved = null;
@@ -611,6 +863,7 @@ function activate(context) {
           },
           onDidSendMessage(m) {
             if (!valid()) return;
+            if (m.type === 'event' && m.event === 'output' && typeof m.body?.output === 'string') output(m.body.output);
             if (m.type === 'response' && m.command === 'setBreakpoints') {
               const request = breakpointRequests.get(m.request_seq);
               breakpointRequests.delete(m.request_seq);
@@ -626,6 +879,7 @@ function activate(context) {
             }
             if (m.type === 'event' && m.event === 'stopped') {
               stream.read();
+              record.stopReason = m.body.reason;
               setState('paused');
               const tid = record.wanted || m.body.threadId;
               record.wanted = null;
@@ -670,32 +924,11 @@ function activate(context) {
         !item.threadId
       )
         return;
-      if (item.frameId === undefined) {
-        inspect(item.threadId).catch(() => {});
-        return;
-      }
-      const epoch = ++stopEpoch;
-      active.session
-        .customRequest('stackTrace', { threadId: item.threadId, levels: 80 })
-        .then(({ stackFrames }) => {
-          if (epoch !== stopEpoch || state !== 'paused' || !active) return;
-          const f = stackFrames.find((f) => f.id === item.frameId);
-          active.frame = f;
-          if (!f?.source?.path) {
-            mark(null);
-            return;
-          }
-          const fn = symbolKey(f.source.path, f.name);
-          if (getRoom(fn)) {
-            selected = fn;
-            mark(
-              { fn, file: f.source.path, line: f.line, thread: item.threadId },
-              'paused',
-            );
-            post({ type: 'stopped', fn, thread: item.threadId, line: f.line });
-          }
-        })
-        .catch(() => {});
+      inspect(item.threadId, item.frameId).catch(e => out.appendLine(e.message));
+    }),
+    window.onDidChangeActiveTextEditor((editor) => {
+      if (editor && state === 'paused' && active && layout.custom() && source.inProject(editor.document))
+        layout.showPausedWorld().catch(fail);
     }),
   );
   async function leaks() {
@@ -704,11 +937,14 @@ function activate(context) {
     await showMap();
     const controller = (scan = new AbortController());
     const initial = revision;
+    captures = [];
+    run++;
     events = [];
     lastObserved = null;
     mark(null);
     sync();
-    out.show(true);
+    if (workspace.getConfiguration('boobug').get('layout') !== 'dungeon')
+      out.show(true);
     try {
       await checkLeaks(
         null,
@@ -717,13 +953,22 @@ function activate(context) {
         (m) => {
           if (revision !== initial) return;
           if (m.type === 'state') setState(m.phase);
-          if (m.type === 'output') out.append(m.text);
+          if (m.type === 'output') { out.append(m.text); output(m.text); }
           if (m.type === 'trace')
             trace({
               ...m,
               events: m.events
                 .filter((e) => e.file)
-                .map((e) => ({ ...e, fn: symbolKey(e.file, e.fn) })),
+                .map((e) => ({
+                  ...e,
+                  fn: symbolKey(e.file, e.fn),
+                  returnTo: e.returnTo?.file
+                    ? {
+                        ...e.returnTo,
+                        fn: symbolKey(e.returnTo.file, e.returnTo.fn),
+                      }
+                    : undefined,
+                })),
             });
         },
         controller.signal,
@@ -751,7 +996,7 @@ function activate(context) {
         'Clang linked ' +
           b.units.map((f) => path.relative(p.root, f)).join(', '),
       );
-      out.show(true);
+      if (layout.custom()) output('Build complete.\n'); else out.show(true);
       await b.clean();
     },
   };
@@ -760,16 +1005,17 @@ function activate(context) {
   function changed(file) {
     if (
       !/\.[ch]$/.test(file) ||
-      !project ||
-      !file.startsWith(project.root + path.sep)
+      !rootFolder() ||
+      !file.startsWith(rootFolder() + path.sep)
     )
       return;
     if (scan) scan.abort();
     clearTimeout(timer);
-    timer = setTimeout(() => refresh().catch(fail), 150);
+    timer = setTimeout(() => refresh().catch(fail), 500);
   }
   keep(
     workspace.onDidChangeTextDocument((e) => {
+      source.changed(e.document);
       if (!e.contentChanges.length) return;
       if (active && project?.files.includes(e.document.uri.fsPath)) {
         active.revision = '';
@@ -779,7 +1025,9 @@ function activate(context) {
       }
       changed(e.document.uri.fsPath);
     }),
+    workspace.onDidSaveTextDocument(source.changed),
     workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('boobug.layout')) layout.apply().catch(fail);
       if (e.affectsConfiguration('boobug.sources')) {
         chosenSources = undefined;
         if (active) debug.stopDebugging(active.session);
@@ -826,19 +1074,9 @@ function activate(context) {
     }),
   );
   async function initial() {
-    if (!rootFolder()) {
-      if (!workspace.workspaceFolders?.length && !window.activeTextEditor)
-        await chooseSample('get_next_line');
-      return;
-    }
-    if (
-      !(await workspace
-        .findFiles('**/*.c', '**/{node_modules,build,dist,release}/**', 1)
-        .then((x) => x.length)) &&
-      !window.activeTextEditor?.document.fileName.endsWith('.c')
-    )
-      return;
-    await refresh();
+    if (!rootFolder()) return showMap();
+    try { await refresh(); }
+    catch (e) { if (!e.message.startsWith('No C sources in ')) throw e; }
     const main = rooms.find((r) => r.label === 'main') || rooms[0];
     if (main && !window.activeTextEditor) await locate(main);
     await showMap();
@@ -846,6 +1084,10 @@ function activate(context) {
   initial().catch((e) => out.appendLine(e.message));
   return {
     onDidRequestEdit: editRequests.event,
+    getSelectedObject: () =>
+      selectedObject?.revision === revision && selectedObject.fn === selected
+        ? { ...selectedObject }
+        : undefined,
     getSelection: packet,
     applyRoomEdit: propose,
   };

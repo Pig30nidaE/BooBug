@@ -20,7 +20,7 @@ class Trace {
     this.tail = rows.pop();
     const events = [];
     for (const row of rows) {
-      const [kind, tid, pc, ptr, size] = row.split(' ');
+      const [kind, tid, pc, ptr, size, stamp] = row.split(' ');
       if (kind === 'limit') {
         this.emit({ type: 'limit' });
         continue;
@@ -29,12 +29,14 @@ class Trace {
       if (!loc.file) continue;
       events.push({
         kind,
+        returnTo: kind === 'exit' ? returnSite(this.build, ptr) : undefined,
         thread: parseInt(tid, 16),
         fn: symbolKey(loc.file, loc.fn),
         file: loc.file,
         line: loc.line,
         ptr: '0x' + ptr,
         bytes: Number(size),
+        timeUs: stamp ? Number(stamp) : undefined,
       });
     }
     if (events.length) this.emit({ type: 'trace', events });
@@ -45,5 +47,10 @@ class Trace {
     if (this.fd !== undefined) fs.closeSync(this.fd);
     this.fd = undefined;
   }
+}
+function returnSite(build, offset) {
+  if (!parseInt(offset, 16)) return;
+  const loc = build.location(parseInt(offset, 16));
+  if (loc.file) return { ...loc, fn: symbolKey(loc.file, loc.fn) };
 }
 module.exports = { Trace };

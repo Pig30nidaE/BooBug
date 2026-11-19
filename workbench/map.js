@@ -1,18 +1,27 @@
+import { Transport } from './transport.js';
+import { workbench } from './shell.js';
+import { projectExplorer } from './explorer.js';
 import { Dungeon } from '../desktop/dungeon.js';
 const api = acquireVsCodeApi(),
   $ = (id) => document.getElementById(id),
   send = (type, data = {}) => api.postMessage({ type, ...data });
+const shell = workbench(send);
+const explorer = projectExplorer(send, shell.source);
 let events = [],
   revision = '',
   state = 'ready',
-  playing = false,
-  index = 0,
-  timer,
+  captures = [],
+  selection = null,
+  recordingId = '',
   roomForMenu,
   mode = 'live';
 const map = new Dungeon($('world'), {
   pick(h) {
-    if (h.type === 'thread') return send('thread', { thread: h.thread });
+    if (h.type === 'thread') {
+      if (transport.record) return transport.selectThread(h.thread);
+      return send('thread', { thread: h.thread });
+    }
+    showBubble(h);
     select(h.fn);
     send('select', {
       fn: h.fn,
@@ -20,8 +29,32 @@ const map = new Dungeon($('world'), {
       variable: h.variable?.name,
     });
   },
+  presence({ room, physical, point, actor }) {
+    const card = $('roomCompass');
+    card.hidden = !room;
+    if (!room) return;
+    const physicalName = physical
+      ? (physical.label || physical.name) + '()'
+      : 'Corridor';
+    const moving = !!actor && physical !== room;
+    const source = room.file?.split('/').at(-1) || '';
+    card.dataset.moving = String(moving);
+    card.style.setProperty('--room-ink', room.design.ink);
+    $('compassMode').textContent = ['last', 'live'].includes(point.mode)
+      ? 'Last observed function'
+      : 'Current function';
+    $('compassName').textContent = (room.label || room.name) + '()';
+    $('compassDetail').textContent = moving
+      ? map.threadName(point.thread) + ' · ' + physicalName
+      : room.design.title + ' · ' + source + ':' + point.line;
+  },
   definition(fn) {
     select(fn);
+    if (document.body.dataset.layout === 'dungeon') {
+      setFollow(false);
+      map.roomTarget = map.rooms.get(fn)?.center;
+      map.reduceCameraMotion = document.body.dataset.reducedMotion === 'true' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    }
     send('definition', { fn });
   },
   menu(fn, p) {
@@ -67,12 +100,15 @@ function members(r) {
     const b = document.createElement('button');
     b.append(icon(v.sprite), v.name + ' · ' + v.line);
     b.title = v.kind + ' · ' + r.file + ':' + v.line;
-    b.onclick = () =>
+    b.onclick = () => {
+      $('symbols').open = false;
+      showBubble({ type: 'variable', fn: r.name, variable: v });
       send('select', {
         fn: r.name,
         line: v.line,
         variable: v.kind === 'scope' ? null : v.name,
       });
+    };
     return b;
   });
   $('members').replaceChildren(...nodes);
@@ -83,7 +119,7 @@ function select(fn) {
   map.selected = fn;
   $('selected').textContent = r.scope ? r.label : r.label + '()';
   $('selected').title = r.file;
-  $('request').disabled = !!r.scope;
+  $('request').disabled = false;
   members(r);
 }
 function breaks(items) {
@@ -94,15 +130,208 @@ function breaks(items) {
     map.fileBreakpoints.set(item.file, set);
   }
 }
-function stopReplay() {
-  playing = false;
-  clearInterval(timer);
-  timer = null;
-  $('replay').textContent = 'Replay';
+const transport = new Transport(map, (point, index, snapshot) => {
+  if (mode !== 'replay' || $('notice').dataset.kind === 'value')
+    $('notice').hidden = true;
+  mode = 'replay';
+  shell.state(state,mode);
+  shell.recorded(snapshot);
+  if (
+    selection?.type === 'error' &&
+    !map.faults.some(
+      (f) => f.kind === selection.event.kind && f.ptr === selection.event.ptr,
+    )
+  ) {
+    selection = null;
+    $('bubble').hidden = true;
+  }
+  $('mode').textContent = 'Recorded replay';
+  mark(point ? { ...point, mode: 'replay' } : null);
+  send('replay', {
+    revision,
+    run: recordingId,
+    index,
+    cursor: snapshot?.cursor,
+    thread: transport.thread,
+    stopLine: snapshot?.line,
+    stopFn: snapshot?.fn,
+    stop: !!snapshot,
+  });
+  if (selection) bubbleFacts();
+  api.setState({
+    ...api.getState(),
+    replay: {
+      revision,
+      run: recordingId,
+      cursor: transport.cursor,
+      thread: transport.thread,
+      speed: transport.speed,
+      follow: map.following,
+      camera: map.camera,
+      playing: transport.playing,
+    },
+  });
+  yardStatus();
+});
+function yardStatus() {
+  const pages = Math.max(1, Math.ceil(map.nextSlot / 8));
+  $('plots').textContent =
+    map.heap.size + ' occupied · ' + (map.heapPage + 1) + ' / ' + pages;
+  $('yardPrev').disabled = map.heapPage <= 0;
+  $('yardNext').disabled = map.heapPage + 1 >= pages;
 }
+function setFollow(value) {
+  if (value) map.follow();
+  else map.following = false;
+  map.wasFollowing = value;
+  $('follow').setAttribute('aria-pressed', String(value));
+  send('follow', { value });
+}
+function bubbleFacts() {
+  if (!selection) return;
+  const { fn, variable, event, type } = selection,
+    room = map.rooms.get(fn);
+  if (!room) return;
+  const title =
+    variable?.name ||
+    (event
+      ? (type === 'error' ? event.kind : 'Allocation') + ' ' + event.ptr
+      : room.label + (room.scope ? '' : '()'));
+  $('subject').textContent = title;
+  $('sourceRef').textContent =
+    room.file.split('/').pop() +
+    ':' +
+    (variable?.line || event?.line || room.start);
+  $('sourceRef').title = room.file + ' · ' + revision;
+  let facts = '';
+  if (event) {
+    const current = map.heap.get(event.ptr);
+    const allocated = current && current.number === event.number;
+    const present = transport.active
+      ? transport.record.events
+          .slice(0, transport.cursor)
+          .some(
+            (e) =>
+              e.kind === 'alloc' &&
+              e.ptr === event.ptr &&
+              e.timeUs === event.timeUs,
+          )
+      : true;
+    facts =
+      type === 'error'
+        ? event.kind === 'leak'
+          ? 'Confirmed leak'
+          : 'Confirmed use-after-free'
+        : event.bytes +
+          ' bytes · ' +
+          (allocated
+            ? current.corrupt
+              ? 'Confirmed leak'
+              : 'Allocated'
+            : present
+              ? 'Released'
+              : 'Outside this replay position');
+  }
+  if (variable) {
+    const reading =
+      transport.active &&
+      transport.captures.findLast(
+        (s) =>
+          s.replayCursor === transport.cursor &&
+          s.thread === transport.thread &&
+          s.fn === fn,
+      );
+    const value = reading?.values?.[variable.name];
+    facts =
+      value !== undefined
+        ? variable.name + ' = ' + value
+        : transport.active
+          ? 'Value not recorded at this event'
+          : variable.kind;
+    if (transport.active) linkPointer(fn, variable, value);
+  }
+  $('facts').textContent = facts;
+  const cells = [];
+  if (variable?.array) {
+    const bound = variable.array.count || Number(variable.array.bound),
+      n = Number.isInteger(bound) && bound > 0 ? Math.min(bound, 12) : 0;
+    for (let i = 0; i < n; i++) cells.push('[' + i + ']');
+    if (variable.fields)
+      $('facts').textContent += ' · ' + variable.fields.join(', ');
+    if (!n || bound > n)
+      cells.push(
+        n ? '… ' + bound + ' cells' : '[' + variable.array.bound + ']',
+      );
+  } else if (variable?.fields) cells.push(...variable.fields);
+  $('cells').replaceChildren(
+    ...cells.map((name) => {
+      const el = document.createElement('span');
+      el.textContent = name;
+      return el;
+    }),
+  );
+}
+function linkPointer(fn, v, value) {
+  map.pointer = null;
+  const ptr = v?.pointer && /0x[0-9a-f]+/i.exec(value || '');
+  if (!ptr) return;
+  const n = BigInt(ptr[0]);
+  const heap = [...map.heap.values()].find(
+    (h) => n >= BigInt(h.ptr) && n < BigInt(h.ptr) + BigInt(h.bytes),
+  );
+  if (heap) map.pointer = { fn, name: v.name, heap };
+}
+function showBubble(h) {
+  if (
+    selection?.fn !== h.fn ||
+    selection?.variable?.name !== h.variable?.name ||
+    selection?.event?.ptr !== h.event?.ptr
+  )
+    $('instruction').value = '';
+  selection = h;
+  map.pointer = null;
+  $('bubble').hidden = false;
+  bubbleFacts();
+  const roomPin = map.labels.get(h.fn);
+  const center = h.x !== undefined ? h.x + h.w / 2 : roomPin?.offsetLeft;
+  $('bubble').classList.toggle(
+    'right',
+    Number.isFinite(center) && center < map.canvas.width / 2,
+  );
+
+  send('object', {
+    fn: h.fn,
+    kind: h.type,
+    name: h.variable?.name,
+    ptr: h.event?.ptr,
+    line: h.variable?.line || h.event?.line,
+    revision,
+  });
+}
+$('closeBubble').onclick = () => {
+  selection = null;
+  map.pointer = null;
+  $('bubble').hidden = true;
+};
+$('sendInstruction').onclick = () => send('request',{instruction:$('instruction').value});
+$('yard').onclick = () => {
+  map.inspectHeap();
+  setFollow(false);
+  $('yardNav').hidden = false;
+  yardStatus();
+};
+$('yardPrev').onclick = () => {
+  map.inspectHeap(map.heapPage - 1);
+  yardStatus();
+};
+$('yardNext').onclick = () => {
+  map.inspectHeap(map.heapPage + 1);
+  yardStatus();
+};
 function phase() {
+  shell.state(state,mode);
   const labels = {
-    ready: 'Static map',
+    ready: '',
     launching: 'Launching',
     running: 'Live · last observed',
     paused: 'Debugger paused',
@@ -112,10 +341,15 @@ function phase() {
     error: 'Run failed',
   };
   $('mode').textContent =
-    mode === 'replay' ? 'Recorded replay' : labels[state] || state;
-  $('count').textContent = events.length ? events.length + ' events' : '';
+    mode === 'replay' ? 'Recorded replay' : labels[state] ?? state;
+  if (!transport.record)
+    $('count').textContent = events.length
+      ? events.length + ' events'
+      : 'No recording';
+  yardStatus();
   $('replay').disabled = !events.length || !['ended', 'error'].includes(state);
-  $('run').disabled = [
+  $('buildProject').disabled = !map.rooms.size || ['building', 'launching'].includes(state);
+  $('run').disabled = !map.rooms.size || [
     'paused',
     'running',
     'launching',
@@ -124,6 +358,7 @@ function phase() {
   ].includes(state);
 }
 function mark(point) {
+  shell.source.mark(point);
   map.location = point;
   if (!point) {
     $('where').textContent = '';
@@ -132,88 +367,39 @@ function mark(point) {
   const r = map.rooms.get(point.fn);
   $('where').textContent =
     map.threadName(point.thread) + ' · ' + (r?.label || '') + ':' + point.line;
-  $('where').title = point.file + ':' + point.line;
+  $('where').title =
+    point.file + ':' + point.line + (point.kind ? ' · ' + point.kind : '');
 }
-function replayPoint(i) {
-  const e = events[i];
-  if (!e || ['exit', 'thread-exit'].includes(e.kind)) return;
-  mark({ ...e, mode: 'replay' });
-  send('replay', { revision, index: i });
-}
-function seek(n) {
-  map.reset();
-  map.recording = true;
-  map.freezeMotion = true;
-  let latest = -1;
-  for (let i = 0; i < n; i++) {
-    map.observe(events[i], { seek: true });
-    if (!['exit', 'thread-exit'].includes(events[i].kind)) latest = i;
-  }
-  index = n;
-  mark(null);
-  replayPoint(latest);
-  $('time').value = n;
-}
-$('replay').onclick = () => {
-  if (playing) {
-    stopReplay();
-    map.freezeMotion = true;
-    return;
-  }
-  if (mode !== 'replay' || index >= events.length) seek(0);
-  mode = 'replay';
-  playing = true;
-  map.recording = true;
-  map.paused = false;
-  map.freezeMotion = false;
-  $('time').hidden = false;
-  $('time').max = events.length;
-  $('replay').textContent = 'Pause replay';
-  phase();
-  timer = setInterval(() => {
-    if ([...map.actors.values()].some((a) => !a.dead && a.path.length)) return;
-    if (index >= events.length) {
-      stopReplay();
-      return;
-    }
-    map.observe(events[index]);
-    replayPoint(index++);
-    $('time').value = index;
-  }, 145);
-};
-$('time').oninput = () => {
-  stopReplay();
-  mode = 'replay';
-  seek(Number($('time').value));
-  phase();
-};
 $('world').addEventListener('pointermove', () => {
   if (!map.following && map.wasFollowing) {
-    send('follow', { value: false });
-    map.wasFollowing = false;
+    setFollow(false);
   }
 });
-$('follow').onclick = () => {
-  map.follow();
-  map.wasFollowing = true;
-  send('follow', { value: true });
-};
+$('follow').onclick = () => setFollow(!map.following);
 $('overview').onclick = () => {
-  map.following = false;
+  setFollow(false);
   map.userCamera = false;
   map.fit();
-  send('follow', { value: false });
+  $('yardNav').hidden = true;
 };
 $('in').onclick = () => map.zoom(1.25);
 $('out').onclick = () => map.zoom(0.8);
-$('run').onclick = () => send('debug');
-$('request').onclick = () => send('request');
+$('run').onclick = () => shell.source.settled(() => send('debug'));
+$('request').onclick = () => showBubble({ type: 'room', fn: map.selected });
 $('paste').onclick = () => send('paste');
 $('bp').onclick = () => {
   send('breakpoint', { fn: roomForMenu });
   $('context').hidden = true;
 };
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    $('closeBubble').click();
+    if (!$('browser').hidden) explorer.close();
+    $('context').hidden = true;
+  }
+});
 document.addEventListener('pointerdown', (e) => {
+  if (!$('browser').hidden && !e.target.closest('#browser,#files')) explorer.close(false);
   if (!e.target.closest('#context')) $('context').hidden = true;
 });
 const legend = {
@@ -227,6 +413,10 @@ const legend = {
   obelisk: 'Global',
   inkwell: 'Char buffer',
   cabinet: 'Struct / union',
+  harvestIdol0: 'Program entry',
+  boneCoffer: 'Allocation room / vault',
+  skullReliquary: 'Release function',
+  lunarDial: 'Loop room',
   cauldron0: 'Memory function',
   sluice0: 'I/O function',
   ouroboros: 'Recursion',
@@ -236,6 +426,19 @@ const legend = {
 };
 map.image.src = $('world').dataset.sheet;
 window.addEventListener('message', async ({ data: m }) => {
+  shell.receive(m);
+  explorer.receive(m);
+  if (m.type === 'layout') {
+    $('files').hidden = m.value !== 'dungeon';
+    if (m.value !== 'dungeon') explorer.close(false);
+    return;
+  }
+  if (m.type === 'capture') {
+    captures.push(m.capture);
+    for (const name of m.capture.changed)
+      map.effects.set('value:' + m.capture.fn + ':' + name, performance.now());
+    return;
+  }
   if (m.type === 'atlas') {
     map.atlas = m.atlas;
     await map.image.decode();
@@ -250,12 +453,15 @@ window.addEventListener('message', async ({ data: m }) => {
     return;
   }
   if (m.type === 'model') {
-    stopReplay();
+    transport.reset();
+    captures = m.captures || [];
+    recordingId = m.run;
     mode = 'live';
-    $('time').hidden = true;
+    selection = null;
+    $('bubble').hidden = true;
     $('notice').hidden = true;
     map.reset();
-    map.model(m.rooms);
+    if (revision !== m.revision || !map.rooms.size) map.model(m.rooms);
     breaks(m.breakpoints);
     select(m.selected);
     events = m.events;
@@ -270,34 +476,70 @@ window.addEventListener('message', async ({ data: m }) => {
         line: m.location.line,
       });
     mark(m.location);
+    if (['ended', 'error'].includes(state)) {
+      transport.load(events, captures);
+      const saved = api.getState()?.replay;
+      if (saved && saved.revision === revision && saved.run === recordingId) {
+        transport.selectThread(saved.thread);
+        $('speed').value = saved.speed + '×';
+        $('speed').onchange();
+        map.following = saved.follow;
+        map.camera = saved.camera;
+        transport.seek(saved.cursor);
+        if (saved.playing) transport.play();
+      }
+    }
     phase();
   }
   if (m.type === 'state') {
     state = m.state;
+    if (state !== 'paused' && $('notice').dataset.kind === 'value') {
+      $('notice').hidden = true;
+      map.pointer = null;
+    }
     map.paused = state === 'paused';
     if (!map.paused) map.pc = null;
-    if (state === 'ended')
-      for (const a of map.actors.values()) a.dead = performance.now();
+    if (['ended', 'error'].includes(state)) {
+      for (const a of map.actors.values()) a.exiting = true;
+      transport.load(events, captures);
+    }
     phase();
   }
   if (m.type === 'trace') {
     events.push(...m.events);
     for (const e of m.events) map.observe(e);
+    if (selection?.event) bubbleFacts();
     phase();
   }
-  if (m.type === 'location') mark(m.location);
+  if (m.type === 'state' && selection) bubbleFacts();
+  if (m.type === 'location' && !transport.active) mark(m.location);
   if (m.type === 'selection') select(m.fn);
   if (m.type === 'stopped') {
     map.stopped(m.thread, { local: true, name: m.fn, line: m.line });
     select(m.fn);
   }
-  if (m.type === 'breaks') breaks(m.breakpoints);
+  if (m.type === 'breaks') {
+    breaks(m.breakpoints);
+    transport.controls();
+  }
   if (m.type === 'notice' || m.type === 'value') {
+    if (m.type === 'value' && (state !== 'paused' || transport.active)) return;
+    $('notice').dataset.kind = m.type;
     $('notice').hidden = false;
     $('notice').textContent = m.text || m.name + ' = ' + m.value;
     if (m.type === 'notice' && m.text.startsWith('Edit request'))
       $('paste').hidden = false;
-    if (m.pointer) {
+    if (
+      m.type === 'value' &&
+      selection?.fn === m.fn &&
+      selection?.variable?.name === m.name
+    )
+      $('facts').textContent = m.name + ' = ' + m.value;
+    if (
+      m.pointer &&
+      selection?.fn === m.fn &&
+      selection?.variable?.name === m.name
+    ) {
       const v = /0x[0-9a-f]+/i.exec(m.value);
       if (v) {
         const address = BigInt(v[0]);

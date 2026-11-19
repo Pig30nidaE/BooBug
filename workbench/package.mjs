@@ -30,6 +30,29 @@ async function exists(p) {
   }
 }
 const run = (bin, args) => execFileSync(bin, args, { stdio: 'inherit' });
+async function buildDockIcon() {
+  const artwork = await fs.readFile(path.join(root, 'workbench/portal.png'));
+  const svg = path.join(scratch, 'dock.svg');
+  const icons = path.join(scratch, 'Dungeon.iconset');
+  await fs.mkdir(icons);
+  await fs.writeFile(svg, `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+    <defs><clipPath id="tile"><rect x="64" y="64" width="896" height="896" rx="182"/></clipPath></defs>
+    <image xmlns:xlink="http://www.w3.org/1999/xlink" x="-158" y="-146" width="1340" height="1340" clip-path="url(#tile)" xlink:href="data:image/png;base64,${artwork.toString('base64')}"/>
+  </svg>`);
+  for (const size of [16, 32, 128, 256, 512]) {
+    for (const scale of [1, 2]) {
+      const pixels = String(size * scale);
+      const name = `icon_${size}x${size}${scale === 2 ? '@2x' : ''}.png`;
+      execFileSync('sips', ['-s', 'format', 'png', '-z', pixels, pixels, svg, '--out', path.join(icons, name)]);
+    }
+  }
+  const bundleResources = path.dirname(resources);
+  const finderIcon = path.join(bundleResources, 'Dungeon.icns');
+  run('iconutil', ['-c', 'icns', icons, '-o', finderIcon]);
+  await fs.copyFile(finderIcon, path.join(bundleResources, 'VSCodium.icns'));
+  await fs.copyFile(path.join(icons, 'icon_512x512@2x.png'), path.join(bundleResources, 'BooBug-Dock.png'));
+  return path.join(icons, 'icon_128x128.png');
+}
 try {
   const cached = path.join(root, 'release', '.cache', zipName);
   let archive = process.env.BOOBUG_CODIUM_ZIP || cached;
@@ -76,8 +99,17 @@ try {
   });
   delete product.updateUrl;
   await fs.writeFile(productPath, JSON.stringify(product, null, 2));
+  const manifestPath = path.join(resources, 'package.json');
+  const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
+  manifest.productName = 'BooBug';
+  manifest.main = './boobug-main.mjs';
+  await fs.copyFile(path.join(root, 'workbench/mac-main.mjs'), path.join(resources, 'boobug-main.mjs'));
+  await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2));
   const plist = path.join(app, 'Contents/Info.plist');
+  const tabIcon = await buildDockIcon();
+  run('plutil', ['-remove', 'CFBundleIconName', plist]);
   for (const [key, value] of Object.entries({
+    CFBundleIconFile: 'Dungeon.icns',
     CFBundleDisplayName: 'BooBug',
     CFBundleIdentifier: 'dev.boobug.ide',
   }))
@@ -100,8 +132,12 @@ try {
     'workbench/extension.cjs',
     'workbench/model.cjs',
     'workbench/trace.cjs',
+    'workbench/layout.cjs',
     'workbench/map.html',
     'workbench/map.css',
+    'workbench/arcane.css',
+    'workbench/portal.png',
+    'workbench/source-host.cjs',
     'native/trace.c',
     'native/hooks.h',
     'native/line_table.py',
@@ -120,11 +156,19 @@ try {
     'node_modules/tree-sitter-c/LICENSE',
   ])
     await copy(file, file === 'workbench/package.json' ? 'package.json' : file);
+  await fs.copyFile(tabIcon, path.join(extension, 'workbench/portal-tab.png'));
   await build({
     entryPoints: [path.join(root, 'workbench/map.js')],
     bundle: true,
     minify: true,
-    outfile: path.join(extension, 'workbench/map.js'),
+    outfile: path.join(extension, 'workbench/client.js'),
+    loader: { '.ttf': 'dataurl' },
+  });
+  await build({
+    entryPoints: [path.join(root, 'node_modules/monaco-editor/esm/vs/editor/editor.worker.js')],
+    bundle: true,
+    minify: true,
+    outfile: path.join(extension, 'workbench/editor.worker.js'),
   });
   // Preserve Electron's JIT entitlement and upstream signed nested helpers.
   run('codesign', [
@@ -135,6 +179,8 @@ try {
     app,
   ]);
   run('codesign', ['--verify', '--deep', app]);
+  const packagedAt = new Date();
+  await fs.utimes(app, packagedAt, packagedAt);
   const backup = path.join(stage, 'previous.app');
   if (await exists(target)) await fs.rename(target, backup);
   try {

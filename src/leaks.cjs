@@ -83,17 +83,22 @@ async function checkLeaks(source, file, revision, notify, signal, project) {
       .trim()
       .split('\n')) {
       if (!row) continue;
-      const [kind, id, pc, ptr, length] = row.split(' ');
+      const [kind, id, pc, ptr, length, stamp] = row.split(' ');
       if (kind === 'limit') {
         truncated = true;
         continue;
       }
       const event = {
         kind,
+        returnTo:
+          kind === 'exit' && parseInt(ptr, 16)
+            ? build.location(parseInt(ptr, 16))
+            : undefined,
         thread: parseInt(id, 16),
         ...build.location(parseInt(pc, 16)),
         ptr: '0x' + ptr,
         bytes: Number(length),
+        timeUs: stamp ? Number(stamp) : undefined,
       };
       if (kind === 'alloc') live.set(event.ptr, event);
       if (kind === 'free') live.delete(event.ptr);
@@ -103,7 +108,7 @@ async function checkLeaks(source, file, revision, notify, signal, project) {
       const address = '0x' + BigInt(match[1]).toString(16),
         allocation = live.get(address);
       if (allocation && !truncated)
-        events.push({ ...allocation, kind: 'leak' });
+        events.push({ ...allocation, kind: 'leak', timeUs: undefined });
     }
     send('trace', { events });
     send('output', { text: report.slice(report.indexOf(summary[0])) });
