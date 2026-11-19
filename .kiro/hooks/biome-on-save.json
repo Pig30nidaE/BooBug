@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Biome check on saved file (S2-S6, S8, S10, A1-A3)",
+      "description": "Runs Biome with safe fixes on the one TS file the agent saved, never on the whole src folder. Skips until biome.json exists (T1).",
+      "trigger": "PostFileSave",
+      "matcher": "^(.*/)?src/.*\\.(ts|tsx)$",
+      "action": {
+        "type": "command",
+        "command": "node .kiro/hooks/scripts/biome-saved-file.mjs"
+      },
+      "timeout": 60
+    }
+  ]
+}

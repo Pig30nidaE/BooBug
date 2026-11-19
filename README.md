@@ -112,9 +112,12 @@ TypeScript 웹 앱 하나. 화면은 왼쪽 코드 에디터, 오른쪽 2D 탑�
 
 ## 문서
 
+- `.kiro/specs/live-sync/requirements.md` — Live Sync 요구사항 (R1–R12)
 - `.kiro/specs/live-sync/design.md` — Live Sync 설계
 - `.kiro/specs/live-sync/tasks.md` — 2.2 작업 목록
 - `CONTRIBUTING.md` — 부품별 폴더, 담당, 로컬 환경. 규칙은 README의 협업 규칙을 따른다
+- `.kiro/steering/` — Kiro가 읽는 안내. 늘: 제품, 기술, 구조, 결정, 팀 규칙. `src/` 파일 작업 때: Live Sync spec
+- `.kiro/hooks/` — Kiro hook. G1 main 보호, 저장한 파일 Biome 검사, tsc 타입 검사(T1까지 꺼 둠)
 
 ## 협업 규칙
 
@@ -171,7 +174,7 @@ import { selectFromGame, usePatches } from "../live-sync";
 | S8 | `console.log`를 커밋하지 않는다. `console.warn`, `console.error`는 허용 | `src/**` | 예 (호출 삭제) |
 | S9 | 코드 이름과 주석은 영어. 플레이어에게 보이는 문구는 한국어로 `src/shared/strings.ts`에 둔다 | `src/**` | 아니요 |
 | S10 | 포맷: 들여쓰기 2칸, 큰따옴표, 세미콜론, 끝 쉼표, 한 줄 100자, LF. stages/의 C 파일은 들여쓰기 4칸 | 모든 파일 | 예 |
-| S11 | 타입 오류가 있으면 위반. `tsc --noEmit`이 통과해야 한다 | `src/**/*.{ts,tsx}` | 아니요 |
+| S11 | 타입 오류가 있으면 위반. `pnpm exec tsc --noEmit`이 통과해야 한다. TODO(T1): T1에서 tsconfig 구조를 정한 뒤 tsc -b 또는 tsc --noEmit -p tsconfig.app.json 중 하나로 맞춘다 | `src/**/*.{ts,tsx}` | 아니요 |
 
 ### 도구 검사
 
@@ -180,7 +183,7 @@ Biome 설정은 `biome.json`에 있다(T1에서 만든다). 아래 "켜야 함",
 
 | ID | 도구 규칙 | 기본 상태 | 확인 결과 |
 |---|---|---|---|
-| S11 | `tsc --noEmit` (`tsconfig.json` 기준) | — | Vite는 타입 오류를 안 잡으므로 따로 돌림 |
+| S11 | `pnpm exec tsc --noEmit` | — | Vite는 타입 오류를 안 잡으므로 따로 돌림. TODO(T1): T1에서 tsconfig 구조를 정한 뒤 tsc -b 또는 tsc --noEmit -p tsconfig.app.json 중 하나로 맞춘다 |
 | S2 | `suspicious/noExplicitAny` | 켜짐 (warn) | 잡힘. PR을 막으려면 error로 올림 |
 | S5 | `style/useImportType` | 켜짐 (warn), 안전 수정 | 잡힘 |
 | S6 | `suspicious/noDoubleEquals` | 켜짐 (error) | 잡힘 |

@@ -1,0 +1,7 @@
+# Never add .kiro here. It must be committed (submission requirement).
+.claude/
+node_modules/
+dist/
+coverage/
+.env
+.env.*
