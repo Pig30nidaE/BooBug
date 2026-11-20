@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Guard main branch and force push (G1, G7)",
+      "description": "Blocks agent git commit/merge on main, git push to main (G1), and any force push (G7). Reads the real git subcommand and push target, not substrings.",
+      "trigger": "PreToolUse",
+      "matcher": "shell",
+      "action": {
+        "type": "command",
+        "command": "node .kiro/hooks/scripts/guard-main.mjs"
+      },
+      "timeout": 10
+    }
+  ]
+}
