@@ -98,7 +98,7 @@ flowchart LR
 | Bundler | esbuild 0.28.2 | A: `workbench/map.js` + Monaco worker. B: `desktop/ui.js` + Monaco worker |
 | Test (A) | Playwright (CDP) against the packaged app | `scripts/workbench-acceptance.cjs` (`npm run verify:desktop`) |
 | Test (B) | Playwright `_electron` against the standalone app | `scripts/acceptance.cjs` (under review) |
-| Format/lint | Biome 2.6.8 | `biome.json` not yet written |
+| Format/lint | Biome 2.6.8 | `biome.json` not yet written — currently inactive |
 | Type check | tsc (`allowJs` + `checkJs`) | tsconfig not yet written |
 | Package | npm | `package-lock.json` |
 
@@ -118,8 +118,8 @@ One package, no monorepo. Folder boundaries are enforced by collaboration rules 
 | VS Code engine | `^1.99.0` |
 | monaco-editor | 0.52.2 |
 | web-tree-sitter / tree-sitter-c | 0.26.3 / 0.24.1 |
-| esbuild | 0.28.2 |
 | Biome | 2.6.8 |
+| esbuild | 0.28.2 |
 | playwright-core | 1.65.1 |
 | Xcode Command Line Tools | `clang`, `lldb`, `lldb-dap` |
 
@@ -147,7 +147,7 @@ Under review. The bundle flow exists (`desktop/build.mjs` → `desktop/package.m
 
 MIT — see [LICENSE](LICENSE).
 
-Third-party notices (VS Code theme-defaults, MIT): [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Third-party notices: 8 of the 10 color theme files in `workbench/themes/` (`dark_modern.json` etc.) are copied from VS Code theme-defaults (MIT). The remaining 2 (`2026-dark.json`, `2026-light.json`) are original. Full notice: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ---
 
