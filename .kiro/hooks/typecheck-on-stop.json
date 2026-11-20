@@ -3,12 +3,12 @@
   "hooks": [
     {
       "name": "Type check when agent stops (S11)",
-      "description": "TODO(T1): T1에서 tsconfig 구조를 정한 뒤 tsc -b 또는 tsc --noEmit -p tsconfig.app.json 중 하나로 맞춘다. Off until then.",
+      "description": "S11 (제안): tsc -b over webview and extension-host tsconfigs with allowJs + checkJs, so JavaScript is checked too. Off until the tsconfigs exist.",
       "enabled": false,
       "trigger": "Stop",
       "action": {
         "type": "command",
-        "command": "pnpm exec tsc --noEmit"
+        "command": "npx --no-install tsc -b"
       },
       "timeout": 120
     }
