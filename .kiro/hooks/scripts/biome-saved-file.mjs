@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Biome on the saved file only (Kiro PostFileSave).
 // Reads the event JSON on stdin, finds the saved file path, and runs
-// `pnpm exec biome check --write <file>` on that one file.
-// Never touches other files. Skips until biome.json exists (T1).
+// `npx --no-install biome check --write <file>` on that one file.
+// --no-install: never download a package; use the local @biomejs/biome only.
+// Never touches other files. Skips until biome.json exists.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -27,7 +28,17 @@ export function findSavedFile(event) {
 export function shouldCheck(root, file) {
   const rel = path.relative(root, path.resolve(root, file));
   if (rel.startsWith("..") || path.isAbsolute(rel)) return null;
-  if (!/^src\/.*\.(ts|tsx)$/.test(rel.split(path.sep).join("/"))) return null;
+  const posix = rel.split(path.sep).join("/");
+  // Product code: workbench/, desktop/, src/, scripts/, art/ — .js .cjs .mjs .ts .d.ts
+  if (!/^(workbench|desktop|src|scripts|art)\/.*\.(js|cjs|mjs|ts|d\.ts)$/.test(posix)) return null;
+  // Legacy files excluded from checks (README.ko.md "확인 중" C bundle)
+  const LEGACY = new Set([
+    "src/extension.cjs",
+    "src/run.cjs",
+    "media/map.js",
+  ]);
+  if (LEGACY.has(posix)) return null;
+  if (/^media\/world\./.test(posix)) return null;
   return rel;
 }
 
@@ -47,7 +58,7 @@ function main() {
   if (!rel || !existsSync(path.join(root, rel))) process.exit(0);
 
   try {
-    execFileSync("pnpm", ["exec", "biome", "check", "--write", "--no-errors-on-unmatched", rel], {
+    execFileSync("npx", ["--no-install", "biome", "check", "--write", "--no-errors-on-unmatched", rel], {
       cwd: root,
       stdio: ["ignore", "pipe", "pipe"],
     });
