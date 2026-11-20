@@ -4,29 +4,55 @@ inclusion: always
 
 # Structure
 
-## 폴더
+폴더와 경계는 README `### 폴더 구조`, `### 경계 규칙`이 기준이다.
+
+## 폴더 구조 요약
 
 ```
-src/
-  editor/      코드 에디터 (CodeMirror 6)
-  game/        게임 화면 (Phaser 4, 2D 탑뷰)
-  live-sync/   소스 <-> 프로그램 모델 <-> 게임 맞추기
-  sim/         시뮬레이션 엔진 (C 해석기)
-  parser/      tree-sitter Worker, 프로그램 모델 추출
-  shared/      두 폴더 이상이 쓰는 타입
-  stages/      스테이지 C 소스와 목표
+workbench/   A 확장 (VSCodium에 들어감)
+               확장 호스트: extension.cjs, layout.cjs, model.cjs, source-host.cjs, trace.cjs
+               webview: map.js(입구), shell.js, source-editor.js(Monaco), explorer.js, replay.js, transport.js
+               묶기·실행: package.mjs, start.mjs, mac-main.mjs, package.json, themes/
+desktop/     던전 렌더러(A·B 공유): dungeon.js, room-layout.js, room-design.js, graveyard.js, night-backdrop.js
+             B 호스트: main.cjs, ui.js, index.html, studio.css, preload.cjs, build.mjs, package.mjs
+src/         코어 (A·B 공유): analyze.cjs, project.cjs, build.cjs, leaks.cjs, session.cjs, dap.cjs
+native/      실행 파일에 링크하는 추적 코드: trace.c, hooks.h, line_table.py
+media/       lantern-crypt.png, lantern-crypt.atlas.json
+art/         픽셀 그림 만들기 (npm run art → media/)
+scripts/     workbench-acceptance.cjs (A 확인), acceptance.cjs (B 확인, 확인 중)
+examples/    lantern.c, get_next_line/, haunted_dungeon/
+contracts/   계약 파일 (아직 없음, 제안)
 .kiro/
   specs/<기능>/requirements.md, design.md, tasks.md
   steering/    이 파일들
   hooks/       Kiro hook
 ```
 
-설계 부품이 어느 폴더에 사는지는 #[[file:CONTRIBUTING.md]] 를 본다.
+## 실행 위치
+
+| 실행 위치 | 파일 |
+|---|---|
+| webview (A) | `workbench/{map,shell,source-editor,explorer,replay,transport}.js`, 던전 렌더러 |
+| 확장 호스트 (A) | `workbench/*.cjs`, `src/*.cjs` |
+| Electron 메인 (B) | `desktop/main.cjs`, `src/*.cjs` |
+| Electron 렌더러 (B) | `desktop/ui.js`, 던전 렌더러 |
+
+## 주요 경계 규칙
+
+- webview·렌더러는 `vscode`, `electron`, `node:*`, `src/`를 직접 import하지 않는다. 메시지(A: postMessage, B: IPC)로만 통신한다 (A1)
+- 코어(`src/`)는 `vscode`, `electron`, `workbench/`, `desktop/`을 import하지 않는다 (A3)
+- `workbench/`와 `desktop/main.cjs`는 서로 import하지 않는다 (A4)
+- 메시지·수정 요청 형식은 `contracts/*.d.ts` 한 곳에만 정의한다 (A2, 제안)
 
 ## Spec
 
-- spec은 세 파일이다: `requirements.md`(사용자 스토리·수용 기준), `design.md`(설계), `tasks.md`(작업 목록).
-- 새 모듈이나 큰 기능은 `.kiro/specs/<기능>/`에 이 세 파일을 먼저 만든다 (README K1).
-- `requirements.md`의 요구사항 번호(R1, R1.1 …)로 작업과 요구사항을 연결한다.
-- 작업을 끝내면 같은 PR에서 `tasks.md`의 체크박스를 바꾼다 (README K2).
-- 지금 있는 spec: `.kiro/specs/live-sync/` (Task 2.2)
+- spec은 세 파일이다: `requirements.md`, `design.md`, `tasks.md`
+- 새 모듈이나 큰 기능은 `.kiro/specs/<기능>/`에 이 세 파일을 먼저 만든다 (K1)
+- 작업을 끝내면 같은 PR에서 `tasks.md`의 상태를 바꾼다 (K2)
+- 지금 있는 spec: `.kiro/specs/live-sync/` (전제가 바뀌어 다시 쓸 예정. 근거로 쓰지 않는다)
+
+## 확인 중 파일
+
+`## 확인 중`의 파일은 규칙 검사에서 제외한다.
+
+#[[file:README.ko.md]]
