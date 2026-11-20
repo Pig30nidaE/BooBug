@@ -4,35 +4,38 @@ inclusion: always
 
 # Tech
 
-스택과 버전은 README `## 기술`이 기준이다. 요약:
+기술, 버전, 명령은 README `## 기술`, `## 소스에서 빌드하기`가 기준이다. 결정과 이유는 `decisions.md`에 있다. 새 라이브러리나 ESLint·Prettier 설정은 더하기 전에 사람에게 묻는다.
 
-| 영역 | 선택 |
+## 버전
+
+| 도구 | 버전 |
 |---|---|
-| 앱 | Vite + React + TypeScript 웹 앱 |
-| 게임 | Phaser 4 (2D 탑뷰, `pixelArt: true`) |
-| 에디터 | CodeMirror 6 |
-| 파서 | `web-tree-sitter` + `tree-sitter-c` (Web Worker) |
-| 실행 | TS로 만든 C 해석기 (컴파일 없음) |
-| 상태 | Zustand |
-| 테스트 | Vitest + fast-check |
-| 포맷·린트 | Biome (`biome.json`) |
-| 타입 검사 | `pnpm exec tsc --noEmit` |
-| 패키지 | pnpm |
+| macOS | Apple Silicon (arm64) |
+| Node | 24 |
+| VSCodium | 1.143.17232 (darwin-arm64, 고정) |
+| VS Code 엔진 | `^1.99.0` |
+| Monaco | 0.52.2 |
+| `web-tree-sitter` / `tree-sitter-c` | 0.26.3 / 0.24.1 |
+| esbuild | 0.28.2 |
+| Xcode Command Line Tools | `clang`, `lldb`, `lldb-dap` |
 
-## 명령
+## 도구 검사 현황
+
+| 도구 | 상태 |
+|---|---|
+| Biome | `biome.json` 아직 없음. 2칸 들여쓰기·작은따옴표·`noConsole`·파일 이름 규칙을 적어야 동작 |
+| tsc | tsconfig 아직 없음. `allowJs` + `checkJs`, webview·확장 호스트 tsconfig 분리 필요 |
+| PRoof 모델 | A2, A4, S1, S2(JSDoc any), S3(모듈 상수), S7, S9, Q1–Q4, C1–C3, G1–G7, K1–K3 담당 |
+
+## 빌드
 
 ```sh
-pnpm dev                 # 웹 앱 실행
-pnpm check               # 타입 검사 + Biome + 테스트
-pnpm exec biome check --write src
-pnpm exec tsc --noEmit
+npm ci
+npm run package:mac
+npm start
 ```
 
-명령은 T1(프로젝트 뼈대)에서 `package.json`에 만든다. 그 전에는 없다.
+- `npm run verify:desktop` — 묶인 앱에서 이동, 브레이크포인트, LLDB 변수, 한 걸음, 종료, 리플레이 확인
+- `npm run art` — 픽셀 프로젝트를 로컬 Pixelbolt MCP로 보내 PNG와 프레임 아틀라스 생성
 
-TODO(T1): T1에서 tsconfig 구조를 정한 뒤 tsc -b 또는 tsc --noEmit -p tsconfig.app.json 중 하나로 맞춘다
-
-## 하지 않는 것
-
-- 새 라이브러리를 더하기 전에 README `## 기술`에 없는 것인지 확인하고, 없으면 사람에게 먼저 묻는다.
-- ESLint, Prettier 설정을 만들지 않는다. 포맷·린트는 Biome 하나다.
+#[[file:README.ko.md]]

@@ -211,7 +211,7 @@ A 기준이다. B는 화면 구성이 비슷하나 레이아웃 전환이 없다
 - 실행이 멈추면 인스펙터가 열린다. 기록이 준비되면 맵 아래에 리플레이 버튼이 나온다.
 - 워크스페이스 밖 C 파일을 열면, 그 파일과 그 파일이 쓰는 로컬 include만 맵·빌드·디버그 대상이 된다. 맵 제목에 그 파일 이름이 나온다.
 - 소스 탭은 **×** 또는 **⌘W**로 닫는다. 저장하지 않은 파일은 저장할지 묻는다.
-- **Preferences: Color Theme**로 테마를 고른다. 기본은 Dark Modern이다. 테마 파일 10개는 macOS VS Code의 MIT 라이선스 theme-defaults 확장에서 그대로 복사했다([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 참고).
+- **Preferences: Color Theme**로 테마를 고른다. 기본은 Dark Modern이다. 테마 파일 10개 중 8개(`dark_modern.json` 등)는 macOS VS Code의 MIT 라이선스 theme-defaults 확장에서 복사했고, 2개(`2026-dark.json`, `2026-light.json`)는 직접 만든 것이다([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 참고).
 
 ### 빌드와 디버그
 
