@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'"
+    />
+    <title>BooBug</title>
+    <link rel="stylesheet" href="dist/app.css" />
+    <link rel="stylesheet" href="studio.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <canvas class="sprite" data-art="thread-idle0"></canvas>BooBug
+      </div>
+      <i></i
+      ><select id="open" aria-label="Open file">
+        <option value="">Open…</option>
+        <option value="new">New C file…</option>
+        <option value="open">Open C file…</option>
+        <option value="lantern">Lantern workers</option>
+        <option value="haunted">Haunted Dungeon</option></select
+      ><button id="save">Save</button><span class="space"></span
+      ><button id="leaks" title="Run separately and check memory at exit">
+        Check leaks</button
+      ><button id="build">Build</button
+      ><button id="start" class="primary">▶ Start Debug</button
+      ><button id="stop" title="Stop debugging">■ Stop</button>
+    </header>
+    <div id="notice" role="status" hidden></div>
+    <div class="workspace">
+      <section class="source">
+        <div class="panelhead">
+          <b id="filename">Source</b><span id="revision"></span>
+        </div>
+        <div id="editor"></div>
+      </section>
+      <section class="atlas">
+        <div class="panelhead">
+          <b>Dungeon atlas</b><span id="location"></span><span id="mode">Static map</span>
+        </div>
+        <div id="scene">
+          <canvas id="world" aria-label="Interactive dungeon"></canvas>
+          <div class="worldtools">
+            <button id="fit" title="Fit all rooms">Overview</button
+            ><button id="follow">Follow</button
+            ><button id="minus" aria-label="Zoom out">−</button
+            ><button id="plus" aria-label="Zoom in">+</button>
+          </div>
+          <div class="selected">
+            <span id="roomname">Dungeon</span
+            ><button id="edit">Request edit</button>
+          </div>
+          <div id="context" hidden><button id="entryBp"></button></div>
+        </div>
+        <div class="map-key" aria-label="Map legend">
+          <span><canvas class="sprite" data-art="thread-idle0"></canvas>Thread</span>
+          <span><canvas class="sprite" data-art="ghost-idle0"></canvas>Heap</span>
+          <span><canvas class="sprite" data-art="book"></canvas>Variable</span>
+          <span><canvas class="sprite" data-art="crystal"></canvas>Pointer</span>
+          <span><canvas class="sprite" data-art="chest"></canvas>Array</span>
+        </div>
+      </section>
+    </div>
+    <div class="transport">
+      <strong id="phase">Ready</strong><span id="reason"></span
+      ><span class="space"></span><button id="pause">Pause</button
+      ><button id="continue">Continue</button><i></i
+      ><button id="stepIn">Step into</button><button id="next">Step over</button
+      ><button id="stepOut">Step out</button>
+    </div>
+    <div class="dock">
+      <section>
+        <h2>Threads</h2>
+        <div id="threads" class="list"></div>
+      </section>
+      <section>
+        <h2>Call stack</h2>
+        <div id="stack" class="list"></div>
+      </section>
+      <section>
+        <h2>Variables</h2>
+        <div id="vars" class="list"></div>
+      </section>
+      <section class="out">
+        <div class="outhead">
+          <h2>Debug output</h2>
+          <button id="replay">Replay</button>
+        </div>
+        <pre id="console"></pre>
+        <input
+          id="timeline"
+          type="range"
+          aria-label="Recorded event"
+          min="0"
+          max="0"
+          value="0"
+          hidden
+        />
+      </section>
+    </div>
+    <footer>
+      <span id="engine">Clang · LLDB-DAP</span
+      ><span id="cursor">Ln 1, Col 1</span><span id="stats"></span>
+    </footer>
+    <dialog id="proposal">
+      <form method="dialog">
+        <h2 id="editTitle">Request a function edit</h2>
+        <label
+          >Request<textarea
+            id="prompt"
+            rows="2"
+            placeholder="Describe the change"
+          ></textarea>
+        </label>
+        <div>
+          <button type="button" id="request">Send request</button
+          ><button type="button" id="copy">Copy request</button>
+        </div>
+        <p id="provider">
+          A local module can return a proposal. You can also paste one below.
+        </p>
+        <label
+          >Proposed replacement<textarea
+            id="replacement"
+            rows="8"
+            spellcheck="false"
+          ></textarea>
+        </label>
+        <div>
+          <button value="cancel">Close</button
+          ><button type="button" id="accept" class="primary">
+            Accept change
+          </button>
+        </div>
+      </form>
+    </dialog>
+    <script defer src="dist/app.js"></script>
+  </body>
+</html>
