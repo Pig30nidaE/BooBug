@@ -4,14 +4,23 @@ inclusion: always
 
 # Product
 
-BooBug는 C 코드를 따라 움직이는 2D 탑뷰 교육용 게임이다.
+제품 소개, 양방향 반영, 핵심 원칙, 실행 조건은 README가 기준이다. 여기에 요약하지 않는다.
 
-- 코드가 곧 맵이다. 함수는 방, 프로세스·스레드는 주민이다.
-- 코드 에디터와 게임 맵은 양방향으로 맞춰진다.
-  - 에디터에서 고치면 맵과 실행이 바뀐다.
-  - 맵에서 패치를 확정하면 에디터의 C 코드가 바뀐다.
-  - 런타임 행동(free, kill, reap, close)은 실행 상태만 바꾸고 코드는 그대로 둔다.
-- 기준은 언제나 소스 텍스트 하나다.
-- 실제 컴파일은 하지 않는다. 실행은 TS로 만든 C 해석기가 맡는다.
+## 현재 작업 범위
 
-자세한 소개와 원칙은 README를 본다: #[[file:README.md]]
+| 번호 | 작업 | 상태 |
+|---|---|---|
+| 1 | 코드 에디터: VSCodium + Monaco, clang 빌드 | CodeEditor 브랜치에 있음 (main에 아직 안 합침) |
+| 2.1 | 코드 기반 맵: 게임 움직임, 디버깅 (LLDB, 리플레이) | CodeEditor 브랜치에 있음 (main에 아직 안 합침) |
+| 2.2 | 게임 내 수정을 에디터와 실행에 반영 | **진행 중**. 시작점은 `applyRoomEdit` |
+
+## 확인 중 파일
+
+아래 파일은 협업 규칙 검사에서 제외한다.
+
+| 묶음 | 파일 |
+|---|---|
+| B (실행 명령 확인 중) | `desktop/build.mjs`, `desktop/package.mjs`, `scripts/acceptance.cjs` |
+| C (레거시, 삭제 예정) | `src/extension.cjs`, `src/run.cjs`, `native/debug_world.py`, `media/map.js`, `media/world.*` |
+
+#[[file:README.md]]
