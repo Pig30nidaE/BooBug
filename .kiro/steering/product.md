@@ -23,4 +23,4 @@ inclusion: always
 | B (실행 명령 확인 중) | `desktop/build.mjs`, `desktop/package.mjs`, `scripts/acceptance.cjs` |
 | C (레거시, 삭제 예정) | `src/extension.cjs`, `src/run.cjs`, `native/debug_world.py`, `media/map.js`, `media/world.*` |
 
-#[[file:README.md]]
+#[[file:README.ko.md]]

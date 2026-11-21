@@ -4,7 +4,7 @@ inclusion: always
 
 # Structure
 
-폴더와 경계는 README `### 폴더 구조`, `### 경계 규칙`이 기준이다.
+폴더와 경계는 README.ko.md `### 폴더 구조`, `### 경계 규칙`이 기준이다.
 
 ## 폴더 구조 요약
 

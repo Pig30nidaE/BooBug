@@ -4,7 +4,7 @@ inclusion: always
 
 # Tech
 
-기술, 버전, 명령은 README `## 기술`, `## 소스에서 빌드하기`가 기준이다. 결정과 이유는 `decisions.md`에 있다. 새 라이브러리나 ESLint·Prettier 설정은 더하기 전에 사람에게 묻는다.
+기술, 버전, 명령은 README.ko.md `## 기술`, `## 소스에서 빌드하기`가 기준이다. 결정과 이유는 `decisions.md`에 있다. 새 라이브러리나 ESLint·Prettier 설정은 더하기 전에 사람에게 묻는다.
 
 ## 버전
 
