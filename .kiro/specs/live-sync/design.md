@@ -1,5 +1,28 @@
 # Design: Live Sync (에디터 ↔ 게임 실시간 반영)
 
+> **전제가 바뀌어 다시 쓸 예정이다. 이 문서를 근거로 코드를 짜지 않는다.**
+> 프로젝트 방향이 VSCodium + `workbench/` 확장, clang + LLDB, Monaco로 바뀌었다. 기준은 README다.
+
+## 0. 바뀐 전제 (2026-11-20)
+
+프로젝트 방향을 CodeEditor 브랜치 구조(Code-OSS 기반 macOS 앱, clang + LLDB, Monaco)로 바꿨다. 이 섹션이 아래 1장 이후 내용보다 우선한다. 아래에서 해석기, CodeMirror, Phaser, Web Worker를 전제로 한 부분은 다시 써야 한다.
+
+| 전제 | 내용 |
+|---|---|
+| 기준 문서 | VS Code TextDocument다. BooBug IDE 화면과 VS Code Style 화면이 같은 문서를 본다 |
+| 패치 확정 | VS Code `WorkspaceEdit`로 한다. 확인이 필요한 수정으로 표시해 변경 미리보기를 쓴다 |
+| 런타임 행동 | free, kill, reap, close를 LLDB 세션에서 실제로 적용할 수 있는지 검토가 필요하다 (정해야 함) |
+| 실행·재현 | 결정적 재시뮬레이션 대신 LLDB 기록(리플레이)을 기준으로 한다. 소스가 바뀌면 기록이 무효가 된다 (CodeEditor README: "Changing project source during a session invalidates that recording and requires a fresh build.") |
+| 시작점 | CodeEditor의 `applyRoomEdit` 흐름: 원본 파일·버전을 확인한 뒤 적용 |
+
+지금 CodeEditor 코드 (`workbench/extension.cjs`, 읽기만 함):
+
+- `requestEdit`: 고른 방의 범위·버전·지시로 packet을 만들고 `onDidRequestEdit`를 보내고 클립보드에 복사한다.
+- `applyRoomEdit`(= `propose`): 모달 창으로 "Apply"를 묻고, 버전·원본 텍스트·고른 방이 그대로인지 확인한 뒤 `WorkspaceEdit.replace` + `workspace.applyEdit`로 적용한다.
+- 지금은 변경 미리보기(확인이 필요한 수정 표시)가 아니라 모달 확인을 쓴다. 위 "패치 확정" 전제로 바꾸는 일이 2.2 작업이다.
+- 디버그 중 프로젝트 파일이 바뀌면 `onDidChangeTextDocument`에서 디버그 세션을 멈춘다.
+
+
 ## 1. 핵심 원칙
 
 1. **진실은 하나**: 소스 텍스트가 유일한 진실이다. 프로그램 모델은 항상 "소스 텍스트 + 미리보기 패치"에서 계산된다. 게임이 모델을 직접 고치지 않는다.

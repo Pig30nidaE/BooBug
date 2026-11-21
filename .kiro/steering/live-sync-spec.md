@@ -1,13 +1,11 @@
 ---
-inclusion: fileMatch
-fileMatchPattern: ["src/live-sync/**", "src/parser/**", "src/sim/**", "src/editor/**", "src/game/**", "src/shared/**"]
+inclusion: manual
 ---
 
-# Live Sync spec
+# Live Sync spec (꺼 둠)
 
-이 폴더의 코드는 Live Sync 설계와 작업 목록을 따른다.
+전제가 바뀌어 다시 쓸 예정이다. 다시 쓸 때까지 자동으로 읽히지 않게 `manual`로 꺼 둔다.
+이 spec을 근거로 코드를 짜지 않는다. 기준은 README다.
 
-- 설계: #[[file:.kiro/specs/live-sync/design.md]]
-- 작업 목록: #[[file:.kiro/specs/live-sync/tasks.md]]
-
-`src/shared/**`와 `src/live-sync/index.ts`는 계약이다. 바꾸면 README C1–C3을 따른다.
+- 설계: `.kiro/specs/live-sync/design.md`
+- 작업 목록: `.kiro/specs/live-sync/tasks.md`

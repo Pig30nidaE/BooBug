@@ -16,11 +16,11 @@ inclusion: always
 
 ## 확인 중 파일
 
-아래 파일은 지금 제품이 아니다. 협업 규칙 검사에서 제외한다.
+아래 파일은 협업 규칙 검사에서 제외한다.
 
 | 묶음 | 파일 |
 |---|---|
-| B | `desktop/main.cjs`, `desktop/ui.js`, `desktop/index.html`, `desktop/studio.css`, `desktop/preload.cjs`, `desktop/build.mjs`, `desktop/package.mjs`, `src/session.cjs`, `src/dap.cjs` |
-| C | `src/extension.cjs`, `src/run.cjs`, `native/debug_world.py`, `media/map.js`, `media/world.*` |
+| B (실행 명령 확인 중) | `desktop/build.mjs`, `desktop/package.mjs`, `scripts/acceptance.cjs` |
+| C (레거시, 삭제 예정) | `src/extension.cjs`, `src/run.cjs`, `native/debug_world.py`, `media/map.js`, `media/world.*` |
 
 #[[file:README.ko.md]]
