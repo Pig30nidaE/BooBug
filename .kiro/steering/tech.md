@@ -40,4 +40,3 @@ npm start
 - `npm run verify:desktop` — A: 묶인 앱에서 이동, 브레이크포인트, LLDB 변수, 한 걸음, 종료, 리플레이 확인
 - `npm run art` — 픽셀 프로젝트를 로컬 Pixelbolt MCP로 보내 PNG와 프레임 아틀라스 생성
 
-#[[file:README.ko.md]]

@@ -3,12 +3,12 @@
   "hooks": [
     {
       "name": "Type check when agent stops (S11)",
-      "description": "S11 (제안): tsc -b over webview and extension-host tsconfigs with allowJs + checkJs, so JavaScript is checked too. Off until the tsconfigs exist.",
+      "description": "S11 (제안): tsc -b builds the root tsconfig.json, which must list the webview and extension-host tsconfigs in references (allowJs + checkJs). tsc -b only finds the root config, so turn this on after the root solution tsconfig exists.",
       "enabled": false,
       "trigger": "Stop",
       "action": {
         "type": "command",
-        "command": "npx --no-install tsc -b"
+        "command": "npx --no-install tsc -b tsconfig.json"
       },
       "timeout": 120
     }

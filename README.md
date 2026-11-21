@@ -117,7 +117,7 @@ TypeScript 웹 앱 하나. 화면은 왼쪽 코드 에디터, 오른쪽 2D 탑�
 - `.kiro/specs/live-sync/design.md` — Live Sync 설계
 - `.kiro/specs/live-sync/tasks.md` — 2.2 작업 목록
 - `CONTRIBUTING.md` — 부품별 폴더, 담당, 로컬 환경. 규칙은 README의 협업 규칙을 따른다
-- `.kiro/steering/` — Kiro가 읽는 안내. 늘: 제품, 기술, 구조, 결정, 팀 규칙. `src/` 파일 작업 때: Live Sync spec
+- `.kiro/steering/` — Kiro가 읽는 안내. 늘: 제품, 기술, 구조, 결정, 팀 규칙. Live Sync spec 안내는 다시 쓸 때까지 꺼 둠(manual)
 - `.kiro/hooks/` — Kiro hook. G1 main 보호, G7 force push 금지, 저장한 파일 Biome 검사, tsc 타입 검사(T1까지 꺼 둠)
 
 ## 협업 규칙

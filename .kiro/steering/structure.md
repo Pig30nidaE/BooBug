@@ -55,4 +55,4 @@ contracts/   계약 파일 (아직 없음, 제안)
 
 `## 확인 중`의 파일은 규칙 검사에서 제외한다.
 
-#[[file:README.ko.md]]
+#[[file:CONTRIBUTING.md]]
