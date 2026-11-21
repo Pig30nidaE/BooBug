@@ -17,7 +17,24 @@ export interface RemoveRoomEdit {
   room: RoomId;
 }
 
-export type MapEdit = AddRoomEdit | RemoveRoomEdit;
+export interface AddStatementEdit {
+  kind: 'addStatement';
+  room: RoomId;
+  /** One C statement ending with ";" or "}". When missing, the host asks for it. */
+  text?: string;
+  /** Where in the function body. Default 'end' (before the closing brace). */
+  at?: 'start' | 'end';
+}
+
+export interface AddFileEdit {
+  kind: 'addFile';
+  /** The new file goes next to this room's file. Default: the project folder. */
+  near?: RoomId;
+  /** File name. ".c" is added when there is no extension. When missing, the host asks. */
+  name?: string;
+}
+
+export type MapEdit = AddRoomEdit | RemoveRoomEdit | AddStatementEdit | AddFileEdit;
 
 /** webview -> host */
 export interface MapEditMessage {
@@ -48,4 +65,5 @@ export type PlanResult = PlannedEdit | RejectedEdit;
 /** Core edit after the host has turned room ids into a file and function names. */
 export type FileEdit =
   | { kind: 'addRoom'; after: string; name: string }
-  | { kind: 'removeRoom'; fn: string };
+  | { kind: 'removeRoom'; fn: string }
+  | { kind: 'addStatement'; fn: string; text: string; at?: 'start' | 'end' };

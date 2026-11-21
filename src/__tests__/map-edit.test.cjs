@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { planMapEdit, applyPlan } = require('../map-edit.cjs');
+const { planMapEdit, planNewFile, applyPlan } = require('../map-edit.cjs');
 const { analyze } = require('../analyze.cjs');
 
 const FILE = '/tmp/sample.c';
@@ -74,4 +74,62 @@ test('rejects unknown functions, unknown edits and broken syntax', async () => {
   assert.equal((await planMapEdit(SOURCE, FILE, { kind: 'rename' })).ok, false);
   const broken = 'int main(void) {\n\treturn (1;\n}\n';
   assert.equal((await planMapEdit(broken, FILE, { kind: 'removeRoom', fn: 'main' })).ok, false);
+});
+
+test('addStatement inserts before the closing brace with the body indent', async () => {
+  const plan = await planMapEdit(SOURCE, FILE, { kind: 'addStatement', fn: 'add', text: 'puts("hi");' });
+  assert.equal(plan.ok, true);
+  assert.match(applyPlan(SOURCE, plan), /\treturn a \+ b;\n\tputs\("hi"\);\n}\n/);
+});
+
+test('addStatement at start inserts after the opening brace', async () => {
+  const plan = await planMapEdit(SOURCE, FILE, { kind: 'addStatement', fn: 'add', text: 'int x = 0;', at: 'start' });
+  assert.equal(plan.ok, true);
+  assert.match(applyPlan(SOURCE, plan), /{\n\tint x = 0;\n\treturn a \+ b;/);
+});
+
+test('addStatement uses spaces when the body is indented with spaces', async () => {
+  const text = 'void f(void)\n{\n    g();\n}\n';
+  const plan = await planMapEdit(text, FILE, { kind: 'addStatement', fn: 'f', text: 'h();' });
+  assert.equal(applyPlan(text, plan), 'void f(void)\n{\n    g();\n    h();\n}\n');
+});
+
+test('addStatement fills an empty body', async () => {
+  const text = 'void f(void)\n{\n}\n';
+  const plan = await planMapEdit(text, FILE, { kind: 'addStatement', fn: 'f', text: 'g();' });
+  assert.equal(applyPlan(text, plan), 'void f(void)\n{\n    g();\n}\n');
+});
+
+test('addStatement rejects empty, multi-line, unterminated and unparsable text', async () => {
+  for (const text of ['', '  ', 'a();\nb();', 'free(p)', 'if (']) {
+    const plan = await planMapEdit(SOURCE, FILE, { kind: 'addStatement', fn: 'add', text });
+    assert.equal(plan.ok, false, JSON.stringify(text));
+  }
+  assert.equal((await planMapEdit(SOURCE, FILE, { kind: 'addStatement', fn: 'nope', text: 'a();' })).ok, false);
+});
+
+test('addStatement refuses one-line bodies and shared brace lines', async () => {
+  for (const text of ['void f(void) { g(); }\n', 'void f(void) { g();\n}\n']) {
+    const plan = await planMapEdit(text, FILE, { kind: 'addStatement', fn: 'f', text: 'h();' });
+    assert.equal(plan.ok, false, text);
+  }
+});
+
+test('planNewFile adds .c, starts with a room named after the file', () => {
+  const plan = planNewFile('util', ['main.c']);
+  assert.deepEqual(plan, { ok: true, name: 'util.c', text: 'void util(void)\n{\n}\n', room: 'util' });
+});
+
+test('planNewFile skips the starter room when the name cannot be a function', () => {
+  assert.equal(planNewFile('my-lib.c', []).text, '');
+  assert.equal(planNewFile('main.c', []).text, '');
+  assert.equal(planNewFile('util.c', [], new Set(['util'])).text, '');
+  assert.equal(planNewFile('util.h', []).text, '');
+});
+
+test('planNewFile rejects paths, odd names and duplicates', () => {
+  for (const name of ['', '../x.c', 'a/b.c', '.hidden.c', 'a b.c', 'x.py']) {
+    assert.equal(planNewFile(name, []).ok, false, name);
+  }
+  assert.equal(planNewFile('Main.C', ['main.c']).ok, false);
 });

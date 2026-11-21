@@ -5,7 +5,7 @@ const crypto = require('node:crypto');
 const { discover, symbolKey } = require('../src/project.cjs');
 const { compile } = require('../src/build.cjs');
 const { checkLeaks } = require('../src/leaks.cjs');
-const { planMapEdit } = require('../src/map-edit.cjs');
+const { planMapEdit, planNewFile } = require('../src/map-edit.cjs');
 const { world } = require('./model.cjs');
 const { Trace } = require('./trace.cjs');
 const { workspaceLayout } = require('./layout.cjs');
@@ -401,6 +401,7 @@ function activate(context) {
     const edit = m.edit;
     if (!edit || m.revision !== revision)
       return post({ type: 'notice', text: 'The map changed. Try again.' });
+    if (edit.kind === 'addFile') return addFile(edit);
     const r = getRoom(edit.kind === 'addRoom' ? edit.after : edit.room);
     if (!r || r.scope)
       return post({ type: 'notice', text: 'Pick a function room first.' });
@@ -418,6 +419,28 @@ function activate(context) {
       fileEdit = { kind: 'addRoom', after: r.label, name: name.trim() };
     } else if (edit.kind === 'removeRoom') {
       fileEdit = { kind: 'removeRoom', fn: r.label };
+    } else if (edit.kind === 'addStatement') {
+      const text =
+        typeof edit.text === 'string' && edit.text
+          ? edit.text
+          : await window.showInputBox({
+              prompt: 'Statement to add in ' + r.label + '()',
+              placeHolder: 'free(p);',
+            });
+      if (!text) return;
+      let at = edit.at;
+      if (at !== 'start' && at !== 'end') {
+        const pick = await window.showQuickPick(
+          [
+            { label: 'End of function', at: 'end' },
+            { label: 'Start of function', at: 'start' },
+          ],
+          { placeHolder: 'Where in ' + r.label + '()?' },
+        );
+        if (!pick) return;
+        at = pick.at;
+      }
+      fileEdit = { kind: 'addStatement', fn: r.label, text, at };
     } else return;
     const doc = await workspace.openTextDocument(Uri.file(r.file));
     const version = doc.version;
@@ -444,6 +467,34 @@ function activate(context) {
     );
     if (!(await workspace.applyEdit(change))) return;
     if (fileEdit.kind === 'addRoom') selected = symbolKey(r.file, fileEdit.name);
+  }
+  // New source file next to the chosen room's file (or in the project folder).
+  async function addFile(edit) {
+    const near = edit.near ? getRoom(edit.near) : undefined;
+    const dir = near && !near.scope ? path.dirname(near.file) : rootFolder();
+    if (!dir)
+      return window.showWarningMessage('Open a folder first.');
+    const input =
+      typeof edit.name === 'string' && edit.name
+        ? edit.name
+        : await window.showInputBox({
+            prompt: 'New C file in ' + path.basename(dir),
+            placeHolder: 'util.c',
+          });
+    if (!input) return;
+    const existing = await fs.readdir(dir).catch(() => []);
+    const taken = new Set(rooms.filter((x) => !x.scope).map((x) => x.label));
+    const plan = planNewFile(input, existing, taken);
+    if (!plan.ok) return window.showWarningMessage(plan.reason);
+    const uri = Uri.file(path.join(dir, plan.name));
+    const change = new vscode.WorkspaceEdit();
+    change.createFile(uri, { ignoreIfExists: false });
+    if (plan.text) change.insert(uri, new vscode.Position(0, 0), plan.text);
+    if (!(await workspace.applyEdit(change))) return;
+    const doc = await workspace.openTextDocument(uri);
+    await doc.save();
+    await source.open(uri, { line: 1, column: 1 }, true);
+    if (plan.room) selected = symbolKey(uri.fsPath, plan.room);
   }
   async function requestEdit(text) {
     const r = getRoom(selected);

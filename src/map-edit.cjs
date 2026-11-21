@@ -83,7 +83,61 @@ async function planMapEdit(text, file, edit) {
     return { ok: true, start, end, text: '', callers };
   }
 
+  if (edit?.kind === 'addStatement') {
+    const stmt = typeof edit.text === 'string' ? edit.text.trim() : '';
+    if (!stmt) return { ok: false, reason: 'Write a statement first.' };
+    if (/[\r\n]/.test(stmt)) return { ok: false, reason: 'Use one line for the statement.' };
+    if (!/[;}]$/.test(stmt)) return { ok: false, reason: 'A statement ends with ";".' };
+    const room = rooms.find((r) => r.name === edit.fn);
+    if (!room) return { ok: false, reason: `${edit.fn}() is not in this file.` };
+    if (room.bodyStart === room.bodyEnd)
+      return { ok: false, reason: `${room.name}() has a one-line body. Edit it in the editor.` };
+    const open = lineText(text, starts, room.bodyStart);
+    const close = lineText(text, starts, room.bodyEnd);
+    const afterOpen = byteSuffix(open, room.bodyStartColumn + 1).replace(/\/\*.*?\*\/|\/\/.*$/g, '');
+    if (afterOpen.trim() || bytePrefix(close, room.bodyEndColumn - 1).trim())
+      return { ok: false, reason: `Braces of ${room.name}() share a line with code. Edit it in the editor.` };
+    // Indent like the first statement of the body, else one level deeper than the braces.
+    let indent = null;
+    for (let n = room.bodyStart + 1; n < room.bodyEnd && indent === null; n++) {
+      const l = lineText(text, starts, n);
+      if (l.trim()) indent = l.match(/^[ \t]*/)[0];
+    }
+    if (indent === null) {
+      const brace = open.match(/^[ \t]*/)[0];
+      indent = brace + (text.includes('\n\t') ? '\t' : '    ');
+    }
+    const at = edit.at === 'start' ? starts[room.bodyStart] : starts[room.bodyEnd - 1];
+    const plan = { ok: true, start: at, end: at, text: indent + stmt + eol, callers: [] };
+    // Never hand back an edit that breaks the file.
+    const check = await analyze(applyPlan(text, plan), file);
+    if (check.incomplete) return { ok: false, reason: 'That statement does not parse here.' };
+    return plan;
+  }
+
   return { ok: false, reason: 'Unknown map edit.' };
+}
+
+/**
+ * Name and starter text for a new source file.
+ * @param {string} input file name typed by the player (".c" is added when missing)
+ * @param {string[]} existing file names already in the folder
+ * @param {Set<string>} takenFunctions function names already used in the project
+ */
+function planNewFile(input, existing, takenFunctions = new Set()) {
+  let name = typeof input === 'string' ? input.trim() : '';
+  if (name && !name.includes('.')) name += '.c';
+  if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]*\.[ch]$/i.test(name))
+    return { ok: false, reason: 'Use letters, digits, "_", "-" and a .c or .h name.' };
+  if (existing.some((f) => f.toLowerCase() === name.toLowerCase()))
+    return { ok: false, reason: `${name} already exists.` };
+  const base = name.replace(/\.[ch]$/i, '');
+  // A .c file starts with one empty function named after it, so it shows up on the map.
+  const room =
+    /\.c$/i.test(name) && IDENTIFIER.test(base) && !RESERVED.has(base) && !takenFunctions.has(base)
+      ? base
+      : null;
+  return { ok: true, name, text: room ? `void ${room}(void)\n{\n}\n` : '', room };
 }
 
 /** Apply a planned edit to a string (B host, tests). */
@@ -91,4 +145,4 @@ function applyPlan(text, plan) {
   return text.slice(0, plan.start) + plan.text + text.slice(plan.end);
 }
 
-module.exports = { planMapEdit, applyPlan };
+module.exports = { planMapEdit, planNewFile, applyPlan };

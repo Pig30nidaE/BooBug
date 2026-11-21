@@ -7,4 +7,7 @@
 - [x] M5 임시 버튼: `+ Room`, `Remove room` (R4.2)
 - [x] M6 묶기: `workbench/package.mjs` 복사 목록에 `src/map-edit.cjs` 추가
 - [x] M7 앱에서 확인: `npm run package:mac` → `npm start`, 방 추가·지우기 후 Monaco와 맵 갱신
+- [x] M9 코어: `addStatement`, `planNewFile`, 분석 결과에 본문 `{` `}` 위치 추가 (R5, R6)
+- [x] M10 A 호스트와 임시 버튼: `+ Statement`, `+ File` (R5, R6)
+- [ ] M11 앱에서 확인: 문장 추가(끝·시작), 파일 추가 후 맵과 Monaco 갱신
 - [ ] M8 B 호스트: `desktop/main.cjs`에서 같은 코어로 `doc.text` 반영 (다음 단계)
