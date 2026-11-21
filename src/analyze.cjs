@@ -267,4 +267,4 @@ async function analyze(source, file) {
     tree.delete();
   }
 }
-module.exports = { analyze };
+module.exports = { analyze, getParser };
