@@ -5,6 +5,7 @@ const crypto = require('node:crypto');
 const { discover, symbolKey } = require('../src/project.cjs');
 const { compile } = require('../src/build.cjs');
 const { checkLeaks } = require('../src/leaks.cjs');
+const { planMapEdit } = require('../src/map-edit.cjs');
 const { world } = require('./model.cjs');
 const { Trace } = require('./trace.cjs');
 const { workspaceLayout } = require('./layout.cjs');
@@ -395,6 +396,55 @@ function activate(context) {
     edit.replace(doc.uri, range, replacement);
     return workspace.applyEdit(edit);
   }
+  // Map edit -> one WorkspaceEdit on the VS Code document (contracts/map-edit.d.ts).
+  async function mapEdit(m) {
+    const edit = m.edit;
+    if (!edit || m.revision !== revision)
+      return post({ type: 'notice', text: 'The map changed. Try again.' });
+    const r = getRoom(edit.kind === 'addRoom' ? edit.after : edit.room);
+    if (!r || r.scope)
+      return post({ type: 'notice', text: 'Pick a function room first.' });
+    let fileEdit;
+    if (edit.kind === 'addRoom') {
+      const name =
+        typeof edit.name === 'string' && edit.name
+          ? edit.name
+          : await window.showInputBox({
+              prompt: 'New room (function) after ' + r.label + '()',
+              validateInput: (v) =>
+                /^[A-Za-z_][A-Za-z0-9_]*$/.test(v.trim()) ? null : 'Use a C identifier.',
+            });
+      if (!name) return;
+      fileEdit = { kind: 'addRoom', after: r.label, name: name.trim() };
+    } else if (edit.kind === 'removeRoom') {
+      fileEdit = { kind: 'removeRoom', fn: r.label };
+    } else return;
+    const doc = await workspace.openTextDocument(Uri.file(r.file));
+    const version = doc.version;
+    const plan = await planMapEdit(doc.getText(), r.file, fileEdit);
+    if (!plan.ok) return window.showWarningMessage(plan.reason);
+    if (fileEdit.kind === 'removeRoom') {
+      const detail = plan.callers.length
+        ? 'Still called by ' + plan.callers.map((c) => c + '()').join(', ') + '.'
+        : undefined;
+      const answer = await window.showWarningMessage(
+        'Remove ' + r.label + '() from ' + path.basename(r.file) + '?',
+        { modal: true, detail },
+        'Remove',
+      );
+      if (answer !== 'Remove') return;
+    }
+    if (doc.isClosed || doc.version !== version)
+      return window.showWarningMessage('The file changed. Try again.');
+    const change = new vscode.WorkspaceEdit();
+    change.replace(
+      doc.uri,
+      new vscode.Range(doc.positionAt(plan.start), doc.positionAt(plan.end)),
+      plan.text,
+    );
+    if (!(await workspace.applyEdit(change))) return;
+    if (fileEdit.kind === 'addRoom') selected = symbolKey(r.file, fileEdit.name);
+  }
   async function requestEdit(text) {
     const r = getRoom(selected);
     if (!r || r.scope) return;
@@ -743,6 +793,7 @@ function activate(context) {
     }
     if (m.type === 'thread') return inspect(m.thread);
     if (m.type === 'request') return requestEdit(m.instruction);
+    if (m.type === 'mapEdit') return mapEdit(m);
     if (m.type === 'paste' && pendingEdit) {
       const replacement = await vscode.env.clipboard.readText();
       return propose(pendingEdit, replacement);
