@@ -700,13 +700,20 @@ type CaptureEvent =
 | `gdb` | Linux | GDB/MI (`gdb --interpreter=mi3`) | 만들지 않음. 인터페이스만 맞춘다 |
 
 `lldb` 백엔드가 DAP로 하는 일은 다음과 같다.
-- `launch`할 때 `cwd`, `env`, stdin 입력 파일을 넘긴다. stdin 입력을 넘기는 방법은 E0에서 확인한다.
+- `launch`할 때 `cwd`, `env`를 넘긴다. stdin 입력 파일은 `initCommands: ['settings set target.input-path "<파일>"']`로 넘긴다. launch의 `stdio` 옵션은 이 버전(lldb-2103)에서 입력이 들어가지 않았다(E0).
+- 프로그램 출력은 DAP `output` 이벤트로 온다. 줄 끝이 `\r\n`이다(가상 터미널).
 - 계획 지점마다 `setBreakpoints`로 줄 브레이크포인트를 건다. 줄은 위치 모델로 그때의 소스에서 계산한다.
 - 멈추면(`stopped`) `stackTrace`, `scopes`, `variables`로 스냅샷을 만들고 `continue`한다. 기존 `captureStop`과 같은 순서다.
 - hit 수가 `maxHits`를 넘은 지점은 `setBreakpoints`에서 뺀다.
 - 시간 상한이면 `pause`로 샘플을 읽고 `terminate`한다. 메모리는 대상 프로세스의 RSS를 주기적으로 보고 넘으면 끝낸다.
 
 모든 백엔드는 같은 `Snapshot` 모양을 돌려준다. 변수 값은 디버거가 보여 주는 글자 그대로 512자까지 담는다.
+
+E0 확인 결과 (lldb-2103, Apple Silicon):
+- 작은 프로그램에서 빌드(`src/build.cjs`, ASan 포함) 0.3초, 실행과 스냅샷 2곳 0.5초였다.
+- `lldb-dap` 두 개를 동시에 띄워도 둘 다 정상으로 끝났다. 사용자의 F5 세션과 같은 상황이다.
+- 실행 전후로 맨 앞 앱이 바뀌지 않았다. 창이나 포커스를 가져가지 않는다.
+- 이 Mac은 방화벽이 꺼져 있어 방화벽 창은 확인하지 못했다.
 
 ## 17. LLM 제공자 인터페이스
 
@@ -733,7 +740,13 @@ interface LlmProvider {
 | Claude API | HTTPS (`fetch`) | `ANTHROPIC_API_KEY` 또는 SecretStorage | 블록에 직접 표시 | 블록마다 캐시 표시를 거는 위치 |
 | Codex | `codex exec` (자식 프로세스) | 사용자의 Codex 로그인 | 없음 | 읽기 전용·도구 금지 옵션, JSON 출력 옵션 |
 | Claude Code | `claude -p` (자식 프로세스) | 사용자의 Claude Code 로그인 | 없음 | 도구 금지 옵션, JSON 출력 옵션 |
-| Kiro CLI (데모 기본) | `kiro-cli chat --v3 --no-interactive`, 프롬프트는 stdin | `kiro-cli login` 또는 `KIRO_API_KEY` | 없음 | 도구를 허용하지 않으면 답 글만 받는지, 한 번 부르는 데 걸리는 시간 |
+| Kiro CLI (데모 기본) | `kiro-cli chat --v3 --no-interactive --agent boobug-infer`, 프롬프트는 stdin | `kiro-cli login` 또는 `KIRO_API_KEY` | 없음 | 확인함 (아래) |
+
+Kiro CLI E0 확인 결과 (kiro-cli 3.5.0):
+- 짧은 프롬프트 한 번에 4.7초 걸렸다. 답은 stdout, 로그는 stderr로 나온다.
+- 도구를 허용하지 않아도 셸 실행과 파일 쓰기만 막히고, **파일 읽기 도구는 승인 없이 돈다**. 사용자 코드의 주석에 든 지시로 다른 파일 내용이 LLM에 나갈 수 있다.
+- 그래서 매번 빈 임시 폴더에 도구가 없는 에이전트 설정 `.kiro/agents/boobug-infer.json`(`"tools": []`, `"allowedTools": []`)을 두고 `--agent boobug-infer`로 부른다. 이렇게 하면 파일을 읽지 못한다.
+- 답 앞에 설명 글이 붙고 JSON이 코드 블록 안에 올 수 있다. 응답에서 JSON을 찾아 꺼내야 한다.
 
 공통 규칙은 다음과 같다.
 - **CLI 실행:** 셸 없이 `execFile`로 실행한다. 작업 폴더는 매번 새로 만든 빈 임시 폴더이고, 프롬프트는 stdin으로 넘긴다. 플레이어의 프로젝트 경로는 넘기지 않는다. 시간 상한이 지나면 프로세스를 끝낸다.
