@@ -7,6 +7,7 @@
 // summaries, so a callee edit that keeps its summary stops there (early cutoff).
 const crypto = require('node:crypto');
 const { getParser } = require('./analyze.cjs');
+const { extractJson } = require('./execution/json.cjs');
 
 /** @typedef {import('../contracts/room-state').RoomState} RoomState */
 /** @typedef {import('../contracts/room-state').FunctionSummary} FunctionSummary */
@@ -90,6 +91,7 @@ function childStatements(node) {
 
 /** Statements of a body. Ids are position paths: "2", "2.1". */
 function statements(node, prefix = '', out = []) {
+  const top = !prefix;
   childStatements(node).forEach((s, i) => {
     const id = prefix ? prefix + '.' + i : String(i);
     out.push({
@@ -102,6 +104,14 @@ function statements(node, prefix = '', out = []) {
     });
     statements(s, id, out);
   });
+  if (top) {
+    // Which of the statements with the same hash this is, in source order.
+    const seen = new Map();
+    for (const s of out) {
+      s.ordinal = seen.get(s.hash) || 0;
+      seen.set(s.hash, s.ordinal + 1);
+    }
+  }
   return out;
 }
 
@@ -308,15 +318,8 @@ const texts = (v) => (Array.isArray(v) ? v.map(text).filter((x) => x !== null) :
 
 /** Check the model answer. Returns null when the shape is wrong. */
 function parseAnswer(raw, ask) {
-  let body = String(raw ?? '').trim();
-  const fence = /^```(?:json)?\s*([\s\S]*?)\s*```$/.exec(body);
-  if (fence) body = fence[1];
-  let data;
-  try {
-    data = JSON.parse(body);
-  } catch {
-    return null;
-  }
+  const data = extractJson(raw);
+  if (data === undefined) return null;
   const s = data?.summary;
   if (!s || typeof s !== 'object' || typeof s.returns !== 'string' || typeof s.mayReturnNull !== 'boolean')
     return null;
@@ -386,7 +389,8 @@ function createRoomStateEngine({ model, modelId = 'unknown' }) {
     let raw;
     try {
       calls++;
-      raw = await model.complete({ blocks });
+      const res = await model.complete({ task: 'infer', blocks });
+      raw = typeof res === 'string' ? res : res?.text;
     } catch (e) {
       return { error: `The model call failed: ${e?.message || e}` };
     }
@@ -463,4 +467,4 @@ function createRoomStateEngine({ model, modelId = 'unknown' }) {
   };
 }
 
-module.exports = { createRoomStateEngine, PROMPT_VERSION };
+module.exports = { createRoomStateEngine, scan, PROMPT_VERSION };
