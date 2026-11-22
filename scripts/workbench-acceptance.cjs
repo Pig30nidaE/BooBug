@@ -14,8 +14,9 @@ async function main() {
   const haunted = process.env.BOOBUG_TEST_GRAVEYARD === '1';
   const explorerTest = process.env.BOOBUG_TEST_EXPLORER === '1';
   const sampleName = haunted ? 'haunted_dungeon' : 'get_next_line';
-  const sample = path.join(root, 'examples', sampleName);
-  const source = path.join(temp, sampleName);
+  const mapProject = process.env.BOOBUG_TEST_MAP_PROJECT;
+  const sample = mapProject || path.join(root, 'examples', sampleName);
+  const source = path.join(temp, mapProject ? path.basename(path.resolve(mapProject)) : sampleName);
   if (process.env.BOOBUG_TEST_EMPTY === '1') await fs.mkdir(source);
   else await fs.cp(sample, source, { recursive: true });
   if (explorerTest) {
@@ -73,7 +74,9 @@ async function main() {
       '--remote-debugging-address=127.0.0.1',
       '--user-data-dir=' + profile,
       '--extensions-dir=' + path.join(temp, 'extensions'),
-      ...(process.env.BOOBUG_TEST_NESTED === '1' ? ['--no-sandbox'] : []),
+      ...(process.env.BOOBUG_TEST_NESTED === '1'
+        ? ['--no-sandbox', '--use-mock-keychain']
+        : []),
     ],
     { stdio: ['ignore', 'ignore', 'pipe'] },
   );
@@ -157,6 +160,78 @@ async function main() {
       assert.ok(viewport.source.bottom <= viewport.height + 1, label + ': code editor bottom is clipped');
       assert.ok(viewport.save.right <= viewport.width + 1, label + ': save button is clipped');
       await evidence(page, label);
+    }
+    if (mapProject) {
+      await f.locator('#chooseDungeon').click();
+      const count = parseInt(await f.locator('#worldSummary').innerText(), 10);
+      assert.ok(
+        count >= 80,
+        'Supply a real project with at least 80 functions',
+      );
+      await f.locator('#overview').click();
+      const districts = f.locator('.district-pin:visible');
+      await districts.first().waitFor();
+      await f.waitForFunction(() => {
+        const canvas = document.getElementById('world');
+        return document.body.dataset.layout === 'dungeon' &&
+          canvas.width === canvas.clientWidth &&
+          document.getElementById('sourcePane').clientWidth > 0 &&
+          canvas.getContext('2d').getImageData(2,2,1,1).data[3] === 255;
+      });
+      const boxes = await districts.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().toJSON()));
+      assert.ok(boxes.every((a,i) => boxes.slice(i+1).every(b =>
+        a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)));
+      await evidence(page, 'map-overview');
+
+      await f.locator('#findRoom').click();
+      const all = await f
+        .locator('#functionResults button')
+        .evaluateAll((nodes) =>
+          nodes.map((n) => ({
+            id: n.dataset.fn,
+            label: n.querySelector('span').textContent,
+          })),
+        );
+      const functions = all.filter((r) => !r.id.endsWith('::<file scope>'));
+      assert.equal(functions.length, count);
+      for (const room of functions) {
+        await f.locator('#functionQuery').fill(room.label);
+        assert.ok(
+          await f
+            .locator('#functionResults button')
+            .evaluateAll(
+              (nodes, id) => nodes.some((n) => n.dataset.fn === id),
+              room.id,
+            ),
+        );
+      }
+      const last = functions.at(-1);
+      const matches = f.locator('#functionResults button');
+      const match = await matches.evaluateAll(
+        (nodes, id) => nodes.findIndex((n) => n.dataset.fn === id),
+        last.id,
+      );
+      await matches.nth(match).click();
+      const file = last.id.slice(0, last.id.lastIndexOf('::'));
+      await f
+        .getByRole('tab', { name: path.basename(file), exact: true })
+        .waitFor();
+      await f.waitForFunction(
+        (name) =>
+          document
+            .querySelector('#codeEditor .view-lines')
+            ?.textContent.includes(name),
+        last.label,
+      );
+      await f
+        .getByRole('button', { name: last.label + '()', exact: true })
+        .dblclick();
+      await evidence(page, 'map-source');
+      console.log(
+        count + ' functions searchable; selected definition opened in Monaco:',
+        last.label,
+      );
+      return;
     }
     if (workerTest) {
       await f.locator('#chooseDungeon').click();
@@ -845,6 +920,8 @@ async function main() {
     await f.locator('#replay').click();
     assert.ok((await at()) > 40);
     await f.locator('#overview').click();
+    assert.ok(await f.locator('#optimize').isDisabled());
+    await seek(0);
     await f.locator('#optimize').click();
     console.log(
       'Replay',

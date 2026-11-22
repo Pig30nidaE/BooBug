@@ -933,3 +933,101 @@ body[data-concept='spellbook'] .source-tabs button {
     display: none;
   }
 }
+
+#mapNav {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  max-width: calc(100% - 20px);
+  border: 1px solid var(--line, #665369);
+  background: #211b28f5;
+  color: #e9d8c8;
+}
+#mapNav[hidden],
+.district-pin[hidden],
+.room-pin[hidden],
+#mapNav [hidden] {
+  display: none;
+}
+#mapNav > button {
+  font-size: 11px;
+  border-radius: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#mapNav > button + button {
+  border-left: 1px solid #524352;
+}
+#roomPicker {
+  position: absolute;
+  left: -1px;
+  bottom: calc(100% + 4px);
+  width: min(300px, calc(100cqw - 22px));
+  padding: 7px;
+  background: #211b28;
+  color: #e9d8c8;
+  border: 1px solid #706074;
+}
+#functionQuery {
+  box-sizing: border-box;
+  width: 100%;
+}
+#functionResults {
+  overflow: auto;
+  max-height: min(30vh, 240px);
+}
+#functionResults button {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+}
+#functionResults span {
+  overflow-wrap: anywhere;
+}
+#functionResults small {
+  color: #c8b9c9;
+  white-space: nowrap;
+}
+button.district-pin {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  gap: 0;
+  height: 34px;
+  padding: 2px 8px;
+  line-height: 14px;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+  color: #f4e7d6;
+  border: 1px solid #695766;
+  border-top: 2px solid var(--district-ink);
+  background: #211925f5;
+  box-shadow: 0 2px 4px #191320;
+}
+.room-pin,
+button.district-pin {
+  max-width: calc(100% - 8px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+button.district-pin strong,
+button.district-pin small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+button.district-pin strong {
+  font:
+    600 12px/15px Menlo,
+    monospace;
+}
+button.district-pin small {
+  font: 10px/12px var(--mono, monospace);
+  color: #c8b9c9;
+}

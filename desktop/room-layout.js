@@ -1,3 +1,19 @@
+export function weightedCalls(rooms, observed = new Map()) {
+  const edges = new Map(rooms.map((r) => [r.name, new Map()]));
+  function edge(a, b, w) {
+    if (a === b || !edges.has(a) || !edges.has(b)) return;
+    for (const [from, to] of [
+      [a, b],
+      [b, a],
+    ])
+      edges.get(from).set(to, (edges.get(from).get(to) || 0) + w);
+  }
+  for (const r of rooms) for (const fn of new Set(r.calls)) edge(r.name, fn, 1);
+  for (const [a, calls] of observed)
+    for (const [b, n] of calls) edge(a, b, Math.min(4, Math.log2(1 + n)));
+  return edges;
+}
+
 // Assign functions to fixed-size grid slots. Main keeps the entrance slot.
 export function arrange(rooms, observed = new Map(), previous = []) {
   const byName = new Map(rooms.map((r) => [r.name, r]));
@@ -11,18 +27,7 @@ export function arrange(rooms, observed = new Map(), previous = []) {
     order.unshift(main.name);
   }
   const cols = Math.max(2, Math.ceil(Math.sqrt(order.length)));
-  const edges = new Map(order.map((n) => [n, new Map()]));
-  function edge(a, b, w) {
-    if (a === b || !edges.has(a) || !edges.has(b)) return;
-    for (const [from, to] of [
-      [a, b],
-      [b, a],
-    ])
-      edges.get(from).set(to, (edges.get(from).get(to) || 0) + w);
-  }
-  for (const r of rooms) for (const fn of new Set(r.calls)) edge(r.name, fn, 1);
-  for (const [a, calls] of observed)
-    for (const [b, n] of calls) edge(a, b, Math.log2(1 + n));
+  const edges = weightedCalls(rooms, observed);
   const pos = new Map(order.map((n, i) => [n, i]));
   const distance = (i, j) =>
     Math.abs((i % cols) - (j % cols)) +

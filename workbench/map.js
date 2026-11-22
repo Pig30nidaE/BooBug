@@ -1,3 +1,4 @@
+import { navigation } from './map-navigation.js';
 import { Transport } from './transport.js';
 import { workbench } from './shell.js';
 import { projectExplorer } from './explorer.js';
@@ -16,7 +17,25 @@ let events = [],
   roomForMenu,
   mode = 'live';
 const map = new Dungeon($('world'), {
+  district(i) {
+    nav.district(i);
+  },
+  view(level, i) {
+    nav.update(level, i);
+  },
   pick(h) {
+    if (h.type === 'district') {
+      map.focusDistrict(h.district);
+      return nav.district(h.district);
+    }
+    if (
+      h.type === 'atlas-room' ||
+      (h.type === 'room' && map.level !== 'detail')
+    ) {
+      setFollow(false);
+      map.focusRoom(h.fn);
+      return map.actions.definition(h.fn);
+    }
     if (h.type === 'thread') {
       if (transport.record) return transport.selectThread(h.thread);
       return send('thread', { thread: h.thread });
@@ -72,6 +91,7 @@ const map = new Dungeon($('world'), {
       Math.max(0, Math.min(p.y, $('scene').clientHeight - 34)) + 'px';
   },
 });
+const nav = navigation(map, select, setFollow);
 map.wasFollowing = true;
 function icon(key) {
   const c = document.createElement('canvas');
@@ -379,11 +399,24 @@ $('follow').onclick = () => setFollow(!map.following);
 $('overview').onclick = () => {
   setFollow(false);
   map.userCamera = false;
-  map.fit();
+  map.fit(true);
   $('yardNav').hidden = true;
 };
-$('in').onclick = () => map.zoom(1.25);
-$('out').onclick = () => map.zoom(0.8);
+$('in').onclick = () => {
+  setFollow(false);
+  map.zoom(1.25);
+};
+$('out').onclick = () => {
+  setFollow(false);
+  map.zoom(0.8);
+};
+$('world').addEventListener(
+  'wheel',
+  () => {
+    if (map.wasFollowing) setFollow(false);
+  },
+  { passive: true },
+);
 $('programArgs').oninput = (e) => send('programArgs', { text: e.target.value });
 $('run').onclick = () => shell.source.settled(() => send('debug'));
 $('request').onclick = () => showBubble({ type: 'room', fn: map.selected });
@@ -466,6 +499,7 @@ window.addEventListener('message', async ({ data: m }) => {
     $('bubble').hidden = true;
     $('notice').hidden = true;
     map.reset();
+    nav.close();
     if (revision !== m.revision || !map.rooms.size) map.model(m.rooms);
     breaks(m.breakpoints);
     select(m.selected);
