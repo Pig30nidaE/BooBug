@@ -1,6 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { createRoomStateEngine } = require('../room-state.cjs');
+const { createFileStore } = require('../execution/cache.cjs');
 
 const FILE = '/p/main.c';
 const room = (fn) => FILE + '::' + fn;
@@ -17,7 +21,7 @@ function fakeModel(summaryFor = () => SUMMARY) {
       const ask = JSON.parse(/^ASK: (.*)$/m.exec(q)[1]);
       const known = /^KNOWN: (.*)$/m.exec(q);
       const previous = /^PREVIOUS SUMMARY: (.*)$/m.exec(q);
-      asked.push({ fn, ask, known: known ? Object.keys(JSON.parse(known[1])) : [], previous: !!previous, blocks });
+      asked.push({ fn, ask, known: known ? Object.keys(JSON.parse(known[1])) : [], previous: !!previous, blocks, workspace: arguments[0].workspace });
       const states = Object.fromEntries(ask.map((id) => [id, { vars: { at: id }, heap: [] }]));
       return '```json\n' + JSON.stringify({ summary: summaryFor(fn, blocks), states }) + '\n```';
     },
@@ -137,7 +141,7 @@ test('the prompt puts stable blocks first and marks where caching can stop', asy
   const blocks = model.asked[1].blocks;
   assert.deepEqual(
     blocks.map((b) => b.text.split('\n')[0].split(':')[0]),
-    ['You explain what a C function looks like inside, statement by statement, for a learning game.', 'TYPES', 'GLOBALS AND MACROS', 'CALLEES', 'FUNCTION SOURCE', 'FUNCTION'],
+    ['You explain what a C function looks like inside, statement by statement, for a learning game.', 'TYPES', 'GLOBALS AND MACROS', 'CALLEES', 'FUNCTION SOURCE', 'WORKSPACE', 'FUNCTION'],
   );
   assert.equal(blocks[0].cache, true);
   assert.equal(blocks[3].cache, true);
@@ -184,4 +188,37 @@ test('an unknown room is an error without a model call', async () => {
   const state = await createRoomStateEngine({ model }).stateFor(project(BASE), room('nope'));
   assert.equal(state.status, 'error');
   assert.equal(model.asked.length, 0);
+});
+
+test('the file cache carries results to a new engine: no model calls on reopen', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bb-cache-'));
+  const first = fakeModel();
+  await createRoomStateEngine({ model: first, store: createFileStore(dir) }).stateFor(project(BASE), room('main'));
+  assert.equal(first.asked.length, 2);
+  const second = fakeModel();
+  const reopened = createRoomStateEngine({ model: second, store: createFileStore(dir) });
+  const state = await reopened.stateFor(project(BASE), room('main'));
+  assert.equal(state.cached, true);
+  assert.equal(second.asked.length, 0);
+  assert.ok(fs.existsSync(path.join(dir, 'index.json')));
+});
+
+test('files are readable only on the first analysis of a function', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bb-cache-'));
+  const model = fakeModel();
+  await createRoomStateEngine({ model, store: createFileStore(dir) }).stateFor(project(BASE), room('main'));
+  for (const a of model.asked) {
+    assert.deepEqual(a.workspace.files.map((f) => f.path), ['main.c'], a.fn);
+    assert.ok(a.blocks.some((b) => b.text.startsWith('WORKSPACE:')), a.fn);
+  }
+  // A later edit of main, with a new engine and the same cache: no file access, earlier states reused.
+  const later = fakeModel();
+  await createRoomStateEngine({ model: later, store: createFileStore(dir) }).stateFor(
+    project(BASE.replace('\treturn r;', '\treturn r - 1;')),
+    room('main'),
+  );
+  assert.deepEqual(later.asked.map((a) => a.fn), ['main']);
+  assert.equal(later.asked[0].workspace, undefined);
+  assert.ok(!later.asked[0].blocks.some((b) => b.text.startsWith('WORKSPACE:')));
+  assert.deepEqual(later.asked[0].ask, ['3']);
 });

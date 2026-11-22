@@ -7,7 +7,9 @@
 // summaries, so a callee edit that keeps its summary stops there (early cutoff).
 const crypto = require('node:crypto');
 const { getParser } = require('./analyze.cjs');
+const path = require('node:path');
 const { extractJson } = require('./execution/json.cjs');
+const { createMemoryStore } = require('./execution/cache.cjs');
 
 /** @typedef {import('../contracts/room-state').RoomState} RoomState */
 /** @typedef {import('../contracts/room-state').FunctionSummary} FunctionSummary */
@@ -351,53 +353,86 @@ function parseAnswer(raw, ask) {
 /**
  * @param {{ model: ModelAdapter, modelId?: string }} options
  */
-function createRoomStateEngine({ model, modelId = 'unknown' }) {
-  const cache = new Map(), // key -> { summary, states }
-    inflight = new Map(), // key -> Promise
-    previous = new Map(); // function id -> { headHash, depsHash, statements, result }
+/** Common folder of all project files, so the model sees project-relative names. */
+function projectRoot(files) {
+  const dirs = files.map((f) => path.dirname(f).split(path.sep));
+  const first = dirs[0] || [];
+  let n = first.length;
+  for (const d of dirs) {
+    let i = 0;
+    while (i < n && i < d.length && d[i] === first[i]) i++;
+    n = i;
+  }
+  return first.slice(0, n).join(path.sep) || path.sep;
+}
+
+/**
+ * @param {{ model: ModelAdapter, modelId?: string, providerId?: string, store?: ReturnType<typeof createMemoryStore> }} options
+ *   store: where inferences are cached. A function whose inference was never cached is
+ *   analysed with the project files readable (first analysis). After that it is inferred
+ *   from cached summaries and the changed code only, without file access.
+ */
+function createRoomStateEngine({ model, modelId = 'unknown', providerId = 'unknown', store = createMemoryStore() }) {
+  const inflight = new Map(); // key -> Promise
   let calls = 0;
 
-  function once(key, run) {
-    if (cache.has(key)) return Promise.resolve(cache.get(key));
-    if (!inflight.has(key))
-      inflight.set(
-        key,
-        run()
-          .then((r) => {
-            if (r && !r.error) cache.set(key, r);
-            return r;
-          })
-          .finally(() => inflight.delete(key)),
-      );
-    return inflight.get(key);
+  async function once(key, run) {
+    if (inflight.has(key)) return inflight.get(key);
+    const job = (async () => {
+      const hit = await store.getInference(key);
+      if (hit) return hit;
+      return run();
+    })().finally(() => inflight.delete(key));
+    inflight.set(key, job);
+    return job;
   }
 
-  async function infer(u, deps, depsHash, units, members) {
-    const prev = previous.get(u.id);
+  async function infer(u, deps, depsHash, units, members, project) {
+    const record = await store.functionRecord(u.id);
+    const prevResult = record ? await store.getInference(record.key) : undefined;
     /** @type {Record<string, StatementState>} */
     const known = {};
-    if (prev && prev.headHash === u.headHash && prev.depsHash === depsHash) {
-      const before = prev.statements.filter((s) => !s.id.includes('.')),
+    if (prevResult && record.headHash === u.headHash && record.depsHash === depsHash) {
+      const before = record.statements.filter((s) => !s.id.includes('.')),
         now = u.statements.filter((s) => !s.id.includes('.'));
       let k = 0;
       while (k < before.length && k < now.length && before[k].hash === now[k].hash) k++;
       for (const s of u.statements)
-        if (s.top < k && prev.result.states[s.id]) known[s.id] = prev.result.states[s.id];
+        if (s.top < k && prevResult.states[s.id]) known[s.id] = prevResult.states[s.id];
     }
     const ask = u.statements.filter((s) => !known[s.id]).map((s) => s.id);
-    const blocks = buildPrompt(u, deps, units, members, ask, known, prev?.result.summary);
+    const blocks = buildPrompt(u, deps, units, members, ask, known, prevResult?.summary);
+    // First analysis of this function: let the model read the project files for context.
+    let workspace;
+    if (!record) {
+      const root = projectRoot(project.map((f) => f.file));
+      const files = project.map((f) => ({ path: path.relative(root, f.file), text: f.text }));
+      workspace = { files };
+      blocks.splice(blocks.length - 1, 0, {
+        role: 'user',
+        text: `WORKSPACE: this is the first analysis of ${u.name}(). You may read these project files for context: ${files.map((f) => f.path).join(', ')}. ${u.name}() is in ${path.relative(root, u.file)}.`,
+      });
+    }
     let raw;
     try {
       calls++;
-      const res = await model.complete({ task: 'infer', blocks });
+      const res = await model.complete({ task: 'infer', blocks, workspace });
       raw = typeof res === 'string' ? res : res?.text;
     } catch (e) {
       return { error: `The model call failed: ${e?.message || e}` };
     }
     const answer = parseAnswer(raw, ask);
     if (!answer) return { error: `The model answer for ${u.name}() had the wrong shape.` };
-    return { summary: answer.summary, states: { ...known, ...answer.states } };
+    const result = { summary: answer.summary, states: { ...known, ...answer.states } };
+    await store.putInference(key(u, depsHash), u.id, result, { provider: providerId, model: modelId }, {
+      headHash: u.headHash,
+      depsHash,
+      statements: u.statements.map(({ id, hash }) => ({ id, hash })),
+    });
+    return result;
   }
+
+  const key = (u, depsHash) => sha(PROMPT_VERSION, providerId, modelId, u.headHash, u.bodyHash, depsHash);
 
   /**
    * @param {{ file: string, text: string }[]} project
@@ -435,12 +470,11 @@ function createRoomStateEngine({ model, modelId = 'unknown' }) {
         }
         deps.callees.sort((a, b) => a.id.localeCompare(b.id));
         const depsHash = sha(stable(deps));
-        const key = sha(PROMPT_VERSION, modelId, u.headHash, u.bodyHash, depsHash);
-        if (!cache.has(key)) fresh = true;
-        const r = await once(key, () => infer(u, deps, depsHash, units, members));
+        const k = key(u, depsHash);
+        if (!inflight.has(k) && !(await store.getInference(k))) fresh = true;
+        const r = await once(k, () => infer(u, deps, depsHash, units, members, project));
         if (r.error) return fail(r.error);
         summaries.set(u.id, r.summary);
-        previous.set(u.id, { headHash: u.headHash, depsHash, statements: u.statements, result: r });
         if (u === target) result = r;
       }
     }
@@ -457,14 +491,7 @@ function createRoomStateEngine({ model, modelId = 'unknown' }) {
     };
   }
 
-  return {
-    stateFor,
-    stats: () => ({ calls, cached: cache.size }),
-    clear: () => {
-      cache.clear();
-      previous.clear();
-    },
-  };
+  return { stateFor, stats: () => ({ calls }), store };
 }
 
 module.exports = { createRoomStateEngine, scan, PROMPT_VERSION };
