@@ -1,6 +1,10 @@
 // Kiro CLI provider (design 17). Calls `kiro-cli chat --no-interactive` without a shell,
-// in a fresh empty folder that holds only an agent config with no tools. Without that
-// config the file read tool runs without approval (E0), so the model could read files.
+// in a fresh temp folder that holds an agent config. Without such a config the file read
+// tool runs without approval (E0), so the model could read any file in its folder.
+//
+// - No `workspace` in the request: empty folder, agent with no tools.
+// - `workspace.files` given (first analysis of a function): only those files are written
+//   to the folder, and the agent may read inside that folder and nowhere else.
 const { spawn, execFile } = require('node:child_process');
 const fs = require('node:fs/promises');
 const fsSync = require('node:fs');
@@ -16,10 +20,21 @@ const AGENT_CONFIG = {
   description: 'BooBug state inference. No tools.',
   prompt: 'Answer with JSON only. Do not use tools.',
   tools: [],
-  allowedTools: [],
-  resources: [],
-  mcpServers: {},
-  useLegacyMcpJson: false,
+  permissions: { rules: [{ capability: 'fs_read', match: ['**'], effect: 'deny' }] },
+};
+const EXPLORE_AGENT = 'boobug-explore';
+const EXPLORE_CONFIG = {
+  name: EXPLORE_AGENT,
+  description: 'BooBug first analysis. May read the project copy in this folder only.',
+  prompt: 'You may read files in the current folder for context. Answer with JSON only.',
+  tools: ['read'],
+  permissions: {
+    rules: [
+      { capability: 'fs_read', match: ['./**'], effect: 'allow' },
+      { capability: 'fs_read', match: ['**/.env', '**/.env.*', '**/*.pem', '**/*.key', '**/id_*'], effect: 'deny' },
+      { capability: 'fs_read', match: ['**'], exclude: ['./**'], effect: 'deny' },
+    ],
+  },
 };
 const MAX_STDOUT = 1 << 20;
 const MAX_STDERR = 1 << 16;
@@ -76,12 +91,21 @@ function createKiroCliProvider(options = {}) {
   async function complete(req) {
     if (!binary) throw Error('kiro-cli was not found. Install it and run kiro-cli login.');
     const prompt = req.blocks.map((b) => b.text).join('\n\n');
+    const files = req.workspace?.files;
+    for (const f of files || [])
+      if (typeof f.path !== 'string' || path.isAbsolute(f.path) || f.path.split(/[\\/]/).includes('..'))
+        throw Error(`Workspace file path must stay inside the project: ${f.path}`);
     const dir = await fs.mkdtemp(path.join(tmpRoot, 'boobug-kiro-'));
     const started = Date.now();
     try {
+      const agent = files ? EXPLORE_AGENT : AGENT;
       await fs.mkdir(path.join(dir, '.kiro', 'agents'), { recursive: true });
-      await fs.writeFile(path.join(dir, '.kiro', 'agents', AGENT + '.json'), JSON.stringify(AGENT_CONFIG));
-      const args = ['chat', '--v3', '--no-interactive', '--agent', AGENT];
+      await fs.writeFile(path.join(dir, '.kiro', 'agents', agent + '.json'), JSON.stringify(files ? EXPLORE_CONFIG : AGENT_CONFIG));
+      for (const f of files || []) {
+        await fs.mkdir(path.dirname(path.join(dir, f.path)), { recursive: true });
+        await fs.writeFile(path.join(dir, f.path), f.text);
+      }
+      const args = ['chat', '--v3', '--no-interactive', '--agent', agent];
       const model = req.model || options.model;
       if (model) args.push('--model', model);
       const text = await new Promise((resolve, reject) => {
@@ -136,4 +160,4 @@ function createKiroCliProvider(options = {}) {
   return { id: 'kiro-cli', kind: 'cli', capabilities, complete };
 }
 
-module.exports = { createKiroCliProvider, findKiroCli, AGENT, AGENT_CONFIG };
+module.exports = { createKiroCliProvider, findKiroCli, AGENT, AGENT_CONFIG, EXPLORE_AGENT, EXPLORE_CONFIG };

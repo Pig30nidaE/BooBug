@@ -581,6 +581,13 @@ interface InputRecord {
   "inferences": {
     "<함수 추론 키>": "objects/…"            // 문장별 상태, 요약, 깨우는 조건
   },
+  "functions": {
+    "<파일>::<함수>": {                      // 함수마다 마지막 추론. 앞부분 재사용과 처음 분석 판단(D11)에 씀
+      "key": "<함수 추론 키>",
+      "headHash": "…", "depsHash": "…",
+      "statements": [{ "id": "0", "hash": "…" }]
+    }
+  },
   "inputs": ["objects/…"],                   // 입력 히스토리 (최근 50개)
   "scenarios": {
     "base": {
@@ -745,7 +752,16 @@ interface LlmProvider {
 Kiro CLI E0 확인 결과 (kiro-cli 3.5.0):
 - 짧은 프롬프트 한 번에 4.7초 걸렸다. 답은 stdout, 로그는 stderr로 나온다.
 - 도구를 허용하지 않아도 셸 실행과 파일 쓰기만 막히고, **파일 읽기 도구는 승인 없이 돈다**. 사용자 코드의 주석에 든 지시로 다른 파일 내용이 LLM에 나갈 수 있다.
-- 그래서 매번 빈 임시 폴더에 도구가 없는 에이전트 설정 `.kiro/agents/boobug-infer.json`(`"tools": []`, `"allowedTools": []`)을 두고 `--agent boobug-infer`로 부른다. 이렇게 하면 파일을 읽지 못한다.
+- 그래서 매번 새 임시 폴더에 에이전트 설정을 두고 `--agent`로 부른다. 두 설정 모두 실제로 시험했다.
+
+| 언제 (D11) | 에이전트 | 임시 폴더 | 설정 |
+|---|---|---|---|
+| 처음 분석 (`index.json`에 그 함수 기록 없음) | `boobug-explore` | 프로젝트 파일 복사본 | `"tools": ["read"]`. `fs_read`를 `./**`만 허용하고, 비밀 파일과 폴더 밖(`**`에서 `./**` 제외)은 거부 |
+| 그 뒤 | `boobug-infer` | 비어 있음 | `"tools": []`. `fs_read` 전부 거부 |
+
+- 시험 결과: 읽기 전용 설정은 폴더 안 파일을 읽고 `/etc/hosts`는 `denied`였다. 도구 없음 설정은 파일을 읽지 못했다.
+- V3는 예전 키(`allowedTools`)만 있고 `permissions`가 없는 설정을 무시할 수 있어서, `permissions`로 쓴다.
+- 처음 분석에는 프롬프트에 `WORKSPACE:` 블록을 더해 읽을 수 있는 파일 이름을 알려 준다. 함수 2개 예제에서 처음 분석은 14초, 고친 뒤 다시 추론은 6초였다.
 - 답 앞에 설명 글이 붙고 JSON이 코드 블록 안에 올 수 있다. 응답에서 JSON을 찾아 꺼내야 한다.
 
 공통 규칙은 다음과 같다.

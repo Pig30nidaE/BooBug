@@ -272,6 +272,11 @@ export interface LlmRequest {
   maxOutputTokens?: number;
   timeoutMs?: number;
   signal?: AbortSignal;
+  /**
+   * Files the model may read, given only on the first analysis of a function (no cached
+   * inference yet). Paths are project-relative. Missing: the model gets no tools at all.
+   */
+  workspace?: { files: { path: string; text: string }[] };
 }
 
 export interface LlmResponse {

@@ -18,9 +18,11 @@ const args = process.argv.slice(2);
 if (args[0] === 'whoami') process.exit(${behaviour === 'loggedOut' ? 1 : 0});
 let stdin = '';
 process.stdin.on('data', (d) => (stdin += d)).on('end', () => {
-  const agentFile = path.join(process.cwd(), '.kiro', 'agents', 'boobug-infer.json');
+  const name = args[args.indexOf('--agent') + 1];
+  const agentFile = path.join(process.cwd(), '.kiro', 'agents', name + '.json');
   const agent = fs.existsSync(agentFile) ? JSON.parse(fs.readFileSync(agentFile, 'utf8')) : null;
-  fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, cwd: process.cwd(), entries: fs.readdirSync(process.cwd()), agent, stdin }) + '\\n');
+  const list = (d, p = '') => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? list(path.join(d, e.name), p + e.name + '/') : [p + e.name]);
+  fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, cwd: process.cwd(), entries: fs.readdirSync(process.cwd()), files: list(process.cwd()), agent, stdin }) + '\\n');
   process.stderr.write('[INFO] [KRS] <-- done\\n');
   if (${JSON.stringify(behaviour)} === 'hang') return setTimeout(() => {}, 60000);
   if (${JSON.stringify(behaviour)} === 'fail') { process.stderr.write('[INFO] noise\\nquota exceeded\\n'); process.exit(3); }
@@ -48,7 +50,7 @@ test('runs in an empty temp folder with a no-tool agent, prompt on stdin, no she
   assert.equal(call.stdin, 'SYSTEM RULES\n\nFUNCTION SOURCE:\nint main(void) { return 0; }');
   assert.deepEqual(call.entries, ['.kiro'], 'only the agent config is in the folder');
   assert.deepEqual(call.agent.tools, []);
-  assert.deepEqual(call.agent.allowedTools, []);
+  assert.deepEqual(call.agent.permissions.rules, [{ capability: 'fs_read', match: ['**'], effect: 'deny' }]);
   assert.ok(call.cwd.includes('boobug-kiro-'));
   assert.equal(fs.existsSync(call.cwd), false, 'the temp folder is removed afterwards');
 });
@@ -101,4 +103,28 @@ test('findKiroCli prefers BOOBUG_KIRO_CLI, then PATH', () => {
   const fake = fakeCli();
   assert.equal(findKiroCli({ BOOBUG_KIRO_CLI: fake.bin, PATH: '' }), fake.bin);
   assert.equal(findKiroCli({ PATH: fake.dir }), fake.bin);
+});
+
+test('first analysis: only the given files are written, and the agent may read only there', async () => {
+  const fake = fakeCli();
+  const workspace = { files: [{ path: 'src/main.c', text: 'int main(void) { return 0; }' }, { path: 'include/a.h', text: '#define A 1' }] };
+  await createKiroCliProvider({ binary: fake.bin }).complete({ task: 'infer', blocks: BLOCKS, workspace });
+  const [call] = fake.calls();
+  assert.equal(call.args.at(-1), 'boobug-explore');
+  assert.deepEqual(call.files.sort(), ['.kiro/agents/boobug-explore.json', 'include/a.h', 'src/main.c']);
+  assert.deepEqual(call.agent.tools, ['read']);
+  const rules = call.agent.permissions.rules;
+  assert.deepEqual(rules[0], { capability: 'fs_read', match: ['./**'], effect: 'allow' });
+  assert.ok(rules.some((r) => r.effect === 'deny' && r.match.includes('**') && r.exclude?.includes('./**')), 'reads outside the folder are denied');
+  assert.ok(rules.some((r) => r.effect === 'deny' && r.match.includes('**/.env')), 'secret files are denied');
+  assert.equal(fs.existsSync(call.cwd), false);
+});
+
+test('workspace paths that leave the folder are refused before anything runs', async () => {
+  const fake = fakeCli();
+  const provider = createKiroCliProvider({ binary: fake.bin });
+  for (const bad of ['../x.c', '/etc/hosts', 'a/../../b.c']) {
+    await assert.rejects(provider.complete({ task: 'infer', blocks: BLOCKS, workspace: { files: [{ path: bad, text: '' }] } }), /must stay inside/);
+  }
+  assert.equal(fake.calls().length, 0);
 });
