@@ -50,4 +50,6 @@ Packaging verifies the pinned ARM64 VSCodium archive and caches it under `releas
 
 Set `BOOBUG_TEST_SHELL=1` to check custom debugger controls, document edits across layouts, and the split. Set `BOOBUG_TEST_EMPTY=1` to open the bundled sample from the first-launch screen.
 
-Code-OSS owns the title bar. To move the whole window to the existing Electron host, reuse the webview UI and route its document, breakpoint and debug messages through the preload bridge.
+The packaged Electron window starts hidden. Code-OSS resolves the window's layout setting. VS Code Style presents the ready workbench. BooBug IDE mounts its webview, applies the saved split and inspector state, then presents the window after the shell has painted. Project discovery runs in parallel. Both modes keep the same Code-OSS extension host, documents and debugger. macOS provides the native title bar.
+
+Run `npm run verify:startup` after packaging to check cold starts, a warm start with an unsaved edit, first-frame chrome, split, inspector and resizing. Set `BOOBUG_CAPTURE_DIR` to save the first window captures. The build adapter in `workbench/window-startup.mjs` targets the pinned VSCodium archive. Review its window and renderer integration points when updating VSCodium.

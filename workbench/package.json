@@ -10,6 +10,7 @@
   "main": "./workbench/extension.cjs",
   "activationEvents": [
     "onStartupFinished",
+    "onCommand:boobug.prepareWorkspace",
     "onDebugResolve:boobug-lldb",
     "onLanguage:c"
   ],
@@ -71,7 +72,7 @@
           "enum": ["dungeon","code"],
           "enumItemLabels": ["BooBug IDE", "VS Code Style"],
           "enumDescriptions": ["Map on the left with a floating file explorer.", "Native Explorer and editor with the map on the right."],
-          "default": "code",
+          "default": "dungeon",
           "description": "Choose the workspace layout."
         },
         "boobug.sources": {

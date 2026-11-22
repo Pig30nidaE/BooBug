@@ -58,6 +58,8 @@ function activate(context) {
     backgroundColor: '#d658531e',
   });
   keep(out, editRequests, red, ...Object.values(marks));
+  const firstPaint = Promise.withResolvers();
+  let loadingProject = false;
   let panel,
     project,
     revision = '',
@@ -246,6 +248,7 @@ function activate(context) {
   function sync() {
     post({
       type: 'model',
+      loadingProject,
       root: rootFolder(),
       sourceFile: standaloneFile,
       rooms,
@@ -438,6 +441,9 @@ function activate(context) {
       try { await refresh(Array.isArray(configured) ? configured : undefined); }
       catch (e) { if (!e.message.startsWith('No C sources in ')) throw e; }
     }
+    return mountMap();
+  }
+  async function mountMap() {
     if (panel) {
       panel.reveal(panel.viewColumn, true);
       return;
@@ -458,6 +464,7 @@ function activate(context) {
       uri = (dir, name) => web.asWebviewUri(Uri.joinPath(dir, name)).toString();
     panel.iconPath = Uri.joinPath(base, 'portal-tab.png');
     panel.onDidDispose(() => {
+      firstPaint.resolve(new Error('The dungeon closed during startup.'));
       panel = undefined;
       layout.closed().catch(fail);
     });
@@ -466,9 +473,18 @@ function activate(context) {
       path.join(context.extensionPath, 'workbench/map.html'),
       'utf8',
     );
+    const prefs = layout.snapshot();
     for (const [k, v] of Object.entries({
+      LAYOUT: prefs.value === 'dungeon' ? 'dungeon' : 'code',
+      SPLIT: Number.isFinite(prefs.split) ? Math.max(35, Math.min(75, prefs.split)) : 60,
+      MOTION: prefs.motion === true,
+      FILES_HIDDEN: prefs.value === 'dungeon' ? '' : 'hidden',
+      INSPECTOR_OPEN: prefs.inspector === true,
+      INSPECTOR_HIDDEN: prefs.inspector ? '' : 'hidden',
+      ...Object.fromEntries(Object.entries(prefs.sections).map(([id, open]) =>
+        [id.toUpperCase() + '_OPEN', open ? 'open' : ''])),
       CSP: web.cspSource,
-      JS: uri(base, 'client.js'),
+      BOOT: uri(base, 'shell-bootstrap.js'),
       EDITORCSS: uri(base, 'client.css'),
       WORKER: uri(base, 'editor.worker.js'),
       MARK: uri(base, 'portal.png'),
@@ -666,17 +682,26 @@ function activate(context) {
       argumentText = m.text;
       return;
     }
+    if (m.type === 'workspacePainted') return firstPaint.resolve();
+    if (m.type === 'startupError') return firstPaint.resolve(new Error('BooBug could not load the dungeon interface.'));
     if (m.type === 'ready') {
-      post({ type: 'programArgs', text: argumentText });
-      source.reset();
-      await layout.apply();
-      if (layout.custom()) await layout.source();
-      post({ type: 'output', text: consoleText });
-      post({
-        type: 'atlas',
-        atlas: require('../media/lantern-crypt.atlas.json'),
-      });
-      sync();
+      try {
+        post({ type: 'programArgs', text: argumentText });
+        source.reset();
+        await layout.apply();
+        if (layout.custom()) await layout.source();
+        post({ type: 'output', text: consoleText });
+        post({
+          type: 'atlas',
+          atlas: require('../media/lantern-crypt.atlas.json'),
+        });
+        sync();
+        if (!await post({ type: 'presentWorkspace' }))
+          throw Error('The dungeon interface closed before it was ready.');
+      } catch (error) {
+        firstPaint.resolve(error);
+        throw error;
+      }
       return;
     }
     if (m.type === 'layoutChoice') return layout.choose(m.value);
@@ -1088,7 +1113,10 @@ function activate(context) {
     }),
     workspace.onDidSaveTextDocument(source.changed),
     workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration('boobug.layout')) layout.apply().catch(fail);
+      if (e.affectsConfiguration('boobug.layout')) {
+        const change = layout.custom() && !panel ? mountMap() : layout.apply();
+        change.catch(fail);
+      }
       if (e.affectsConfiguration('boobug.sources')) {
         chosenSources = undefined;
         if (active) debug.stopDebugging(active.session);
@@ -1135,17 +1163,37 @@ function activate(context) {
     }),
   );
   async function initial() {
+    await layout.migrate();
     const doc = window.activeTextEditor?.document;
     if (doc?.uri.scheme === 'file' && doc.fileName.endsWith('.c') &&
         !workspace.getWorkspaceFolder(doc.uri)) standaloneFile = doc.fileName;
-    if (!rootFolder()) return showMap();
+    if (layout.custom()) {
+      loadingProject = Boolean(rootFolder());
+      await mountMap();
+      if (loadingProject) {
+        // The shell can be used while the existing project service discovers rooms.
+        refresh().then(() => layout.custom() && layout.source()).catch(e => {
+          if (!e.message.startsWith('No C sources in ')) fail(e);
+        }).finally(() => { loadingProject = false; sync(); });
+      }
+      return;
+    }
+    if (!rootFolder()) return mountMap();
     try { await refresh(); }
     catch (e) { if (!e.message.startsWith('No C sources in ')) throw e; }
     const main = rooms.find((r) => r.label === 'main') || rooms[0];
     if (main && !window.activeTextEditor) await locate(main);
-    await showMap();
+    await mountMap();
   }
-  initial().catch((e) => out.appendLine(e.message));
+  const initialized = initial();
+  initialized.catch(fail);
+  keep(commands.registerCommand('boobug.prepareWorkspace', async () => {
+    await initialized;
+    if (layout.custom()) {
+      const error = await firstPaint.promise;
+      if (error) throw error;
+    }
+  }));
   return {
     onDidRequestEdit: editRequests.event,
     getSelectedObject: () =>

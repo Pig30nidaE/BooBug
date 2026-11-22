@@ -64,6 +64,7 @@ async function main() {
     [
       workerTest ? lantern : source,
       '--disable-workspace-trust',
+      '--use-mock-keychain', // Disposable profile for this ad-hoc signed test bundle.
       '--skip-welcome',
       '--skip-release-notes',
       '--disable-gpu',
@@ -465,6 +466,8 @@ async function main() {
       await page.waitForFunction(() => [...document.querySelectorAll('.part.editor .view-lines')].some(e => /test\sedit/.test(e.textContent)));
       await changeMode('BooBug IDE');
       await f.waitForFunction(() => /test\sedit/.test(document.querySelector('#codeEditor').textContent));
+      for (const name of ['main.c', 'get_next_line.c'])
+        await f.getByRole('tab', {name, exact: true}).waitFor();
       await f.locator('#saveSource').click();
       await f.waitForFunction(() => document.querySelector('#sourceSync').textContent === 'Saved');
       assert.match(await fs.readFile(path.join(source,'get_next_line.c'),'utf8'),/test edit/);
@@ -523,8 +526,14 @@ async function main() {
       await f.locator('#liveOver').click();
       await f.waitForFunction(previous => document.querySelector('#mode').textContent === 'Debugger paused' &&
         document.querySelector('#where').textContent !== previous, stoppedAt);
+      const pauseLocation = await f.locator('#where').textContent();
+      await changeMode('VS Code Style');
+      await changeMode('BooBug IDE');
+      await f.waitForFunction(() => document.querySelector('#mode').textContent === 'Debugger paused');
+      assert.equal(await f.locator('#where').textContent(), pauseLocation);
       await f.locator('#liveStop').click();
       await f.waitForFunction(() => document.querySelector('#mode').textContent === 'Recorded session');
+      console.log('Paused debugger survived both layout switches.');
       console.log('Custom debugger: breakpoint, stack, step over and stop passed.');
       return;
     }
