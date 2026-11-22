@@ -121,6 +121,9 @@ export function workbench(send) {
     e.preventDefault();
     choose(document.body.dataset.layout);
   };
+  for (const section of $('inspectorBody').querySelectorAll('details[data-section]')) {
+    section.ontoggle = () => send('preference', { key: section.dataset.section, value: section.open });
+  }
   let inspectorPreference;
   function expandInspector(open) {
     $('inspectorBody').hidden = !open;
@@ -129,6 +132,7 @@ export function workbench(send) {
   $('inspectorToggle').onclick = () => {
     inspectorPreference = $('inspectorBody').hidden;
     expandInspector(inspectorPreference);
+    send('preference', { key: 'inspector', value: inspectorPreference });
   };
   const drawList = (id, rows, empty) => {
     const list = $(id);
@@ -205,16 +209,22 @@ export function workbench(send) {
       $('layoutMode').value = m.value;
       if (m.choose && !$('onboarding').open) $('onboarding').showModal();
       if (!m.choose) $('onboarding').close();
+      inspectorPreference = m.inspector;
+      expandInspector(inspectorPreference ?? (document.body.dataset.state === 'paused' || document.body.dataset.playback === 'replay'));
       split(m.split, false);
       font(m.font);
       $('reduceMotion').checked = m.motion;
       document.body.dataset.reducedMotion = m.motion;
     }
+    if (m.type === 'presentWorkspace') {
+      requestAnimationFrame(() => requestAnimationFrame(() => send('workspacePainted')));
+    }
     if (m.type === 'model') {
       const project = m.root?.split('/').pop();
       $('explorerRoot').textContent = project || 'Project files';
       $('projectName').textContent = m.sourceFile?.split('/').pop() || project || 'Files';
-      $('emptyTitle').textContent = project
+      $('emptyProject').querySelector('.empty-actions').hidden = m.loadingProject;
+      $('emptyTitle').textContent = m.loadingProject ? 'Opening project…' : project
         ? 'No C files in this folder'
         : 'Open a C project';
       $('emptyProject').hidden = m.rooms.length > 0;

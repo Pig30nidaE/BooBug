@@ -2,8 +2,8 @@ import { Transport } from './transport.js';
 import { workbench } from './shell.js';
 import { projectExplorer } from './explorer.js';
 import { Dungeon } from '../desktop/dungeon.js';
-const api = acquireVsCodeApi(),
-  $ = (id) => document.getElementById(id),
+import { host as api } from './shell-bootstrap.js';
+const $ = (id) => document.getElementById(id),
   send = (type, data = {}) => api.postMessage({ type, ...data });
 const shell = workbench(send);
 const explorer = projectExplorer(send, shell.source);

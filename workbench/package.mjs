@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { build } from 'esbuild';
+import { installWindowStartup } from './window-startup.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const release = path.join(root, 'release/BooBug-darwin-arm64');
 const target = path.join(release, 'BooBug.app');
@@ -98,6 +99,7 @@ try {
     serverDataFolderName: '.boobug-server',
   });
   delete product.updateUrl;
+  await installWindowStartup(resources, product);
   await fs.writeFile(productPath, JSON.stringify(product, null, 2));
   const manifestPath = path.join(resources, 'package.json');
   const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
@@ -134,6 +136,7 @@ try {
     'workbench/trace.cjs',
     'workbench/layout.cjs',
     'workbench/map.html',
+    'workbench/shell-bootstrap.js',
     'workbench/map.css',
     'workbench/arcane.css',
     'workbench/portal.png',
@@ -159,6 +162,8 @@ try {
   await fs.copyFile(tabIcon, path.join(extension, 'workbench/portal-tab.png'));
   await build({
     entryPoints: [path.join(root, 'workbench/map.js')],
+    format: 'esm',
+    external: ['./shell-bootstrap.js'],
     bundle: true,
     minify: true,
     outfile: path.join(extension, 'workbench/client.js'),
