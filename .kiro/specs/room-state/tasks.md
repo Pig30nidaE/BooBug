@@ -1,5 +1,7 @@
 # Tasks: 방 상태 추론
 
+> 이 spec은 `.kiro/specs/execution-state/`로 대체되었다(그 spec의 D4). 이 문서를 근거로 새 코드를 짜지 않는다. `src/room-state.cjs`는 추론 엔진으로 그대로 쓴다.
+
 - [x] S1 계약: `contracts/room-state.d.ts` (R1, R6)
 - [x] S2 코어: 함수·문장·의존성 추출, 캐시 키 (R1, R2)
 - [x] S3 코어: 불리는 쪽부터 처리, early cutoff, 재귀 묶음 (R3)

@@ -1,5 +1,7 @@
 # Design: 방 상태 추론
 
+> 이 spec은 `.kiro/specs/execution-state/`로 대체되었다(그 spec의 D4). 이 문서를 근거로 새 코드를 짜지 않는다. `src/room-state.cjs`는 추론 엔진으로 그대로 쓴다.
+
 ## 결정
 
 - 방 상태는 LLDB를 쓰지 않고 LLM API로 추론한다. 다시 빌드·디버그 없이 코드를 바꿀 수 있게 하기 위해서다.
