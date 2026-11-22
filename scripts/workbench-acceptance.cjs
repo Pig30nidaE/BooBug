@@ -1,6 +1,6 @@
 // Drive the packaged Code-OSS window, its native debugger and its dungeon webview.
 const { chromium } = require('playwright-core');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 const fs = require('node:fs/promises');
 const path = require('node:path'),
   os = require('node:os'),
@@ -18,6 +18,21 @@ async function main() {
   const source = path.join(temp, sampleName);
   if (process.env.BOOBUG_TEST_EMPTY === '1') await fs.mkdir(source);
   else await fs.cp(sample, source, { recursive: true });
+  const singleTest = process.env.BOOBUG_TEST_SINGLE === '1';
+  const singleName = '한 글.c';
+  const singleFolder = path.join(temp, 'linked sources');
+  const singleFile = path.join(singleFolder, singleName);
+  if (singleTest) {
+    const physicalFolder = path.join(temp, 'sources');
+    await fs.mkdir(physicalFolder);
+    await fs.symlink(physicalFolder, singleFolder, 'dir');
+    await fs.writeFile(path.join(physicalFolder, 'answer.h'), 'static int answer(void) { return 42; }\n');
+    await fs.writeFile(path.join(physicalFolder, singleName.normalize('NFD')), 'int main(void) { return 0; }\n');
+    await fs.mkdir(path.join(profile, 'User'), { recursive: true });
+    await fs.writeFile(path.join(profile, 'User/settings.json'), JSON.stringify({
+      'files.simpleDialog.enable': true,
+    }));
+  }
   if (explorerTest) {
     await fs.mkdir(path.join(profile, 'User'), {recursive: true});
     await fs.writeFile(path.join(profile, 'User/settings.json'), JSON.stringify({
@@ -53,16 +68,26 @@ async function main() {
       ),
     );
   }
-  const exe = path.join(
-    root,
-    'release/BooBug-darwin-arm64/BooBug.app/Contents/MacOS/VSCodium',
-  );
+  let app = path.join(root, 'release/BooBug-darwin-arm64/BooBug.app');
+  // Exercise checkout sources against a private copy of an existing macOS app.
+  if (process.env.BOOBUG_TEST_APP) {
+    app = path.join(temp, 'BooBug.app');
+    execFileSync('cp', ['-cR', path.resolve(process.env.BOOBUG_TEST_APP), app]);
+    const extension = path.join(app, 'Contents/Resources/app/extensions/boobug-studio');
+    for (const directory of ['src', 'workbench']) {
+      const dest = path.join(extension, directory);
+      for (const name of await fs.readdir(dest)) {
+        if (name.endsWith('.cjs')) await fs.copyFile(path.join(root, directory, name), path.join(dest, name));
+      }
+    }
+  }
+  const exe = path.join(app, 'Contents/MacOS/VSCodium');
   const workerTest = process.env.BOOBUG_TEST_WORKER === '1';
   const lantern = path.resolve(path.dirname(exe), '../Resources/app/extensions/boobug-studio/examples/lantern.c');
   const child = spawn(
     exe,
     [
-      workerTest ? lantern : source,
+      singleTest ? singleFile : workerTest ? lantern : source,
       '--disable-workspace-trust',
       '--skip-welcome',
       '--skip-release-notes',
@@ -158,6 +183,56 @@ async function main() {
       assert.ok(viewport.save.right <= viewport.width + 1, label + ': save button is clipped');
       await evidence(page, label);
     }
+    if (singleTest) {
+      await f.locator('#chooseDungeon').click();
+      const tab = f.getByRole('tab', {name: singleName, exact: true});
+      await tab.waitFor();
+      assert.equal(await f.getByRole('tab').count(), 1);
+      await f.getByRole('button', {name: 'main()', exact: true}).waitFor();
+      await f.locator('#codeEditor .view-lines').click();
+      await page.keyboard.press('Meta+a');
+      const edited = '#include "answer.h"\nint main(void) { return answer() != 42; }\n';
+      await page.keyboard.insertText(edited);
+      const room = f.getByRole('button', {name: 'answer()', exact: true});
+      await room.waitFor();
+      await f.locator('#saveSource').click();
+      await f.waitForFunction(() => document.querySelector('#sourceSync').textContent === 'Saved');
+      assert.equal(await fs.readFile(singleFile, 'utf8'), edited);
+      await f.locator('#files').click();
+      await f.locator('#buildProject').click();
+      await f.waitForFunction(() => document.querySelector('#debugOutput').textContent.includes('Build complete.'));
+      await f.getByRole('button', {name: 'main()', exact: true}).click({button: 'right'});
+      await f.locator('#bp').click();
+      await f.locator('#run').click();
+      await f.waitForFunction(() => document.querySelector('#where').textContent.includes('main:') &&
+        document.querySelector('#mode').textContent === 'Debugger paused');
+      await f.locator('#liveContinue').click();
+      await f.waitForFunction(() => document.querySelector('#mode').textContent === 'Recorded session');
+      await f.locator('.source-close').click();
+      await f.locator('#sourceEmpty').waitFor();
+      await f.locator('#emptyProject').waitFor();
+      assert.equal(await f.locator('.room-pin').count(), 0);
+      assert.equal(await f.locator('#breakpointCount').textContent(), '');
+      await f.locator('#files').click();
+      await f.locator('#pickFile').click();
+      const input = page.locator('.quick-input-widget input:visible').first();
+      await input.fill(singleFile);
+      await input.press('Enter');
+      await tab.waitFor();
+      await room.waitFor();
+      assert.equal(await f.getByRole('tab').count(), 1);
+      assert.equal(await f.locator('#breakpointCount').textContent(), '1');
+      assert.match(await f.locator('#codeEditor .view-lines').innerText(), /answer\.h/);
+      await f.locator('#layout').click();
+      await f.locator('#layoutMode').selectOption('code');
+      const native = page.locator('.part.editor .monaco-editor .view-lines:visible').first();
+      await native.click();
+      await page.keyboard.press('Meta+w');
+      await f.locator('#emptyProject').waitFor();
+      assert.equal(await f.locator('.room-pin').count(), 0);
+      console.log('Standalone Unicode file: edit, save, map, build, LLDB breakpoint, close and reopen passed.');
+      return;
+    }
     if (workerTest) {
       await f.locator('#chooseDungeon').click();
       await f.getByRole('tab', {name: 'lantern.c', exact: true}).waitFor();
@@ -229,6 +304,25 @@ async function main() {
       await f.getByRole('button', {name:'main.c',exact:true}).click();
       await f.getByRole('tab', {name:'main.c',exact:true}).waitFor();
       await assertWorkspaceBounds(f, 'first-folder');
+      for (const name of ['main.c', 'get_next_line.c']) {
+        await open();
+        await f.locator('#fileTree').getByRole('button', {name, exact:true}).click();
+        await f.locator('#codeEditor .view-lines').click();
+        await page.keyboard.press('Meta+Home');
+        const comment = '/* ' + name + ' */';
+        await page.keyboard.insertText(comment);
+        await f.waitForFunction(() => document.querySelector('#sourceSync').textContent === 'Unsaved');
+        await f.locator('#saveSource').click();
+        await f.waitForFunction(() => document.querySelector('#sourceSync').textContent === 'Saved');
+        assert.ok((await fs.readFile(path.join(source, name), 'utf8')).includes(comment));
+      }
+      await f.getByRole('tab', {name:'main.c',exact:true}).click();
+      await open();
+      await f.locator('#buildProject').click();
+      await f.waitForFunction(() => document.querySelector('#debugOutput').textContent.includes('Build complete.'));
+      await f.getByRole('button', {name:'main()',exact:true}).click({button:'right'});
+      await f.locator('#bp').click();
+      await f.waitForFunction(() => document.querySelector('#breakpointCount').textContent === '1');
       await open();
       await f.locator('#fileTree summary', {hasText:'include'}).click();
       await f.getByRole('button', {name:'options.h',exact:true}).waitFor();
@@ -281,10 +375,12 @@ async function main() {
       assert.equal(await f.locator('.room-pin').count(), 2);
       assert.equal(await f.locator('#projectName').textContent(), 'lantern.c');
       assert.match(await f.locator('#worldSummary').innerText(), /lantern\.c/);
+      assert.equal(await f.locator('#breakpointCount').textContent(), '');
       await evidence(page, 'external-c-target');
       await f.getByRole('tab', {name:'main.c',exact:true}).click();
       await f.getByRole('button', {name:'get_next_line()',exact:true}).waitFor();
       assert.equal(await f.locator('.room-pin').count(), 11);
+      assert.equal(await f.locator('#breakpointCount').textContent(), '1');
       await f.getByRole('tab', {name:'lantern.c',exact:true}).click();
       await f.getByRole('button', {name:'worker()',exact:true}).waitFor();
       await open();
@@ -335,6 +431,27 @@ async function main() {
         await f.getByRole('tab').first().waitFor();
         await assertWorkspaceBounds(f, 'reopened-' + name);
       }
+      await fs.unlink(path.join(temp, 'next-project/lantern.c'));
+      await f.locator('#emptyProject').waitFor();
+      assert.equal(await f.locator('.room-pin').count(), 0);
+      const deleted = f.getByRole('button', {name: 'Close lantern.c', exact: true});
+      if (await deleted.count()) await deleted.click();
+      await f.locator('#sourceEmpty').waitFor();
+      await fs.writeFile(path.join(temp, 'next-project', singleName.normalize('NFD')), 'int main(void) { return 0; }\n');
+      await f.getByRole('button', {name:'main()', exact:true}).dblclick();
+      await f.getByRole('tab', {name:singleName, exact:true}).waitFor();
+      await open();
+      await f.locator('#fileTree').getByRole('button', {name:singleName, exact:true}).click();
+      await f.locator('#codeEditor :focus').waitFor({state: 'attached'});
+      assert.equal(await f.getByRole('tab').count(), 1);
+      await page.keyboard.press('F1');
+      const commands = page.locator('.quick-input-widget input:visible').first();
+      await commands.fill('>Close Workspace');
+      await page.locator('.quick-input-list .monaco-list-row').filter({hasText: 'Close Workspace'}).first().click();
+      f = await refreshedFrame('Files');
+      await f.locator('#emptyProject').waitFor();
+      assert.equal(await f.getByRole('tab').count(), 0);
+      assert.equal(await f.locator('#breakpointCount').textContent(), '');
       console.log('Tabs: close, reopen, inactive close, Cmd+W and unsaved save/cancel passed.');
       console.log('Explorer: nested and empty folders, typed icons, search, cancel, create, open external file and switch project passed.');
       return;

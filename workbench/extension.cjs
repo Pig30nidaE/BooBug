@@ -2,7 +2,7 @@ const vscode = require('vscode');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { discover, symbolKey } = require('../src/project.cjs');
+const { discover, sourcePath, symbolKey } = require('../src/project.cjs');
 const { compile } = require('../src/build.cjs');
 const { checkLeaks } = require('../src/leaks.cjs');
 const { world } = require('./model.cjs');
@@ -97,7 +97,7 @@ function activate(context) {
       selected = room.name;
       post({ type: 'selection', fn: selected });
     }
-  }, (doc) => project?.files.includes(doc.fileName));
+  }, (doc) => project?.files.includes(sourcePath(doc.fileName)), docAt);
   let consoleText = '';
   function output(text) {
     consoleText = (consoleText + text).slice(-32000);
@@ -114,10 +114,10 @@ function activate(context) {
         .then(() => fn(...args))
         .catch(fail);
   const getRoom = (id) => rooms.find((r) => r.name === id);
-  const docAt = (file) =>
-    workspace.textDocuments.find(
-      (d) => d.uri.scheme === 'file' && d.uri.fsPath === file,
-    );
+  function docAt(file) {
+    const key = sourcePath(file);
+    return workspace.textDocuments.find(d => d.uri.scheme === 'file' && sourcePath(d.fileName) === key);
+  }
   const contents = (file) =>
     docAt(file)?.getText() ?? fs.readFile(file, 'utf8');
   let chosenSources,
@@ -128,31 +128,31 @@ function activate(context) {
       workspace.getWorkspaceFolder(
         window.activeTextEditor?.document.uri || Uri.file('/'),
       ) || workspace.workspaceFolders?.[0];
-    if (folder) return folder.uri.fsPath;
-    const file = window.activeTextEditor?.document.uri;
-    if (file?.scheme === 'file' && /\.[ch]$/.test(file.fsPath))
-      return path.dirname(file.fsPath);
-    return project?.root;
+    if (folder) return sourcePath(folder.uri.fsPath);
+    return standaloneFile && path.dirname(standaloneFile);
   }
-  async function selectAnalysisFile(file) {
-    if (typeof file !== 'string' || !file.endsWith('.c')) return;
-    const next = workspace.getWorkspaceFolder(Uri.file(file)) ? undefined : file;
+  function selectAnalysisFile(file) {
+    if (!file.endsWith('.c')) return;
+    return setAnalysisTarget(workspace.getWorkspaceFolder(Uri.file(file)) ? undefined : sourcePath(file));
+  }
+  async function setAnalysisTarget(next) {
     if (next === standaloneFile) return;
     standaloneFile = next;
     chosenSources = undefined;
     clearTimeout(timer);
     scan?.abort();
     if (active) await debug.stopDebugging(active.session);
-    await refresh();
+    if (next !== standaloneFile) return;
     consoleText = '';
     output('');
     setState('ready');
+    await refresh();
   }
   function paint() {
     for (const editor of window.visibleTextEditors) {
-      const file = editor.document.uri.fsPath;
+      const file = sourcePath(editor.document.fileName);
       const rows = debug.breakpoints
-        .filter((b) => b.enabled && b.location?.uri.fsPath === file)
+        .filter((b) => b.enabled && sourcePath(b.location?.uri.fsPath) === file)
         .map((b) => {
           const row = active?.verified
             ?.get(file)
@@ -206,7 +206,7 @@ function activate(context) {
       return;
     }
     const editor = window.visibleTextEditors.find(
-      (e) => e.document.uri.fsPath === room.file,
+      (e) => sourcePath(e.document.fileName) === room.file,
     );
     if (editor && event.line <= editor.document.lineCount)
       editor.revealRange(
@@ -237,9 +237,9 @@ function activate(context) {
   }
   function breakpoints() {
     return debug.breakpoints
-      .filter((b) => b.enabled && b.location)
+      .filter((b) => b.enabled && project?.files.includes(sourcePath(b.location?.uri.fsPath)))
       .map((b) => ({
-        file: b.location.uri.fsPath,
+        file: sourcePath(b.location.uri.fsPath),
         line: b.location.range.start.line + 1,
       }));
   }
@@ -260,23 +260,37 @@ function activate(context) {
     });
   }
   async function refresh(configured) {
-    const single = standaloneFile ||
-      (!workspace.workspaceFolders?.length && window.activeTextEditor?.document.fileName);
-    const root = single?.endsWith?.('.c') ? path.dirname(single) : rootFolder();
-    if (!root) return;
     const token = ++sequence;
+    try {
+      return await loadProject(configured, token);
+    } catch (error) {
+      if (token !== sequence) return;
+      publishModel(undefined, '', []);
+      throw error;
+    }
+  }
+  async function loadProject(configured, token) {
+    const single = standaloneFile;
+    const root = single ? path.dirname(single) : rootFolder();
+    if (!root) {
+      publishModel(undefined, '', []);
+      return;
+    }
     const requested =
       configured ||
       chosenSources ||
       workspace.getConfiguration('boobug', Uri.file(root)).get('sources');
+    const text = new Map();
     const next = await discover(
       root,
-      single?.endsWith?.('.c')
+      single
         ? [single]
         : requested?.length ? requested : undefined,
-    );
-    const text = new Map(
-      await Promise.all(next.files.map(async (f) => [f, await contents(f)])),
+      async file => {
+        const sourceText = await contents(file);
+        text.set(file, sourceText);
+        return sourceText;
+      },
     );
     const digest = crypto.createHash('sha256');
     for (const [f, s] of text)
@@ -285,17 +299,22 @@ function activate(context) {
     if (token !== sequence) return;
     if (hash === revision) {
       project = next;
-      return;
+      return next;
     }
     const model = await world(next, (file) => text.get(file));
     if (token !== sequence) return;
+    publishModel(next, hash, model);
+    return next;
+  }
+  function publishModel(next, hash, model) {
     if (active && active.revision !== hash) {
-      debug.stopDebugging(active.session);
+      debug.stopDebugging(active.session).then(undefined, fail);
       post({
         type: 'notice',
         text: 'Source changed. Restart Debug to rebuild.',
       });
     }
+    if (!active && !scan) state = 'ready';
     project = next;
     revision = hash;
     rooms = model;
@@ -375,7 +394,7 @@ function activate(context) {
       r.end - 1,
       r.endColumn,
     );
-    if (doc.getText(range) !== p.source || doc.uri.fsPath !== p.file)
+    if (doc.getText(range) !== p.source || sourcePath(doc.fileName) !== p.file)
       return false;
     if (
       (await window.showInformationMessage(
@@ -434,10 +453,13 @@ function activate(context) {
     await commands.executeCommand('vscode.openFolder', Uri.file(dest), false);
   }
   async function showMap(configured) {
-    if (rootFolder()) {
-      try { await refresh(Array.isArray(configured) ? configured : undefined); }
-      catch (e) { if (!e.message.startsWith('No C sources in ')) throw e; }
+    try {
+      if (rootFolder()) await refresh(Array.isArray(configured) ? configured : undefined);
+    } finally {
+      await revealMap();
     }
+  }
+  async function revealMap() {
     if (panel) {
       panel.reveal(panel.viewColumn, true);
       return;
@@ -580,7 +602,7 @@ function activate(context) {
     const id = symbolKey(frame.source.path, frame.name);
     selected = id;
     mark(
-      { fn: id, file: frame.source.path, line: frame.line, thread },
+      { fn: id, file: sourcePath(frame.source.path), line: frame.line, thread },
       'paused',
     );
     post({ type: 'stopped', thread, fn: id, line: frame.line });
@@ -590,8 +612,8 @@ function activate(context) {
   async function openExplorerFile(uri, picked = false) {
     if (layout.custom()) {
       try {
-        await source.open(uri, undefined, true, picked);
-        await selectAnalysisFile(uri.fsPath);
+        const doc = await source.open(uri, undefined, true, picked);
+        if (doc) await selectAnalysisFile(doc.fileName);
         return;
       } catch (err) {
         // Let the registered native editor handle binary formats.
@@ -680,7 +702,12 @@ function activate(context) {
       return;
     }
     if (m.type === 'layoutChoice') return layout.choose(m.value);
-    if (['editSource','sourceCursor','saveSource','closeSource','recoverSource','sourceBreakpoint'].includes(m.type)) return source.handle(m);
+    if (m.type === 'closeSource') {
+      const closed = await source.handle(m);
+      if (closed && sourcePath(closed.fileName) === standaloneFile) await setAnalysisTarget(undefined);
+      return;
+    }
+    if (['editSource','sourceCursor','saveSource','recoverSource','sourceBreakpoint'].includes(m.type)) return source.handle(m);
     if (m.type === 'preference') return layout.preference(m.key,m.value);
     if (m.type === 'action') {
       if (m.id === 'openSample') return chooseSample('lantern');
@@ -755,7 +782,7 @@ function activate(context) {
       const line = r.entry - 1;
       const existing = debug.breakpoints.filter(
         (b) =>
-          b.location?.uri.fsPath === r.file &&
+          sourcePath(b.location?.uri.fsPath) === r.file &&
           b.location.range.start.line === line,
       );
       if (existing.length) debug.removeBreakpoints(existing);
@@ -770,7 +797,7 @@ function activate(context) {
     await locate(r, m.line || r.start, m.type === 'definition');
     if (m.variable && active?.frame && state === 'paused') {
       const f = active.frame;
-      if (f.source.path !== r.file || f.name !== r.label) return;
+      if (sourcePath(f.source.path) !== r.file || f.name !== r.label) return;
       const scopes = await active.session.customRequest('scopes', {
         frameId: f.id,
       });
@@ -798,9 +825,9 @@ function activate(context) {
     if (!(await workspace.saveAll(false)))
       throw Error('Save the project before debugging.');
     clearTimeout(timer);
-    await refresh(sources);
-    if (!project) throw Error('Open a C project folder.');
-    return project;
+    const target = await refresh(sources);
+    if (!target?.units.length) throw Error('Open a C file or a folder containing C sources.');
+    return target;
   }
   async function start() {
     await showMap();
@@ -825,8 +852,8 @@ function activate(context) {
         const savedRevision = revision;
         build = await compile(null, p.units[0], { project: p });
         if (!panel) await showMap(chosenSources);
-        await refresh(chosenSources);
-        if (savedRevision !== revision)
+        const target = await refresh(chosenSources);
+        if (!target || savedRevision !== revision)
           throw Error('Source changed while compiling. Start Debug again.');
         prepared = { build, revision, project: p };
         return {
@@ -903,7 +930,7 @@ function activate(context) {
           if (active === record) {
             active = null;
             stopEpoch++;
-            setState('ended');
+            setState(revision === record.revision ? 'ended' : 'ready');
             mark(revision === record.revision ? lastObserved : null, 'last');
           }
           build.clean().catch(fail);
@@ -926,7 +953,7 @@ function activate(context) {
                   if (bp.verified && bp.line && request.breakpoints?.[i])
                     verified.set(request.breakpoints[i].line, bp.line);
                 });
-                record.verified.set(request.source.path, verified);
+                record.verified.set(sourcePath(request.source.path), verified);
                 paint();
               }
             }
@@ -982,6 +1009,16 @@ function activate(context) {
         return;
       inspect(item.threadId, item.frameId).catch(e => out.appendLine(e.message));
     }),
+    window.tabGroups.onDidChangeTabs(gate(async ({closed}) => {
+      if (layout.custom() || !closed.length) return;
+      const fileOf = tab => tab.input instanceof vscode.TabInputText && sourcePath(tab.input.uri.fsPath);
+      const remaining = new Set(window.tabGroups.all.flatMap(group => group.tabs.map(fileOf)));
+      for (const file of closed.map(fileOf)) {
+        if (!file || remaining.has(file)) continue;
+        source.forget(file);
+        if (file === standaloneFile) await setAnalysisTarget(undefined);
+      }
+    })),
     window.onDidChangeActiveTextEditor(gate(async (editor) => {
       if (!editor) return;
       if (state === 'paused' && active && layout.custom() && source.inProject(editor.document))
@@ -1064,6 +1101,7 @@ function activate(context) {
   for (const [id, fn] of Object.entries(actions))
     keep(commands.registerCommand('boobug.' + id, gate(fn)));
   function changed(file) {
+    file = sourcePath(file);
     if (
       !/\.[ch]$/.test(file) ||
       !(file === standaloneFile || project?.files.includes(file) ||
@@ -1078,7 +1116,7 @@ function activate(context) {
     workspace.onDidChangeTextDocument((e) => {
       source.changed(e.document);
       if (!e.contentChanges.length) return;
-      if (active && project?.files.includes(e.document.uri.fsPath)) {
+      if (active && project?.files.includes(sourcePath(e.document.fileName))) {
         active.revision = '';
         lastObserved = null;
         mark(null);
@@ -1106,7 +1144,7 @@ function activate(context) {
       const r = rooms.find(
         (r) =>
           !r.scope &&
-          r.file === e.textEditor.document.uri.fsPath &&
+          r.file === sourcePath(e.textEditor.document.fileName) &&
           line >= r.start &&
           line <= r.end,
       );
@@ -1137,13 +1175,12 @@ function activate(context) {
   async function initial() {
     const doc = window.activeTextEditor?.document;
     if (doc?.uri.scheme === 'file' && doc.fileName.endsWith('.c') &&
-        !workspace.getWorkspaceFolder(doc.uri)) standaloneFile = doc.fileName;
-    if (!rootFolder()) return showMap();
-    try { await refresh(); }
-    catch (e) { if (!e.message.startsWith('No C sources in ')) throw e; }
+        !workspace.getWorkspaceFolder(doc.uri)) standaloneFile = sourcePath(doc.fileName);
+    if (!rootFolder()) return revealMap();
+    await refresh().catch(fail);
     const main = rooms.find((r) => r.label === 'main') || rooms[0];
     if (main && !window.activeTextEditor) await locate(main);
-    await showMap();
+    await revealMap();
   }
   initial().catch((e) => out.appendLine(e.message));
   return {
