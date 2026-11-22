@@ -13,7 +13,8 @@ async function main() {
   const temp = await fs.mkdtemp(path.join(space, 'bb-test-'));
   const haunted = process.env.BOOBUG_TEST_GRAVEYARD === '1';
   const explorerTest = process.env.BOOBUG_TEST_EXPLORER === '1';
-  const sampleName = haunted ? 'haunted_dungeon' : 'get_next_line';
+  const semantic = process.env.BOOBUG_TEST_SEMANTICS === '1';
+  const sampleName = semantic ? 'stack_tower' : haunted ? 'haunted_dungeon' : 'get_next_line';
   const sample = path.join(root, 'examples', sampleName);
   const source = path.join(temp, sampleName);
   if (process.env.BOOBUG_TEST_EMPTY === '1') await fs.mkdir(source);
@@ -99,7 +100,7 @@ async function main() {
       '--remote-debugging-address=127.0.0.1',
       '--user-data-dir=' + profile,
       '--extensions-dir=' + path.join(temp, 'extensions'),
-      ...(process.env.BOOBUG_TEST_NESTED === '1' ? ['--no-sandbox'] : []),
+      ...(process.env.BOOBUG_TEST_NESTED === '1' ? ['--no-sandbox', '--password-store=basic', '--use-mock-keychain'] : []),
     ],
     { stdio: ['ignore', 'ignore', 'pipe'] },
   );
@@ -232,6 +233,12 @@ async function main() {
       await f.locator('#emptyProject').waitFor();
       assert.equal(await f.locator('.room-pin').count(), 0);
       console.log('Standalone Unicode file: edit, save, map, build, LLDB breakpoint, close and reopen passed.');
+      return;
+    }
+    if (semantic) {
+      await f.locator('#chooseDungeon').click();
+      await f.getByRole('tab', {name:'tower.c', exact:true}).waitFor();
+      await require('./semantic-acceptance.cjs')({page, f, evidence});
       return;
     }
     if (workerTest) {

@@ -83,6 +83,7 @@
               data-tip="Inspect memory allocations"
             >
               Graveyard</button
+            ><button id="stackToggle" aria-expanded="false" aria-controls="stackTower" data-icon="stack" data-tip="Inspect thread stack">Stack</button
             ><span class="tool-rule"></span
             ><button
               id="out"
@@ -140,6 +141,13 @@
             />
             <div id="fileList"><div id="fileTree"></div><div id="fileMatches" hidden></div></div>
           </nav>
+          <aside id="stackTower" class="card" aria-label="Thread stack" hidden>
+            <div class="card-heading"><strong>Stack</strong><span id="stackCount"></span>
+              <button id="stackClose" class="icon-button" data-icon="close" aria-label="Close stack"></button></div>
+            <select id="stackThread" aria-label="Stack thread"></select>
+            <div class="tower-interior"><nav id="stackFloors" aria-label="Invocation floors"></nav>
+              <section id="stackObjects" aria-label="Frame objects"></section></div>
+          </aside>
           <div id="yardNav" class="card" hidden>
             <span id="plots"></span
             ><button id="yardPrev" aria-label="Previous graveyard page">
@@ -162,7 +170,7 @@
               ></button>
             </div>
             <small id="sourceRef"></small>
-            <div id="facts"></div>
+            <div id="facts"></div><small id="objectMeta"></small>
             <div id="cells"></div>
             <label for="instruction">Change this code</label
             ><textarea

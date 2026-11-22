@@ -134,6 +134,7 @@ try {
     'workbench/extension.cjs',
     'workbench/model.cjs',
     'workbench/trace.cjs',
+    'workbench/frame-memory.cjs',
     'workbench/layout.cjs',
     'workbench/map.html',
     'workbench/shell-bootstrap.js',

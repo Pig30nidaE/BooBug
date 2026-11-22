@@ -67,6 +67,13 @@ void *bb_allocate(size_t bytes) {
     pthread_mutex_unlock(&heap_lock);
     return ptr;
 }
+void *bb_allocate_zeroed(size_t count, size_t size) {
+    pthread_mutex_lock(&heap_lock);
+    void *ptr = calloc(count, size);
+    if (ptr) record("alloc", CALL_SITE, (uintptr_t)ptr, count * size);
+    pthread_mutex_unlock(&heap_lock);
+    return ptr;
+}
 void bb_release(void *ptr) {
     uintptr_t address = (uintptr_t)ptr;
     pthread_mutex_lock(&heap_lock);

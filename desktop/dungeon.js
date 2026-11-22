@@ -1,7 +1,7 @@
 import { nightBackdrop } from './night-backdrop.js';
 import { roomDesign, hasFloor, inlay } from './room-design.js';
 import { arrange } from './room-layout.js';
-import { plot, wander } from './graveyard.js';
+import { plot, plotsPerPage, wander } from './graveyard.js';
 const tileKey = (u, v) => u + ',' + v;
 const worldPoint = ({ u, v }) => ({ x: (u - v) * 16, y: (u + v) * 8 });
 const neighbors = [
@@ -205,6 +205,7 @@ export class Dungeon {
     this.workerCount = 0;
     this.allocCount = 0;
     this.freeSlots = [];
+    this.plotSlots = new Map();
     this.nextSlot = 0;
     this.heapPage = 0;
     this.released = [];
@@ -563,6 +564,7 @@ export class Dungeon {
         born: seek ? -10000 : now,
       };
       this.heap.set(e.ptr, h);
+      this.plotSlots.set(slot, h);
       this.recentFree.delete(e.ptr);
       a.touch = now;
     }
@@ -570,6 +572,7 @@ export class Dungeon {
       const h = this.heap.get(e.ptr);
       if (h) {
         this.heap.delete(e.ptr);
+        this.plotSlots.delete(h.slot);
         this.freeSlots.push(h.slot);
         this.recentFree.set(e.ptr, h);
         if (!seek) this.released.push({ ...h, dead: now });
@@ -629,6 +632,7 @@ export class Dungeon {
       slots: this.slots,
       names: this.names,
       heap: this.heap,
+      plotSlots: this.plotSlots,
       faults: this.faults,
       workerCount: this.workerCount,
       allocCount: this.allocCount,
@@ -949,7 +953,7 @@ export class Dungeon {
         name = h.event.kind === 'leak' ? 'Memory leak' : 'Use after free';
         ink = '#ffa5a2'; priority = 4;
       } else if (h.type === 'heap') {
-        name = 'Heap ' + h.event.number;
+        name = 'Heap ' + h.event.number + ' · ' + h.event.bytes + ' B';
         ink = '#a5e3b2'; priority = 2;
       } else if (h.type === 'variable' && (pointed || this.pointer?.name === h.variable.name && this.pointer.fn === h.fn)) {
         name = h.variable.name;
@@ -1408,11 +1412,15 @@ export class Dungeon {
       }
       objects.push(this.drawActor(actor, now));
     }
-    const occupiedSlots = new Set([...this.heap.values()].map((h) => h.slot));
+    const pagePlots = [];
+    for (let i = 0; i < plotsPerPage; i++) {
+      const h = this.plotSlots.get(this.heapPage * plotsPerPage + i);
+      if (h) pagePlots.push(h);
+    }
     this.released = this.released.filter(
-      (h) => now - h.dead < 650 && !occupiedSlots.has(h.slot),
+      (h) => now - h.dead < 650 && !this.plotSlots.has(h.slot),
     );
-    for (const h of [...this.released, ...this.heap.values()]) {
+    for (const h of [...this.released, ...pagePlots]) {
       if (h.page !== this.heapPage) continue;
       const fade = h.dead
         ? 1 - (now - h.dead) / 650
@@ -1420,9 +1428,9 @@ export class Dungeon {
       c.save();
       c.globalAlpha = Math.max(0, fade);
       for (let du = 0; du < h.size; du++)
-        for (let dv = 0; dv < 3; dv++) {
+        for (let dv = 0; dv < h.rows; dv++) {
           const p = worldPoint({ u: h.u + du, v: h.v + dv });
-          this.sprite(h.corrupt ? 'earth1' : 'isoFloor3', p.x, p.y + 16);
+          this.sprite(h.corrupt ? 'earth1' : 'graveSoil', p.x, p.y + 16);
           if ((du === 0 || du === h.size - 1) && dv === 0)
             this.sprite('grave', p.x, p.y + 4, 21);
           if (!h.dead)

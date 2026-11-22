@@ -104,7 +104,7 @@ function variable(decl, part, records, constants) {
     allocationLine:
       pointer &&
       init?.type === 'call_expression' &&
-      init.childForFieldName('function')?.text === 'malloc'
+      ['malloc', 'calloc'].includes(init.childForFieldName('function')?.text)
         ? init.startPosition.row + 1
         : null,
   };
@@ -233,8 +233,10 @@ async function analyze(source, file) {
             ? 'altar'
             : calls.includes(name)
               ? 'ouroboros'
+              : calls.some((x) => /^pthread_(?:mutex_|cond_|rwlock_|barrier_|create$|join$)/.test(x) || /^atomic_(?:load|store|fetch_|exchange|compare_exchange)/.test(x))
+                ? 'interlock'
               : calls.some((x) =>
-                    ['read', 'write', 'open', 'fopen', 'fread'].includes(x),
+                    ['printf', 'fprintf', 'puts', 'scanf', 'fwrite', 'read', 'write', 'open', 'fopen', 'fread'].includes(x),
                   )
                 ? 'sluice'
                 : calls.some((x) => ['malloc', 'calloc', 'realloc'].includes(x))
