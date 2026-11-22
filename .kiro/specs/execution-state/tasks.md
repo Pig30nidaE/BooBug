@@ -24,10 +24,11 @@
 - [ ] **E1. 데모 프로그램과 입력 파일** (R18, 질문 8–9)
   - 처음 실행에서 들어가지 않는 함수가 하나 있고, 조건 한 줄을 고치면 그 함수가 불리는 작은 C 프로그램을 만든다. 스레드 장면을 하나 넣는다.
   - 끝: `src/build.cjs`로 빌드되고, 입력 파일로 10초 안에 끝난다.
-- [ ] **E2. 계약** `contracts/execution-state.d.ts` (R6, R7.3, R14, R15, R16, R17)
+- [x] **E2. 계약** `contracts/execution-state.d.ts` (R6, R7.3, R14, R15, R16, R17)
   - 위치, 봉투, 메시지, `RoomView`, `Value`(출처와 검증 결과), `Snapshot`, `SnapshotPlan`, `SkipTarget`, `InputRecord`, `DebuggerBackend`, `LlmProvider`를 정의한다.
   - 끝: `design.md` 3, 4, 6, 10, 11, 16, 17장과 같다. C1에 따라 PR 제목에 `[계약]`을 붙인다.
-- [ ] **E3. 위치 모델** (R6)
+  - 메모: tsconfig가 아직 없어 타입 검사(S11)는 돌리지 못했다.
+- [x] **E3. 위치 모델** (R6)
   - `src/room-state.cjs`의 함수·문장 추출에 `ordinal`과 위치 찾기(3장 순서)를 더한다.
   - 끝: 줄 밀림, 주석 추가, 같은 문장 반복, 문장 삭제에서 위치를 찾는 단위 테스트가 통과한다 (Q1).
 - [ ] **E4. 오케스트레이터 뼈대** (R8, R11.1)
@@ -37,6 +38,7 @@
   - `execFile`로 `kiro-cli`를 셸 없이, 빈 임시 폴더에서, 도구 없이 부른다. 응답을 검사하고 한 번 다시 묻는다.
   - `room-state.cjs`의 추론 엔진에 붙이고, 응답에 깨우는 조건과 입력 가정을 더한다. 프롬프트에 입력 파일 내용을 넣는다.
   - 끝: E1 프로그램의 모든 함수에 `estimated` 상태가 나온다. 같은 코드로 다시 열면 Kiro CLI를 부르지 않는다.
+  - 진행: 제공자(`src/execution/providers/kiro-cli.cjs`)와 엔진 연결은 끝났다. 2함수 예제에서 13초, 두 번째 방문은 캐시로 1ms. 깨우는 조건·입력 가정과 입력 파일 넣기가 남았다.
 - [ ] **E6. 스냅샷 계획** (R2.3–R2.4, 6장)
   - `entry`, `declaration`, `call`, `return`, `inference` 지점을 만들고, 함수당 상한과 반복문의 `maxHits`를 적용한다.
   - 끝: Kiro CLI가 없어도 기본 지점만으로 계획이 나온다.
