@@ -6,6 +6,7 @@ const { discover, symbolKey } = require('../src/project.cjs');
 const { compile } = require('../src/build.cjs');
 const { checkLeaks } = require('../src/leaks.cjs');
 const { world } = require('./model.cjs');
+const { FrameMemory } = require('./frame-memory.cjs');
 const { Trace } = require('./trace.cjs');
 const { workspaceLayout } = require('./layout.cjs');
 const { sourceHost } = require('./source-host.cjs');
@@ -254,6 +255,7 @@ function activate(context) {
       breakpoints: breakpoints(),
       events,
       captures,
+      liveStop: active?.memory?.valid() && active.memory.stopId,
       run,
       state,
       location,
@@ -479,69 +481,96 @@ function activate(context) {
       html = html.replaceAll('{{' + k + '}}', v);
     web.html = html;
   }
-  async function captureStop(session, thread, frame, epoch, inspection) {
-    if (!frame.source?.path || !active || state !== 'paused') return;
-    const fn = symbolKey(frame.source.path, frame.name),
-      r = getRoom(fn);
-    if (!r) return;
-    const cursor = events.length,
-      key = [cursor, thread, fn, frame.line].join('/'),
-      current = active;
-    if (current.captureKeys.has(key)) return;
-    const scopes = await session.customRequest('scopes', { frameId: frame.id });
-    const values = Object.create(null);
-    for (const s of scopes.scopes.filter(
-      (s) => !s.expensive && !/register/i.test(s.name),
-    )) {
-      const rows = await session.customRequest('variables', {
-        variablesReference: s.variablesReference,
-        count: 128,
-      });
-      for (const v of rows.variables)
-        if (r.variables.some((x) => x.name === v.name))
-          values[v.name] = v.value.slice(0, 512);
-    }
-    if (
-      epoch !== stopEpoch ||
-      current !== active ||
-      state !== 'paused' ||
-      current.captureKeys.has(key)
-    )
+  function frameSummary(f) {
+    return {id: f.id, name: f.name, line: f.line,
+      fn: f.source?.path && symbolKey(f.source.path, f.name)};
+  }
+  async function captureStop(session, thread, frames, inspection) {
+    const current = active;
+    const serial = current.stopSerial;
+    const valid = () => active === current && state === 'paused' && current.stopSerial === serial;
+    const local = frames.filter(f => f.source?.path && getRoom(symbolKey(f.source.path, f.name)));
+    if (!local.length || !valid()) return;
+    const top = local[0];
+    const fn = symbolKey(top.source.path, top.name);
+    const cursor = events.length;
+    const stopId = [run, current.stopSerial, thread].join('/');
+    if (current.memories.has(stopId)) {
+      current.memory = current.memories.get(stopId);
+      current.memory.publish();
       return;
-    const previous = captures.findLast(
-      (s) => s.thread === thread && s.fn === fn,
-    );
-    const sameCall =
-      previous &&
-      !events
-        .slice(previous.cursor, cursor)
-        .some(
-          (e) =>
-            e.thread === thread &&
-            e.fn === fn &&
-            ['exit', 'enter'].includes(e.kind),
-        );
-    const changed = sameCall
-      ? Object.keys(values).filter(
-          (n) =>
-            Object.hasOwn(previous.values, n) &&
-            previous.values[n] !== values[n],
-        )
-      : [];
+    }
+    const reader = new FrameMemory(session, valid, rooms);
+    const previous = captures.findLast(s => s.thread === thread && s.fn === fn && s.stopId !== stopId);
     const capture = {
-      cursor,
-      inspection,
-      fn,
-      file: r.file,
-      line: frame.line,
-      thread,
-      values,
-      changed,
-      breakpoint: current.stopReason === 'breakpoint',
+      stopId, cursor, inspection, fn, file: top.source.path, line: top.line, thread,
+      values: {}, changed: [], breakpoint: thread === current.stoppedThread && current.stopReason === 'breakpoint',
     };
-    current.captureKeys.add(key);
-    captures.push(capture);
-    post({ type: 'capture', capture });
+    let pendingPage;
+    async function extend() {
+      const startFrame = inspection.stack.length;
+      const page = await reader.request('stackTrace', {threadId: thread, startFrame, levels: 50});
+      const known = new Set(inspection.stack.map(f => f.id));
+      const added = page.stackFrames.filter(f => !known.has(f.id));
+      inspection.stack.push(...added.map(frameSummary));
+      local.push(...added.filter(f => f.source?.path && getRoom(symbolKey(f.source.path, f.name))));
+      inspection.moreFrames = added.length === 50 && inspection.stack.length !== page.totalFrames;
+    }
+    async function readFrame(id, index, fn) {
+      if (Number.isSafeInteger(index) && index >= 0 && index < 20000) {
+        while (local.length <= index && inspection.moreFrames && valid()) {
+          pendingPage ||= extend().finally(() => { pendingPage = null; });
+          await pendingPage;
+        }
+        const f = local[index];
+        if (f && symbolKey(f.source.path, f.name) === fn) id = f.id;
+      }
+      const frame = local.find(f => f.id === id);
+      const row = inspection.stack.find(f => f.id === id);
+      if (!frame || row.items || !valid()) return;
+      const room = getRoom(row.fn);
+      try {
+        row.items = await reader.read(frame, room);
+      } catch (error) {
+        if (!valid()) return;
+        out.appendLine('Frame unavailable: ' + error.message);
+      }
+    }
+    function publish() {
+      if (!valid()) return;
+      const index = captures.findIndex(s => s.stopId === stopId);
+      if (index >= 0) captures[index] = capture;
+      else captures.push(capture);
+      post({type: index < 0 ? 'capture' : 'captureUpdate', capture, focused: current.inspectedThread === thread});
+    }
+    current.memory = {stopId, reader, readFrame, publish, valid};
+    current.memories.set(stopId, current.memory);
+    for (const frame of local.slice(0, 8)) {
+      if (!valid()) return;
+      await readFrame(frame.id);
+      if (frame === top) {
+        const row = inspection.stack.find(f => f.id === top.id);
+        if (!valid()) return;
+        const result = row.items?.find(v => v.name === '(Return Value)');
+        if (result) {
+          row.items = row.items.filter(v => v !== result);
+          const stepped = current.stepOut;
+          const index = events.findLastIndex(e => e.thread === thread && e.kind === 'exit');
+          const exit = events[index];
+          const matched = stepped?.thread === thread && index >= stepped.cursor &&
+            exit?.fn === stepped.fn && exit.returnTo?.fn === fn;
+          capture.returned = {value: result.value, type: result.type,
+            fn: matched ? exit.fn : null, exitCursor: matched ? index + 1 : null};
+        }
+        capture.values = Object.fromEntries((row.items || []).map(v => [v.name, v.value]));
+        if (previous && !events.slice(previous.cursor, cursor).some(e =>
+          e.thread === thread && e.fn === fn && ['exit', 'enter'].includes(e.kind)))
+          capture.changed = Object.keys(capture.values).filter(k =>
+            Object.hasOwn(previous.values, k) && previous.values[k] !== capture.values[k]);
+        publish();
+      }
+    }
+    publish();
   }
   async function inspect(thread, frameId) {
     if (!active) return;
@@ -563,10 +592,8 @@ function activate(context) {
     if (epoch !== stopEpoch || state !== 'paused') return;
     const inspection = {
       threads: threads.threads,
-      stack: reply.stackFrames.map(f => ({
-        name: f.name, line: f.line,
-        fn: f.source?.path && symbolKey(f.source.path, f.name),
-      })),
+      moreFrames: reply.stackFrames.length === 50 && reply.totalFrames !== 50,
+      stack: reply.stackFrames.map(frameSummary),
     };
     post({ type: 'inspection', ...inspection });
     const frame = frameId !== undefined ? reply.stackFrames.find(f => f.id === frameId) : reply.stackFrames.find(
@@ -584,8 +611,7 @@ function activate(context) {
       'paused',
     );
     post({ type: 'stopped', thread, fn: id, line: frame.line });
-    if (frame === reply.stackFrames[0])
-      await captureStop(session, thread, frame, epoch, inspection);
+    await captureStop(session, thread, reply.stackFrames, inspection);
   }
   async function openExplorerFile(uri, picked = false) {
     if (layout.custom()) {
@@ -741,6 +767,14 @@ function activate(context) {
       );
       return;
     }
+    if (m.type === 'memoryPage' || m.type === 'memoryFrame') {
+      const memory = active?.memory;
+      if (!memory?.valid() || memory.stopId !== m.stopId) return;
+      if (m.type === 'memoryPage') await memory.reader.page(m.key, m.start, 1);
+      else await memory.readFrame(m.frame, m.index, m.fn);
+      memory.publish();
+      return;
+    }
     if (m.type === 'thread') return inspect(m.thread);
     if (m.type === 'request') return requestEdit(m.instruction);
     if (m.type === 'paste' && pendingEdit) {
@@ -877,7 +911,7 @@ function activate(context) {
           build,
           revision: prepared.revision,
           verified: new Map(),
-          captureKeys: new Set(),
+          stopSerial: 0, memories: new Map(),
         };
         const breakpointRequests = new Map();
         prepared = null;
@@ -911,6 +945,12 @@ function activate(context) {
         record.end = end;
         return {
           onWillReceiveMessage(m) {
+            if (m.type === 'request' && ['stepOut', 'next', 'stepIn', 'continue'].includes(m.command)) {
+              const f = record.frame;
+              record.stepOut = m.command === 'stepOut' && f?.source?.path
+                ? {thread: m.arguments.threadId, fn: symbolKey(f.source.path, f.name), cursor: events.length}
+                : null;
+            }
             if (m.type === 'request' && m.command === 'setBreakpoints')
               breakpointRequests.set(m.seq, m.arguments);
           },
@@ -935,6 +975,10 @@ function activate(context) {
               if (panel && layout.custom()) m.body.preserveFocusHint = true;
               stream.read();
               record.stopReason = m.body.reason;
+              record.stopSerial++;
+              record.memories.clear();
+              record.memory = null;
+              record.stoppedThread = m.body.threadId;
               setState('paused');
               const tid = record.wanted || m.body.threadId;
               record.wanted = null;

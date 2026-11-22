@@ -13,6 +13,7 @@ const paths = {
     'm9 1 2 3 4 1-1 4 1 4-4 1-2 3-2-3-4-1 1-4-1-4 4-1z M11 9a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
   overview: 'M2 7V2h5m4 0h5v5m0 4v5h-5m-4 0H2v-5',
   follow: 'm9 2 6 7-6 7-6-7z M9 7v4',
+  stack: 'm2 6 7-4 7 4-7 4zM2 10l7 4 7-4M2 14l7 3 7-3',
   heap: 'M3 15h12M5 14V7a4 4 0 0 1 8 0v7M7 9h4',
   minus: 'M3 9h12',
   plus: 'M3 9h12M9 3v12',
@@ -41,7 +42,7 @@ function installIcons() {
     if (button.dataset.tip) button.title = button.dataset.tip;
   }
 }
-export function workbench(send) {
+export function workbench(send, inspectFrame) {
   installIcons();
   const source = sourceEditor(send);
   let share = 60,
@@ -185,7 +186,7 @@ export function workbench(send) {
       'inspectorStack',
       stack.map((f) => [
         f.name + (f.line ? ':' + f.line : ''),
-        f.fn && (() => send('definition', { fn: f.fn, line: f.line })),
+        f.fn && (() => inspectFrame(f.id)),
       ]),
       recorded ? 'No stack captured at this event.' : 'No stack frames.',
     );
@@ -234,7 +235,7 @@ export function workbench(send) {
     }
     if (m.type === 'inspection') inspection(m);
     if (m.type === 'output') $('debugOutput').textContent = m.text;
-    if (m.type === 'capture') values(m.capture.values);
+    if (['capture', 'captureUpdate'].includes(m.type) && m.focused !== false) values(m.capture.values);
   }
   document.addEventListener(
     'keydown',

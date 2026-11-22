@@ -10,10 +10,12 @@ const designs = {
   vault:     ['Sealed Mausoleum',     '#d6ac78', 'nave',     'threshold', 'boneCoffer',     'ironFence',  'grave'],
   loop:      ['Harvest Observatory',  '#b8adc9', 'octagon',  'orbit',     'lunarDial',      'candleRing', 'obelisk'],
   guard:     ['Hanged Lantern Gate',  '#e39c74', 'stepped',  'threshold', 'emberPost',      'ironFence',  'pumpkins'],
+  sync:      ['Keeper’s Lock', '#89bbba', 'cloister', 'threshold', 'interlock', 'ironFence', 'emberPost'],
   study:     ['Spellbook Library',    '#c4a2bd', 'gallery',  'shelves',   'witchHutch',     'inkwell',    'candleRing'],
 };
 export function roomDesign(r) {
   let key = {
+    interlock: 'sync',
     altar: 'hall',
     sluice: 'water',
     cauldron: 'alchemy',

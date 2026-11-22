@@ -1,3 +1,4 @@
+import { StackView, referencesTo } from './stack-view.js';
 import { Transport } from './transport.js';
 import { workbench } from './shell.js';
 import { projectExplorer } from './explorer.js';
@@ -5,7 +6,7 @@ import { Dungeon } from '../desktop/dungeon.js';
 const api = acquireVsCodeApi(),
   $ = (id) => document.getElementById(id),
   send = (type, data = {}) => api.postMessage({ type, ...data });
-const shell = workbench(send);
+const shell = workbench(send, id => stack.inspectFrame(id));
 const explorer = projectExplorer(send, shell.source);
 let events = [],
   revision = '',
@@ -171,12 +172,23 @@ const transport = new Transport(map, (point, index, snapshot) => {
       playing: transport.playing,
     },
   });
+  stack.render();
   yardStatus();
 });
+let liveCapture;
+function stackPosition() {
+  const replay = transport.active;
+  return {replay, paused: !replay && state === 'paused',
+    capture: replay ? transport.captures.find(s => s.replayCursor === transport.cursor) : liveCapture,
+    cursor: replay ? (transport.rawIndex[transport.cursor - 1] ?? -1) + 1 : events.length,
+    thread: replay ? transport.thread : map.focusThread,
+    selectThread: id => transport.selectThread(id)};
+}
+const stack = new StackView(map, send, stackPosition, icon);
 function yardStatus() {
   const pages = Math.max(1, Math.ceil(map.nextSlot / 8));
   $('plots').textContent =
-    map.heap.size + ' occupied · ' + (map.heapPage + 1) + ' / ' + pages;
+    map.heap.size + ' occupied · ' + (map.heapPage + 1) + ' / ' + pages + ' · scaled plots';
   $('yardPrev').disabled = map.heapPage <= 0;
   $('yardNext').disabled = map.heapPage + 1 >= pages;
 }
@@ -204,6 +216,7 @@ function bubbleFacts() {
     (variable?.line || event?.line || room.start);
   $('sourceRef').title = room.file + ' · ' + revision;
   let facts = '';
+  $('objectMeta').textContent = '';
   if (event) {
     const current = map.heap.get(event.ptr);
     const allocated = current && current.number === event.number;
@@ -232,6 +245,10 @@ function bubbleFacts() {
               ? 'Released'
               : 'Outside this replay position');
   }
+  if (type === 'heap') {
+    const refs = map.heap.get(event.ptr)?.number === event.number ? referencesTo(event, stackPosition().capture) : [];
+    facts += ' · Pointer ' + (refs.join(', ') || 'unavailable');
+  }
   if (variable) {
     const reading =
       transport.active &&
@@ -241,14 +258,21 @@ function bubbleFacts() {
           s.thread === transport.thread &&
           s.fn === fn,
       );
-    const value = reading?.values?.[variable.name];
+    const stop = stackPosition().capture;
+    const frame = stop?.inspection.stack.find(f => (f.fn === fn || room.scope) &&
+      f.items?.some(v => v.name === variable.name && v.file === room.file && v.line === variable.line));
+    const observed = frame?.items.find(v => v.name === variable.name && v.line === variable.line);
+    const value = observed?.value ?? reading?.values?.[variable.name];
     facts =
       value !== undefined
         ? variable.name + ' = ' + value
         : transport.active
           ? 'Value not recorded at this event'
           : variable.kind;
-    if (transport.active) linkPointer(fn, variable, value);
+    if (observed) $('objectMeta').textContent = (observed.type || 'Type unavailable') +
+      ' · ' + (observed.address || 'Address unavailable') + ' · ' +
+      (['static', 'shared'].includes(observed.scope) ? 'Program lifetime' : frame.name + ' · LLDB frame ' + frame.id);
+    if (observed || transport.active) linkPointer(fn, variable, value);
   }
   $('facts').textContent = facts;
   const cells = [];
@@ -282,6 +306,7 @@ function linkPointer(fn, v, value) {
   if (heap) map.pointer = { fn, name: v.name, heap };
 }
 function showBubble(h) {
+  stack.open(false);
   if (
     selection?.fn !== h.fn ||
     selection?.variable?.name !== h.variable?.name ||
@@ -315,6 +340,7 @@ $('closeBubble').onclick = () => {
 };
 $('sendInstruction').onclick = () => send('request',{instruction:$('instruction').value});
 $('yard').onclick = () => {
+  stack.open(false);
   map.inspectHeap();
   setFollow(false);
   $('yardNav').hidden = false;
@@ -394,6 +420,7 @@ $('bp').onclick = () => {
 };
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    stack.open(false);
     $('closeBubble').click();
     if (!$('browser').hidden) explorer.close();
     $('context').hidden = true;
@@ -405,6 +432,8 @@ document.addEventListener('pointerdown', (e) => {
 });
 const legend = {
   'thread-idle0': 'Thread',
+  interlock0: 'Synchronization',
+  stackLit: 'Stack frame',
   'ghost-idle0': 'Heap',
   book: 'Local',
   crystal: 'Pointer',
@@ -438,8 +467,13 @@ window.addEventListener('message', async ({ data: m }) => {
     if (m.value !== 'dungeon') explorer.close(false);
     return;
   }
-  if (m.type === 'capture') {
-    captures.push(m.capture);
+  if (m.type === 'capture' || m.type === 'captureUpdate') {
+    const i = captures.findIndex(s => s.stopId === m.capture.stopId);
+    if (i < 0) captures.push(m.capture);
+    else captures[i] = m.capture;
+    if (state === 'paused' && m.focused !== false) liveCapture = m.capture;
+    stack.render();
+    if (selection?.type === 'heap') bubbleFacts();
     for (const name of m.capture.changed)
       map.effects.set('value:' + m.capture.fn + ':' + name, performance.now());
     return;
@@ -470,6 +504,8 @@ window.addEventListener('message', async ({ data: m }) => {
     breaks(m.breakpoints);
     select(m.selected);
     events = m.events;
+    liveCapture = m.state === 'paused' ? captures.find(s => s.stopId === m.liveStop) : null;
+    stack.reset(events);
     for (const e of events) map.observe(e, { seek: true });
     revision = m.revision;
     state = m.state;
@@ -494,10 +530,13 @@ window.addEventListener('message', async ({ data: m }) => {
         if (saved.playing) transport.play();
       }
     }
+    stack.render();
     phase();
   }
   if (m.type === 'state') {
     state = m.state;
+    liveCapture = null;
+    stack.render();
     if (state !== 'paused' && $('notice').dataset.kind === 'value') {
       $('notice').hidden = true;
       map.pointer = null;
@@ -512,6 +551,8 @@ window.addEventListener('message', async ({ data: m }) => {
   }
   if (m.type === 'trace') {
     events.push(...m.events);
+    stack.calls.append(m.events);
+    stack.render();
     for (const e of m.events) map.observe(e);
     if (selection?.event) bubbleFacts();
     phase();
@@ -534,12 +575,10 @@ window.addEventListener('message', async ({ data: m }) => {
     $('notice').textContent = m.text || m.name + ' = ' + m.value;
     if (m.type === 'notice' && m.text.startsWith('Edit request'))
       $('paste').hidden = false;
-    if (
-      m.type === 'value' &&
-      selection?.fn === m.fn &&
-      selection?.variable?.name === m.name
-    )
-      $('facts').textContent = m.name + ' = ' + m.value;
+    if (m.type === 'value' && selection?.fn === m.fn && selection?.variable?.name === m.name) {
+      if (stackPosition().capture) bubbleFacts();
+      else $('facts').textContent = m.name + ' = ' + m.value;
+    }
     if (
       m.pointer &&
       selection?.fn === m.fn &&
