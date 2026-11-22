@@ -105,6 +105,24 @@
             data-sheet="{{PNG}}"
             aria-label="Interactive C dungeon"
           ></canvas>
+          <nav id="mapNav" aria-label="Dungeon navigation" hidden>
+            <button id="mapHome" title="Show the whole dungeon">Map</button>
+            <button id="districtCrumb" hidden></button>
+            <button id="focusRoom" title="Focus the selected room">
+              Focus
+            </button>
+            <button id="findRoom" aria-expanded="false">Find function</button>
+            <section id="roomPicker" hidden>
+              <input
+                type="search"
+                id="functionQuery"
+                aria-label="Search all functions"
+                placeholder="Search all functions…"
+                autocomplete="off"
+              />
+              <div id="functionResults" aria-label="Matching rooms"></div>
+            </section>
+          </nav>
           <div class="map-location">
             <div id="where" aria-live="polite"></div>
             <aside id="roomCompass" aria-label="Function location" hidden>

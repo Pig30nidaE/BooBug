@@ -442,6 +442,7 @@ function activate(context) {
       get_next_line: 'get_next_line/main.c',
       lantern: 'lantern.c',
       haunted_dungeon: 'haunted_dungeon/haunted_dungeon.c',
+      stack_tower: 'stack_tower/tower.c',
     };
     if (!name)
       name = await window.showQuickPick(Object.keys(samples), {

@@ -1,4 +1,5 @@
 import { Recording } from './replay.js';
+import { planDistricts } from '../desktop/map-plan.js';
 import { arrange } from '../desktop/room-layout.js';
 const $ = (id) => document.getElementById(id);
 const commands = ['into', 'over', 'outStep', 'continueBp'];
@@ -120,7 +121,10 @@ export class Transport {
     $('next').disabled = !enabled || this.cursor >= count;
     const targets = enabled && !this.playing ? this.targets() : {};
     for (const k of commands) $(k).disabled = targets[k] == null;
-    $('optimize').disabled = !enabled || this.playing;
+    $('optimize').disabled = !enabled || this.layoutLocked;
+    $('optimize').title = this.layoutLocked
+      ? 'Optimize at the start or end of the recording'
+      : 'Optimize room positions using recorded calls';
     const e = this.record?.events[this.cursor - 1],
       first = this.record?.events[0];
     $('time').setAttribute(
@@ -245,13 +249,20 @@ export class Transport {
     if (this.active) this.update();
     else this.controls();
   }
+  get layoutLocked() {
+    return this.playing || (this.active && this.cursor > 0 && this.cursor < this.record?.events.length);
+  }
   optimize() {
+    if (!this.record || this.layoutLocked) return;
     const defs = [...this.map.rooms.values()],
       previous = defs.map((r) => r.name);
-    const plan = arrange(defs, this.record.edges, previous);
+    const districts =
+      this.map.plan &&
+      planDistricts(defs, 1, this.map.rooms, this.record.edges, this.map.plan);
+    const plan = districts || arrange(defs, this.record.edges, previous);
     const changed = plan.after < plan.before;
     if (changed) {
-      this.map.model(defs, plan.order);
+      this.map.model(defs, plan.order, districts);
       this.cache.clear();
       if (this.active) this.seek(this.cursor);
       else {
