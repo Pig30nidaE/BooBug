@@ -11,6 +11,7 @@
     "build:dev": "CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder",
     "package:mac": "node workbench/package.mjs",
     "verify:startup": "node scripts/startup-acceptance.cjs",
+    "verify:open": "node scripts/open-acceptance.cjs",
     "verify:desktop": "node scripts/workbench-acceptance.cjs"
   },
   "dependencies": {

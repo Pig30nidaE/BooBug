@@ -20,27 +20,28 @@ export async function installWindowStartup(resources, product) {
   const out = path.join(resources, 'out');
   await adapt(out, 'mainImpl.js', [
     ['this._win=new Wn.BrowserWindow(it)',
-      'this.awaitingWorkspace=!e.isSessionsWindow,this._win=new Wn.BrowserWindow(this.awaitingWorkspace?{...it,show:false,titleBarStyle:"default",titleBarOverlay:false}:it)'],
+      'this.awaitingWorkspace=!e.isSessionsWindow,this._win=new Wn.BrowserWindow(this.awaitingWorkspace?{...it,show:false,titleBarStyle:"default",titleBarOverlay:false}:it),this.awaitingWorkspace&&(this.previousThrottling=this._win.webContents.getBackgroundThrottling(),this._win.webContents.setBackgroundThrottling(false))'],
     ['(e.mode===0||e.mode===3)&&(this._win?.maximize()',
       '!this.awaitingWorkspace&&(e.mode===0||e.mode===3)&&(this._win?.maximize()'],
-    ['focus(e){switch(e?.mode??0)', 'focus(e){if(this.awaitingWorkspace)return;switch(e?.mode??0)'],
-    // Opening another folder can reuse this BrowserWindow with a new renderer.
-    ['this._win.loadURL(r);let o=this.wasLoaded;',
-      `this.wasLoaded&&!e.isSessionsWindow&&this._win.isVisible()&&(
-          this.awaitingWorkspace=true,
-          this.previousThrottling=this._win.webContents.getBackgroundThrottling(),
-          this._win.webContents.setBackgroundThrottling(false),
-          this._win.hide()
-        ),this._win.loadURL(r);let o=this.wasLoaded;`],
+    // A visible window stays visible when its folder changes. Cold windows wait
+    // for first paint, including windows restored behind an explicit open request.
+    ['f.length>1)if(g)g.focus();else{',
+      'f.length>1&&f.forEach(w=>{if(w.awaitingWorkspace)w.presentInBackground=true}),f.length>1)if(g)g.focus();else{'],
+    ['focus(e){switch(e?.mode??0)',
+      'focus(e){if(this.awaitingWorkspace){this.presentInBackground=false;return}switch(e?.mode??0)'],
+    ['this.setFullScreen(!0,!0),this._win?.show())}setRepresentedFilename',
+      'this.setFullScreen(!0,!0),this.presentInBackground?this._win?.showInactive():this._win?.show())}setRepresentedFilename'],
     ['async notifyReady(e){this.codeWindowById(e)?.setReady()}',
       `async notifyReady(e){this.codeWindowById(e)?.setReady()}
        async presentWorkspace(e){
          const window=this.codeWindowById(e);
          if(!window?.awaitingWorkspace || !window.win)return;
          window.awaitingWorkspace=false;
-         if(window.previousThrottling===undefined && [0,3].includes(window.windowState.mode))
+         if([0,3].includes(window.windowState.mode))
            window.applyState(window.windowState);
+         else if(window.presentInBackground)window.win.showInactive();
          else window.win.show();
+         window.presentInBackground=false;
          if(window.previousThrottling!==undefined){
            window.win.webContents.setBackgroundThrottling(window.previousThrottling);
            window.previousThrottling=undefined;

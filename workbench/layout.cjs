@@ -17,7 +17,7 @@ function workspaceLayout(context, getPanel, openSource, restoreSource) {
       if (editor?.document.uri.scheme === 'file') lastFile = editor;
     }),
   );
-  const source = () => openSource(lastFile);
+  const source = () => openSource(lastFile, lastMode === 'code');
   function snapshot() {
     return {
       type: 'layout',

@@ -17,11 +17,7 @@ export class Transport {
     $('prev').onclick = () => this.seek(this.cursor - 1, true);
     $('next').onclick = () => this.seek(this.cursor + 1, true);
     $('time').oninput = () => this.seek(Number($('time').value));
-    $('thread').onchange = () => {
-      this.thread = Number($('thread').value);
-      this.map.tracked = this.thread;
-      this.update();
-    };
+    $('thread').onchange = () => this.selectThread(Number($('thread').value));
     $('speed').onchange = () => {
       this.speed = parseFloat($('speed').value);
       map.playbackSpeed = this.speed;
@@ -148,7 +144,7 @@ export class Transport {
         : '';
     $('cursor').textContent = this.active
       ? this.cursor + ' / ' + count + elapsed
-      : '0 / ' + count;
+      : enabled ? 'Replay from start' : '0 / 0';
     if (enabled)
       $('count').textContent =
         this.rawCount +
@@ -248,6 +244,14 @@ export class Transport {
     this.map.tracked = id;
     if (this.active) this.update();
     else this.controls();
+  }
+  seekRaw(cursor, thread) {
+    if (!this.record || !Number.isInteger(cursor) || cursor < 1) return;
+    // A later debugger stop can share the hook's index. Select the hook itself.
+    const index = this.rawIndex.indexOf(cursor - 1);
+    if (index < 0) return;
+    if (thread != null) this.selectThread(thread);
+    this.seek(index + 1, true);
   }
   get layoutLocked() {
     return this.playing || (this.active && this.cursor > 0 && this.cursor < this.record?.events.length);

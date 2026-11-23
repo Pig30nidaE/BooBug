@@ -14,11 +14,12 @@ async function main() {
   const haunted = process.env.BOOBUG_TEST_GRAVEYARD === '1';
   const explorerTest = process.env.BOOBUG_TEST_EXPLORER === '1';
   const semantic = process.env.BOOBUG_TEST_SEMANTICS === '1';
+  const trail = process.env.BOOBUG_TEST_TRAIL === '1';
   const sampleName = semantic ? 'stack_tower' : haunted ? 'haunted_dungeon' : 'get_next_line';
   const mapProject = process.env.BOOBUG_TEST_MAP_PROJECT;
   const sample = mapProject || path.join(root, 'examples', sampleName);
   const source = path.join(temp, mapProject ? path.basename(path.resolve(mapProject)) : sampleName);
-  if (process.env.BOOBUG_TEST_EMPTY === '1') await fs.mkdir(source);
+  if (trail || process.env.BOOBUG_TEST_EMPTY === '1') await fs.mkdir(source);
   else await fs.cp(sample, source, { recursive: true });
   const singleTest = process.env.BOOBUG_TEST_SINGLE === '1';
   const singleName = '한 글.c';
@@ -186,6 +187,73 @@ async function main() {
       assert.ok(viewport.save.right <= viewport.width + 1, label + ': save button is clipped');
       await evidence(page, label);
     }
+    if (trail) {
+      await f.locator('#chooseDungeon').click();
+      await f.locator('#openTrail').click();
+      f = await refreshedFrame('lantern_route');
+      await f.getByRole('tab', {name:'main.c', exact:true}).waitFor();
+      await f.locator('#findRoom').click();
+      await f.locator('#roomFile').selectOption({label:'lantern.c'});
+      assert.deepEqual((await f.locator('#functionResults button span').allTextContents()).sort(), ['light_lantern','put_out']);
+      await f.locator('#roomFile').press('Escape');
+      const pin = f.getByRole('button', {name:'main()',exact:true});
+      const center = async locator => {
+        const box = await locator.boundingBox();
+        return {x:box.x + box.width/2, y:box.y + box.height/2};
+      };
+      const at = await center(pin);
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+      await page.mouse.move(at.x+43, at.y+25, {steps:8});
+      await page.mouse.up();
+      await wait(140);
+      const moved = await center(pin);
+      assert.ok(Math.abs(moved.x-at.x-43)<4 && Math.abs(moved.y-at.y-25)<4, 'drag from a room pin pans the map');
+      const other = f.getByRole('button', {name:'descend()',exact:true});
+      const distance = point => Math.hypot(point.x-moved.x, point.y-moved.y);
+      const beforeZoom = distance(await center(other));
+      await page.mouse.move(moved.x,moved.y);
+      await page.mouse.wheel(0,-95);
+      await wait(160);
+      assert.ok(distance(await center(other)) > beforeZoom*1.15, 'wheel zoom enlarges the map');
+      assert.ok(distance(await center(pin)) < 5, 'room beneath the pointer stays in place');
+      await page.mouse.wheel(0,95);
+      await wait(160);
+      assert.ok(Math.abs(distance(await center(other))-beforeZoom)<5, 'inverse wheel restores scale');
+      await f.locator('#overview').click();
+      await f.locator('#flowRoute button').filter({hasText:'descend()'}).click();
+      await f.getByRole('tab', {name:'crypt.c', exact:true}).waitFor();
+      await f.locator('#run').click();
+      await f.waitForFunction(() => document.querySelector('#mode').textContent === 'Recorded session');
+      await f.locator('#yard').click();
+      await f.waitForFunction(() => parseInt(document.querySelector('#plots').textContent) === 1);
+      await f.locator('#memoryLedger').getByText('Unreleased at exit · 32 bytes', {exact:true}).waitFor();
+      assert.equal(await f.locator('.mem-list button[data-state="Freed"]').count(), 2);
+      assert.match(await f.locator('.mem-detail').innerText(), /lantern\.c:6/);
+      await wait(750); // Let the exiting ghosts ascend before taking the evidence frame.
+      console.log('Exit memory:', (await f.locator('#memoryLedger').innerText()).split('\n').join(' '));
+      await evidence(page, 'trail-heap');
+      await f.locator('#overview').click();
+      await f.locator('#time').evaluate(el => {
+        el.value = 0; el.dispatchEvent(new Event('input'));
+      });
+      await f.locator('#moveFilter').selectOption('files');
+      await f.locator('#moveNext').click();
+      await f.waitForFunction(() => document.querySelector('#flowKind').textContent.includes('cross-file'));
+      assert.deepEqual(await f.locator('#flowRoute strong').allTextContents(), ['main()', 'descend()']);
+      await f.locator('#flowRoute button').last().click();
+      await f.getByRole('tab', {name:'crypt.c', exact:true}).waitFor();
+      await f.locator('#overview').click();
+      await wait(650);
+      await evidence(page, 'trail-call');
+      await f.locator('#moveFilter').selectOption('recursive');
+      await f.locator('#moveNext').click();
+      await f.waitForFunction(() => document.querySelector('#flowKind').textContent === 'Recurse');
+      await f.locator('#flowMeta').click();
+      assert.equal(await f.locator('.stack-floor').filter({hasText:'descend'}).count(), 2);
+      console.log('Bundled sample opened; cross-file call, recursion, replay stack and outstanding allocation passed.');
+      return;
+    }
     if (singleTest) {
       await f.locator('#chooseDungeon').click();
       const tab = f.getByRole('tab', {name: singleName, exact: true});
@@ -244,6 +312,7 @@ async function main() {
     }
     if (mapProject) {
       await f.locator('#chooseDungeon').click();
+      await f.waitForFunction(() => parseInt(document.getElementById('worldSummary').textContent) >= 80);
       const count = parseInt(await f.locator('#worldSummary').innerText(), 10);
       assert.ok(
         count >= 80,
@@ -498,8 +567,11 @@ async function main() {
       console.log('Analysis target: external C file, tab changes, native editor, build and Debug passed.');
       await open();
       await choosePath('#pickFolder', path.join(temp, 'next-project'));
-      // Enter navigates into a directory. OK opens that directory as the project.
-      await page.locator('.quick-input-widget:visible').getByRole('button', {name:'OK', exact:true}).click();
+      const acceptFolder = async () => {
+        const confirm = page.locator('.quick-input-widget:visible').getByRole('button', {name:/^(OK|Open|Select Folder|Open Folder)$/i});
+        if (await confirm.isVisible()) await confirm.click();
+      };
+      await acceptFolder();
       const next = await refreshedFrame('next-project');
       await next.getByRole('tab', {name:'lantern.c',exact:true}).waitFor();
       await assertWorkspaceBounds(next, 'second-folder');
@@ -507,7 +579,7 @@ async function main() {
       for (const [target, name] of [[source, sampleName], [path.join(temp,'next-project'), 'next-project']]) {
         await open();
         await choosePath('#pickFolder', target);
-        await page.locator('.quick-input-widget:visible').getByRole('button', {name:'OK',exact:true}).click();
+        await acceptFolder();
         f = await refreshedFrame(name);
         await f.getByRole('tab').first().waitFor();
         await assertWorkspaceBounds(f, 'reopened-' + name);
@@ -876,6 +948,16 @@ async function main() {
         el.dispatchEvent(new Event('input'));
       }, n);
     const at = async () => Number(await f.locator('#time').inputValue());
+    await seek(0);
+    await f.locator('#moveFilter').selectOption('files');
+    await f.locator('#moveNext').click();
+    await f.waitForFunction(() => document.getElementById('flowKind').textContent.includes('cross-file'));
+    const crossFileAt = await at();
+    assert.equal(trace[crossFileAt - 1].kind, 'enter');
+    const siteLabels = await f.locator('#flowRoute .flow-room small').allTextContents();
+    assert.notEqual(siteLabels[0].split(':')[0], siteLabels[1].split(':')[0]);
+    assert.ok(siteLabels[1].startsWith(path.basename(trace[crossFileAt - 1].file)));
+    await f.locator('#moveFilter').selectOption('all');
     for (const n of [
       trace.length,
       Math.floor(trace.length / 2),

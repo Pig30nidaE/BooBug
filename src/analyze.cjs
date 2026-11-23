@@ -156,10 +156,15 @@ async function analyze(source, file) {
       const body = def.childForFieldName('body');
       if (!name || !body) continue;
       const variables = [];
+      // The first declaration is reached on entry even if Clang emits no
+      // coverage hook on its line. Later declarations need a source observation.
+      const first = body.namedChildren.find(n => n.type !== 'comment');
+      const entryDeclarator = first?.type === 'declaration' && first.childForFieldName('declarator');
       for (const decl of body.descendantsOfType('declaration')) {
         for (const part of decl.childrenForFieldName('declarator')) {
           const prop = variable(decl, part, records, constants);
           if (prop) {
+            if (part.id === entryDeclarator?.id) prop.atEntry = true;
             if (
               prop.array?.count &&
               prop.kind !== 'static' &&

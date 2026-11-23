@@ -1,3 +1,4 @@
+import { inlay } from './room-design.js';
 // Project the same room centers at all three scales. Only the drawing changes.
 const project = ({ u, v }) => ({ x: (u - v) * 16, y: (u + v) * 8 });
 const labelOf = (r) => r.label || r.name;
@@ -190,7 +191,8 @@ export class AtlasView {
         if (t?.room !== room) continue;
         const x = 116 + (u - v) * 16,
           y = 42 + depth * 8;
-        stamp('isoFloor' + ((u + v) % 4), x, y + 16);
+        const paving = design.key === 'hall' ? 'oxbloodRunner' : design.key === 'water' ? 'cryptWater' : 'ritualSlate';
+        stamp(inlay(design.pattern, u, v) ? paving : 'isoFloor' + ((u + v) % 4), x, y + 16);
         for (const [du, dv] of t.sides) {
           const side =
             du < 0

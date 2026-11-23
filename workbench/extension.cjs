@@ -1,5 +1,6 @@
 const vscode = require('vscode');
 const fs = require('node:fs/promises');
+const { watch } = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { discover, sourcePath, symbolKey } = require('../src/project.cjs');
@@ -61,6 +62,13 @@ function activate(context) {
   keep(out, editRequests, red, ...Object.values(marks));
   const firstPaint = Promise.withResolvers();
   let loadingProject = false;
+  let traceLimited = false, programExited = false;
+  function resetRecording() {
+    events = [];
+    captures = [];
+    traceLimited = programExited = false;
+    run++;
+  }
   let panel,
     project,
     revision = '',
@@ -84,12 +92,21 @@ function activate(context) {
   let argumentText = '';
   let browsingRoot;
   const browsing = new Map(), folders = new Map();
-  const layout = workspaceLayout(context, () => panel, (editor) => {
-    if (source.inProject(editor?.document) || source.has(editor?.document)) return source.open(editor.document.uri, {
-      line: editor.selection.active.line + 1, column: editor.selection.active.character + 1,
-    });
+  function openProjectSource() {
     const room = rooms.find(r => r.label === 'main') || rooms[0];
     if (room) return source.open(Uri.file(room.file), { line: room.start, column: 1 });
+    if (project?.units[0]) return source.open(Uri.file(project.units[0]));
+  }
+  const layout = workspaceLayout(context, () => panel, (editor, preferNative) => {
+    if (!preferNative && source.restoreCurrent()) return;
+    const doc = editor?.document;
+    if (doc && !doc.isClosed && doc.uri.scheme === 'file' &&
+        (preferNative || !workspace.workspaceFolders?.length || source.inProject(doc) || source.has(doc))) {
+      return source.open(doc.uri, {
+        line: editor.selection.active.line + 1, column: editor.selection.active.character + 1,
+      }, false, true);
+    }
+    return openProjectSource();
   }, () => source.native(vscode.ViewColumn.One));
   keep(layout);
   const post = (msg) => panel?.webview.postMessage(msg);
@@ -108,6 +125,7 @@ function activate(context) {
   }
   const fail = (err) => {
     out.appendLine(String(err.stack || err));
+    if (layout.custom()) post({type: 'notice', text: String(err.message || err)});
     window.showErrorMessage(String(err.message || err));
   };
   const gate =
@@ -126,26 +144,30 @@ function activate(context) {
   let chosenSources,
     standaloneFile,
     preparing = false;
+  let selectedFolder = window.activeTextEditor &&
+    workspace.getWorkspaceFolder(window.activeTextEditor.document.uri)?.uri.fsPath;
   function rootFolder() {
-    const folder =
-      workspace.getWorkspaceFolder(
-        window.activeTextEditor?.document.uri || Uri.file('/'),
-      ) || workspace.workspaceFolders?.[0];
+    const folders = workspace.workspaceFolders;
+    const folder = folders?.find(f => f.uri.fsPath === selectedFolder) || folders?.[0];
     if (folder) return sourcePath(folder.uri.fsPath);
     return standaloneFile && path.dirname(standaloneFile);
   }
   function selectAnalysisFile(file) {
     if (!file.endsWith('.c')) return;
-    return setAnalysisTarget(workspace.getWorkspaceFolder(Uri.file(file)) ? undefined : sourcePath(file));
+    const folder = workspace.getWorkspaceFolder(Uri.file(file));
+    return setAnalysisTarget(folder ? undefined : sourcePath(file), folder?.uri.fsPath ?? selectedFolder);
   }
-  async function setAnalysisTarget(next) {
-    if (next === standaloneFile) return;
+  async function setAnalysisTarget(next, folder = selectedFolder) {
+    const nextRoot = folder && sourcePath(folder);
+    const changedFolder = nextRoot && nextRoot !== rootFolder();
+    selectedFolder = folder;
+    if (next === standaloneFile && !changedFolder) return;
     standaloneFile = next;
     chosenSources = undefined;
     clearTimeout(timer);
     scan?.abort();
     if (active) await debug.stopDebugging(active.session);
-    if (next !== standaloneFile) return;
+    if (next !== standaloneFile || folder !== selectedFolder) return;
     consoleText = '';
     output('');
     setState('ready');
@@ -249,8 +271,10 @@ function activate(context) {
   function sync() {
     post({
       type: 'model',
+      traceLimited, programExited,
       loadingProject,
       root: rootFolder(),
+      sourceCount: project?.units.length || 0,
       sourceFile: standaloneFile,
       rooms,
       revision,
@@ -312,6 +336,7 @@ function activate(context) {
     return next;
   }
   function publishModel(next, hash, model) {
+    watchSourceFolders(next);
     if (active && active.revision !== hash) {
       debug.stopDebugging(active.session).then(undefined, fail);
       post({
@@ -324,9 +349,7 @@ function activate(context) {
     revision = hash;
     rooms = model;
     selectedObject = null;
-    captures = [];
-    run++;
-    events = [];
+    resetRecording();
     lastObserved = null;
     location = null;
     pendingEdit = null;
@@ -336,10 +359,11 @@ function activate(context) {
   }
   function setState(value) {
     state = value;
-    post({ type: 'state', state });
+    post({ type: 'state', state, traceLimited, programExited });
   }
   function trace(message) {
     if (message.type === 'limit') {
+      traceLimited = true;
       out.appendLine('Recording reached 20,000 events.');
       return;
     }
@@ -443,6 +467,7 @@ function activate(context) {
       lantern: 'lantern.c',
       haunted_dungeon: 'haunted_dungeon/haunted_dungeon.c',
       stack_tower: 'stack_tower/tower.c',
+      lantern_route: 'lantern_route/main.c',
     };
     if (!name)
       name = await window.showQuickPick(Object.keys(samples), {
@@ -456,7 +481,26 @@ function activate(context) {
       await fs.cp(file, path.join(dest, 'lantern.c'), { force: false });
     else
       await fs.cp(path.dirname(file), dest, { recursive: true, force: false });
-    await commands.executeCommand('vscode.openFolder', Uri.file(dest), false);
+    await openProjectFolder(Uri.file(dest));
+  }
+  async function openProjectFolder(uri) {
+    const folders = workspace.workspaceFolders;
+    const current = folders?.length === 1 && folders[0].uri.fsPath;
+    const target = await fs.realpath(uri.fsPath);
+    if (current && (sourcePath(current) === sourcePath(uri.fsPath) ||
+        await fs.realpath(current).catch(() => undefined) === target)) {
+      // Code-OSS only focuses the window if it already owns the selected folder.
+      if (standaloneFile) await setAnalysisTarget(undefined);
+      else await refresh();
+      if (layout.custom()) await openProjectSource();
+      else if (rooms.length) await locate(rooms.find(r => r.label === 'main') || rooms[0]);
+      post({type: 'explorerPicked'});
+      return;
+    }
+    const newWindow = workspace.getConfiguration('window').get('openFoldersInNewWindow') === 'on';
+    await commands.executeCommand('vscode.openFolder', uri, {
+      forceNewWindow: newWindow, forceReuseWindow: !newWindow,
+    });
   }
   async function showMap(configured) {
     try {
@@ -670,6 +714,7 @@ function activate(context) {
       ? await window.showSaveDialog({title: 'New file', saveLabel: 'Create file', defaultUri: base ? Uri.joinPath(base, 'untitled.c') : undefined})
       : (await window.showOpenDialog({title: 'Open file', defaultUri: base, canSelectFiles: true, canSelectFolders: false, canSelectMany: false}))?.[0];
     if (!uri || uri.scheme !== 'file') return;
+    if (!create && uri.path.endsWith('.code-workspace')) return openProjectFolder(uri);
     if (create) {
       try {
         await fs.writeFile(uri.fsPath, '', {flag: 'wx'});
@@ -759,7 +804,15 @@ function activate(context) {
     if (['editSource','sourceCursor','saveSource','recoverSource','sourceBreakpoint'].includes(m.type)) return source.handle(m);
     if (m.type === 'preference') return layout.preference(m.key,m.value);
     if (m.type === 'action') {
+      if (m.id === 'openProject') {
+        const chosen = await window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true,
+          canSelectMany: false, defaultUri: rootFolder() ? Uri.file(rootFolder()) : undefined,
+          title: 'Open project folder' });
+        if (chosen?.length) await openProjectFolder(chosen[0]);
+        return;
+      }
       if (m.id === 'openSample') return chooseSample('lantern');
+      if (m.id === 'openTrail') return chooseSample('lantern_route');
       if (m.id === 'newFile' || m.id === 'pickFile') return pickExplorerFile(m.id === 'newFile', m.folder);
       const stepCommands = { liveContinue: 'continue', liveOver: 'next', liveInto: 'stepIn', liveOut: 'stepOut' };
       if (layout.custom() && Object.hasOwn(stepCommands, m.id)) {
@@ -769,7 +822,7 @@ function activate(context) {
       }
       const actions = {
         buildProject:'boobug.build', checkMemory:'boobug.leaks',
-        openProject:'workbench.action.files.openFolder', nativeSettings:'workbench.action.openSettings',
+        nativeSettings:'workbench.action.openSettings',
         livePause:'workbench.action.debug.pause', liveContinue:'workbench.action.debug.continue',
         liveStop:'workbench.action.debug.stop', liveInto:'workbench.action.debug.stepInto',
         liveOver:'workbench.action.debug.stepOver', liveOut:'workbench.action.debug.stepOut',
@@ -968,10 +1021,8 @@ function activate(context) {
         active = record;
         consoleText = '';
         output('');
-        captures = [];
-        run++;
+        resetRecording();
         const valid = () => active === record && revision === record.revision;
-        events = [];
         lastObserved = null;
         mark(null);
         setState('launching');
@@ -995,6 +1046,7 @@ function activate(context) {
         record.end = end;
         return {
           onWillReceiveMessage(m) {
+            if (m.type === 'request' && ['terminate','disconnect'].includes(m.command)) record.stopping = true;
             if (m.type === 'request' && ['stepOut', 'next', 'stepIn', 'continue'].includes(m.command)) {
               const f = record.frame;
               record.stepOut = m.command === 'stepOut' && f?.source?.path
@@ -1006,6 +1058,8 @@ function activate(context) {
           },
           onDidSendMessage(m) {
             if (!valid()) return;
+            if (m.type === 'event' && m.event === 'exited' && Number.isInteger(m.body?.exitCode) && !record.stopping)
+              programExited = true;
             if (m.type === 'event' && m.event === 'output' && typeof m.body?.output === 'string') output(m.body.output);
             if (m.type === 'response' && m.command === 'setBreakpoints') {
               const request = breakpointRequests.get(m.request_seq);
@@ -1090,8 +1144,18 @@ function activate(context) {
       if (!editor) return;
       if (state === 'paused' && active && layout.custom() && source.inProject(editor.document))
         await layout.showPausedWorld();
-      if (!active && editor.document.uri.scheme === 'file')
+      if (!active && editor.document.uri.scheme === 'file') {
+        if (layout.custom() && panel) {
+          // Native File > Open, Finder and Quick Open deliver a native editor.
+          // Move the document into the visible dungeon before starting discovery.
+          if (!await source.open(editor.document.uri, {
+            line: editor.selection.active.line + 1, column: editor.selection.active.character + 1,
+          }, true, true)) return;
+          if (window.activeTextEditor === editor && layout.custom())
+            panel?.reveal(panel.viewColumn, false);
+        }
         await selectAnalysisFile(editor.document.fileName);
+      }
     })),
   );
   async function leaks() {
@@ -1101,9 +1165,7 @@ function activate(context) {
     await showMap();
     const controller = (scan = new AbortController());
     const initial = revision;
-    captures = [];
-    run++;
-    events = [];
+    resetRecording();
     lastObserved = null;
     mark(null);
     sync();
@@ -1116,7 +1178,13 @@ function activate(context) {
         revision,
         (m) => {
           if (revision !== initial) return;
-          if (m.type === 'state') setState(m.phase);
+          if (m.type === 'state') {
+            if (m.phase === 'ended') {
+              programExited = true; // A completed at-exit memory graph was read.
+              traceLimited = m.truncated === true;
+            }
+            setState(m.phase);
+          }
           if (m.type === 'output') { out.append(m.text); output(m.text); }
           if (m.type === 'trace')
             trace({
@@ -1170,7 +1238,7 @@ function activate(context) {
   function changed(file) {
     file = sourcePath(file);
     if (
-      !/\.[ch]$/.test(file) ||
+      !/\.[ch]$/i.test(file) ||
       !(file === standaloneFile || project?.files.includes(file) ||
         (rootFolder() && file.startsWith(rootFolder() + path.sep)))
     )
@@ -1179,7 +1247,34 @@ function activate(context) {
     clearTimeout(timer);
     timer = setTimeout(() => refresh().catch(fail), 500);
   }
+  // Code-OSS can exclude a whole workspace when an ancestor matches its
+  // watcher excludes. Still track the project's own source directories.
+  const sourceWatchers = new Map();
+  function watchSourceFolders(next) {
+    const folders = new Set([rootFolder(), ...(next?.files || []).map(file => path.dirname(file))].filter(Boolean));
+    for (const [folder, watcher] of sourceWatchers) {
+      if (folders.has(folder)) continue;
+      watcher.close();
+      sourceWatchers.delete(folder);
+    }
+    for (const folder of folders) {
+      if (sourceWatchers.has(folder)) continue;
+      try {
+        const watcher = watch(folder, {persistent:false}, (_, name) => {
+          if (name && /\.[ch]$/i.test(name)) changed(path.join(folder, name));
+        });
+        watcher.on('error', () => { watcher.close(); sourceWatchers.delete(folder); });
+        sourceWatchers.set(folder, watcher);
+      } catch (error) { out.appendLine('Source watcher: ' + error.message); }
+    }
+  }
   keep(
+    workspace.onDidChangeWorkspaceFolders(gate(async () => {
+      if (standaloneFile && workspace.getWorkspaceFolder(Uri.file(standaloneFile)))
+        await setAnalysisTarget(undefined);
+      else await refresh();
+      sync();
+    })),
     workspace.onDidChangeTextDocument((e) => {
       source.changed(e.document);
       if (!e.contentChanges.length) return;
@@ -1226,6 +1321,7 @@ function activate(context) {
     {
       dispose() {
         clearTimeout(timer);
+        for (const watcher of sourceWatchers.values()) watcher.close();
         scan?.abort();
         active?.end();
         prepared?.build.clean();
@@ -1245,7 +1341,7 @@ function activate(context) {
   async function initial() {
     await layout.migrate();
     const doc = window.activeTextEditor?.document;
-    if (doc?.uri.scheme === 'file' && doc.fileName.endsWith('.c') &&
+    if (!workspace.workspaceFolders?.length && doc?.uri.scheme === 'file' && doc.fileName.endsWith('.c') &&
         !workspace.getWorkspaceFolder(doc.uri)) standaloneFile = sourcePath(doc.fileName);
     if (layout.custom()) {
       loadingProject = Boolean(rootFolder());

@@ -97,6 +97,19 @@ module.exports = async function verify({page, f, evidence}) {
   }, n);
   const released = merged.findIndex(e => e.kind === 'free' && e.ptr === small.ptr);
   assert.ok(released > 0);
+  await seek(0);
+  await f.locator('#thread').selectOption(String(stop.thread));
+  await f.locator('#moveFilter').selectOption('recursive');
+  await f.locator('#moveNext').click();
+  await f.waitForFunction(() => document.getElementById('flowKind').textContent === 'Recurse');
+  assert.deepEqual(await f.locator('#flowRoute strong').allTextContents(), ['factorial()', 'factorial()']);
+  const recursionCursor = Number(await f.locator('#time').inputValue());
+  assert.equal(merged[recursionCursor - 1].kind, 'enter');
+  assert.equal(merged[recursionCursor - 1].thread, stop.thread);
+  await f.locator('#moveNext').click();
+  await f.locator('#moveBack').click();
+  assert.equal(Number(await f.locator('#time').inputValue()), recursionCursor);
+  await f.locator('#moveFilter').selectOption('all');
   const releaseBatch = merged.findIndex((e, i) => i > released && e.kind === 'free' && e.bytes === 0 && e.ptr !== allocs[1].ptr);
   assert.ok(releaseBatch > released);
   await seek(releaseBatch);
@@ -106,6 +119,51 @@ module.exports = async function verify({page, f, evidence}) {
   await target.waitFor({state:'hidden'});
   await seek(released);
   await target.waitFor();
+  // Observe what the shipped canvas actually paints while stepping the real trace.
+  await f.evaluate(() => {
+    window.castCaptions = new Set();
+    const paint = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
+      if (this.canvas.id === 'world' && /^(Declare |Alloc \+|Free −)/.test(text))
+        window.castCaptions.add(text);
+      return paint.call(this, text, ...args);
+    };
+    window.restoreCastProbe = () => { CanvasRenderingContext2D.prototype.fillText = paint; };
+  });
+  await f.locator('#yardClose').click();
+  await f.locator('#findRoom').click();
+  await f.locator('#functionResults button').filter({has: f.getByText('main', {exact:true})}).click();
+  const allocated = merged.findIndex(e => e.kind === 'alloc' && e.ptr === small.ptr);
+  const captureCast = async name => {
+    if (!process.env.BOOBUG_CAPTURE_DIR) return;
+    const scene = f.locator('#scene');
+    await evidence(scene, 'spell-' + name);
+    for (let i = 0; i < 10; i++) {
+      await evidence(scene, 'spell-' + name + '-' + i);
+      await page.waitForTimeout(45);
+    }
+  };
+  await seek(allocated);
+  await page.waitForTimeout(250);
+  await f.evaluate(() => window.castCaptions.clear());
+  await f.locator('#next').click();
+  await f.waitForFunction(() => window.castCaptions.has('Declare small') && window.castCaptions.has('Alloc +64 B'));
+  await captureCast('allocation');
+  await seek(released);
+  await f.locator('#next').click();
+  await f.waitForFunction(() => window.castCaptions.has('Free −64 B'));
+  await captureCast('release');
+  await seek(allocated + 1);
+  const quiet = await f.evaluate(async () => {
+    window.castCaptions.clear();
+    for (let i = 0; i < 8; i++) await new Promise(requestAnimationFrame);
+    return window.castCaptions.size === 0;
+  });
+  assert.ok(quiet, 'scrubbing restores heap state without playing historical effects');
+  await f.evaluate(() => window.restoreCastProbe());
+  console.log('Canvas effects verified: Declare small, Alloc +64 B, Free −64 B.');
+  await f.locator('#yard').click();
+  await seek(released);
   if (process.env.BOOBUG_CAPTURE_DIR) {
     const path = require('node:path');
     const fs = require('node:fs/promises');

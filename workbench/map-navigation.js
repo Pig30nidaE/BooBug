@@ -1,6 +1,7 @@
 export function navigation(map, select, setFollow) {
   const $ = (id) => document.getElementById(id);
   let districtFilter = null;
+  const sourceFile = $('roomFile');
   function close() {
     $('roomPicker').hidden = true;
     $('findRoom').setAttribute('aria-expanded', 'false');
@@ -15,13 +16,14 @@ export function navigation(map, select, setFollow) {
     const query = $('functionQuery').value.trim().toLowerCase();
     const rows = [];
     for (const r of map.rooms.values()) {
+      if (sourceFile.value && r.file !== sourceFile.value) continue;
       if (
         districtFilter != null &&
         !query &&
         map.plan?.membership.get(r.name) !== districtFilter
       )
         continue;
-      const file = r.file?.split('/').at(-1) || '';
+      const file = map.fileLabels.get(r.file) || '';
       if (!(r.label + ' ' + r.name + ' ' + file).toLowerCase().includes(query))
         continue;
       const b = document.createElement('button'),
@@ -47,12 +49,18 @@ export function navigation(map, select, setFollow) {
     $('roomPicker').hidden = false;
     $('findRoom').setAttribute('aria-expanded', 'true');
     $('functionQuery').value = '';
+    sourceFile.replaceChildren(new Option('All source files', ''));
+    for (const [file, label] of map.fileLabels)
+      sourceFile.add(new Option(label, file));
+    sourceFile.hidden = map.fileLabels.size < 2;
     results();
     $('functionQuery').focus();
   }
   $('findRoom').onclick = () => ($('roomPicker').hidden ? open(null) : close());
   $('functionQuery').oninput = results;
+  sourceFile.onchange = () => { districtFilter = null; results(); };
   $('roomPicker').onkeydown = (e) => {
+    if (e.target === sourceFile && e.key !== 'Escape') return;
     const buttons = [...$('functionResults').querySelectorAll('button')];
     const i = buttons.indexOf(document.activeElement);
     if (e.key === 'Enter' && i < 0) buttons[0]?.click();

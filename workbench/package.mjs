@@ -155,6 +155,7 @@ try {
     'examples/get_next_line',
     'examples/haunted_dungeon/haunted_dungeon.c',
     'examples/stack_tower/tower.c',
+    'examples/lantern_route',
     'node_modules/web-tree-sitter',
     'node_modules/tree-sitter-c/package.json',
     'node_modules/tree-sitter-c/tree-sitter-c.wasm',

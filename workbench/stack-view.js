@@ -160,6 +160,11 @@ export class StackView {
       summary.append(this.icon(['static','shared'].includes(v.scope) ? 'urn' : sprites[v.kind]),
         element('b', v.name), element('code', v.kind === 'array' ? v.type : v.value || 'Unavailable'));
       node.append(summary);
+      if (v.kind === 'array' && Number.isInteger(v.count)) {
+        const shared = ['static','shared'].includes(v.scope);
+        summary.append(element('small', (shared ? 'Static array' : 'Stack buffer · L' + floor.depth) +
+          ' · ' + v.count + ' contiguous cells', 'buffer-label'));
+      }
       parent.append(node);
       if (!node.open) return;
       const src = inheritedSource || (v.line ? v.file.split('/').at(-1) + ':' + v.line : 'unavailable');

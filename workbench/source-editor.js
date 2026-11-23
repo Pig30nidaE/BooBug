@@ -4,7 +4,7 @@ import 'monaco-editor/esm/vs/editor/contrib/find/browser/findController';
 import 'monaco-editor/esm/vs/editor/contrib/bracketMatching/browser/bracketMatching';
 
 const $ = (id) => document.getElementById(id);
-export function sourceEditor(send) {
+export function sourceEditor(send, onActiveFile) {
   const tabs = new Map(),
     idle = new Set();
   let editor,
@@ -100,6 +100,7 @@ export function sourceEditor(send) {
     if (tab) settled(() => send('closeSource', { file: tab.file }));
   }
   function draw() {
+    onActiveFile(active?.file);
     $('sourceTabs').replaceChildren(
       ...Array.from(tabs.values(), (tab) => {
         const button = document.createElement('button');
@@ -176,6 +177,16 @@ export function sourceEditor(send) {
   }
   function receive(m) {
     init();
+    if (m.type === 'editFailed') {
+      const tab = tabs.get(m.file);
+      if (tab) {
+        tab.pending = false;
+        tab.conflict = true;
+        activate(tab, null, true);
+        drain();
+      }
+      return;
+    }
     if (m.type === 'sourceClosed') {
       const tab = tabs.get(m.file);
       if (!tab) return;
@@ -191,6 +202,7 @@ export function sourceEditor(send) {
       }
       tab.model.dispose();
       draw();
+      drain();
       return;
     }
     let tab = tabs.get(m.file);
@@ -210,11 +222,12 @@ export function sourceEditor(send) {
         if (!painting) pump(tab);
       });
     }
-    if (m.version < tab.version) {
+    if (!m.reopened && !m.recovered && m.version < tab.version) {
       if (m.ack && tab.pending) {
         tab.pending = false;
         tab.conflict = true;
         draw();
+        drain();
       }
       return;
     }
@@ -240,15 +253,23 @@ export function sourceEditor(send) {
     }
     if (m.ack) pump(tab);
     draw();
+    drain();
+  }
+  function drain() {
     if (![...tabs.values()].some((t) => t.pending)) {
       const callbacks = [...idle];
       idle.clear();
-      if (![...tabs.values()].some((t) => t.conflict))
-        callbacks.forEach((fn) => fn());
+      callbacks.forEach(fn => settled(fn));
     }
   }
   function settled(fn) {
-    if ([...tabs.values()].some((t) => t.conflict)) return;
+    const conflict = [...tabs.values()].find(tab => tab.conflict);
+    if (conflict) {
+      activate(conflict, null, true);
+      $('recoverSource').focus();
+      $('sourceSync').textContent = 'Recover this edit before continuing';
+      return;
+    }
     if ([...tabs.values()].some((t) => t.pending)) idle.add(fn);
     else fn();
   }

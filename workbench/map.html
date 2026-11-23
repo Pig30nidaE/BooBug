@@ -82,7 +82,7 @@
               data-icon="heap"
               data-tip="Inspect memory allocations"
             >
-              Graveyard</button
+              Graveyard <output id="yardTotal"></output></button
             ><button id="stackToggle" aria-expanded="false" aria-controls="stackTower" data-icon="stack" data-tip="Inspect thread stack">Stack</button
             ><span class="tool-rule"></span
             ><button
@@ -113,6 +113,7 @@
             </button>
             <button id="findRoom" aria-expanded="false">Find function</button>
             <section id="roomPicker" hidden>
+              <select id="roomFile" aria-label="Filter functions by source file" hidden></select>
               <input
                 type="search"
                 id="functionQuery"
@@ -167,6 +168,7 @@
               <section id="stackObjects" aria-label="Frame objects"></section></div>
           </aside>
           <div id="yardNav" class="card" hidden>
+            <button id="yardClose" class="icon-button" aria-label="Close graveyard" data-icon="close"></button>
             <span id="plots"></span
             ><button id="yardPrev" aria-label="Previous graveyard page">
               ‹</button
@@ -205,13 +207,28 @@
             <span class="portal-mark"><img src="{{MARK}}" alt="" /></span>
             <h1 id="emptyTitle">Open a C project</h1>
             <div class="empty-actions">
+              <button id="browseCurrent" hidden>Browse this folder</button>
+              <button id="openFile" data-icon="openFile">Open file…</button>
               <button id="openProject" class="primary" data-icon="files">
                 Open folder…
               </button>
               <button id="openSample">Try Lantern</button>
+              <button id="openTrail" title="Follow calls across three C files and find the unfreed lantern">Try multi-file dungeon</button>
             </div>
           </section>
         </main>
+        <aside id="memoryLedger" aria-label="Heap allocations" hidden></aside>
+        <section id="callFlow" aria-label="Function call path" hidden>
+          <div class="flow-label"><strong id="flowKind"></strong><button id="flowMeta" title="Inspect the call stack at this transition"></button></div>
+          <div id="flowRoute" aria-label="Functions on this path"></div>
+          <div id="flowSteps" hidden>
+            <select id="moveFilter" aria-label="Which transitions to step through" title="Which transitions to step through">
+              <option value="all">All calls</option><option value="files">File crossings</option><option value="recursive">Recursion</option>
+            </select>
+            <button id="moveBack" aria-label="Previous matching transition" title="Previous matching transition">‹</button>
+            <button id="moveNext" aria-label="Next matching transition" title="Next matching transition">›</button>
+          </div>
+        </section>
         <div class="world-strip">
           <div class="selected">
             <span id="selected">Dungeon</span>

@@ -835,6 +835,11 @@ button.layout-option {
 .empty-state h1 {
   font-size: 22px;
 }
+.empty-actions {
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 0 8px;
+}
 #tooltip {
   position: fixed;
   z-index: 15;

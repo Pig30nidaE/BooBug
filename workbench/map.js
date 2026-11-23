@@ -1,4 +1,7 @@
 import { StackView, referencesTo } from './stack-view.js';
+import { CallFlow } from './call-flow.js';
+import { MemoryView } from './memory-view.js';
+import './call-flow.css';
 import { navigation } from './map-navigation.js';
 import { Transport } from './transport.js';
 import { workbench } from './shell.js';
@@ -17,7 +20,9 @@ let events = [],
   recordingId = '',
   roomForMenu,
   mode = 'live';
+let traceLimited = false, programExited = false;
 const map = new Dungeon($('world'), {
+  manualCamera() { if (map.wasFollowing) setFollow(false); },
   district(i) {
     nav.district(i);
   },
@@ -142,6 +147,7 @@ function select(fn) {
   $('selected').title = r.file;
   $('request').disabled = false;
   members(r);
+  scheduleInsights();
 }
 function breaks(items) {
   map.fileBreakpoints.clear();
@@ -205,7 +211,62 @@ function stackPosition() {
     selectThread: id => transport.selectThread(id)};
 }
 const stack = new StackView(map, send, stackPosition, icon);
+$('thread').addEventListener('change', scheduleInsights);
+const flow = new CallFlow(map, icon, move => {
+  if (!move || !transport.record) return;
+  transport.seekRaw(move.at, move.thread);
+}, openAt, move => {
+  if (!move) return;
+  if (transport.record) flow.jump(move);
+  $('yardClose').click();
+  stack.thread = move.thread;
+  stack.open(true);
+});
+function openAt(fn, line) {
+  if (!map.rooms.has(fn)) return;
+  select(fn);
+  setFollow(false);
+  map.focusRoom(fn);
+  send('definition', {fn, line});
+}
+const memory = new MemoryView($('memoryLedger'), {
+  canSeek: () => !!transport.record,
+  seek: cursor => transport.seekRaw(cursor, events[cursor - 1]?.thread),
+  focus(row) {
+    const h = map.heap.get(row.ptr);
+    if (h?.number !== row.number) return;
+    map.inspectHeap(h.page);
+    setFollow(false);
+    showBubble({type: 'heap', fn: h.fn, event: h});
+    yardStatus();
+  },
+  source(file, line) {
+    const room = [...map.rooms.values()].find(r => r.file === file && !r.scope && r.start <= line && line <= r.end);
+    if (room) openAt(room.name, line);
+  },
+});
+let insightFrame;
+function scheduleInsights() {
+  if (insightFrame) return;
+  insightFrame = requestAnimationFrame(() => {
+    insightFrame = null;
+    const {cursor} = stackPosition();
+    const thread = transport.active ? transport.thread
+      : state === 'paused' ? (liveCapture?.thread ?? map.focusThread)
+      : transport.thread ?? map.tracked ?? map.location?.thread ?? map.focusThread;
+    flow.render(stack.calls, cursor, thread, !!transport.record, events.length > 0);
+    map.callRouteMoving = transport.active ? transport.playing : state === 'running';
+    const open = memory.summary(cursor);
+    $('yardTotal').textContent = open.count ? open.bytes + ' B' : '';
+    $('yard').title = open.count + ' recorded allocations open · ' + open.bytes + ' bytes';
+    const atEnd = state === 'ended' && (!transport.active || transport.cursor === transport.record.events.length);
+    map.atRecordedExit = atEnd && programExited && !traceLimited;
+    if (!$('memoryLedger').hidden) memory.render(cursor, atEnd && programExited,
+      traceLimited || (atEnd && !programExited));
+  });
+}
 function yardStatus() {
+  scheduleInsights();
   const pages = Math.max(1, Math.ceil(map.nextSlot / 8));
   $('plots').textContent =
     map.heap.size + ' occupied · ' + (map.heapPage + 1) + ' / ' + pages + ' · scaled plots';
@@ -235,7 +296,7 @@ function bubbleFacts() {
     ':' +
     (variable?.line || event?.line || room.start);
   $('sourceRef').title = room.file + ' · ' + revision;
-  let facts = '';
+  let facts = '', observed;
   $('objectMeta').textContent = '';
   if (event) {
     const current = map.heap.get(event.ptr);
@@ -281,7 +342,7 @@ function bubbleFacts() {
     const stop = stackPosition().capture;
     const frame = stop?.inspection.stack.find(f => (f.fn === fn || room.scope) &&
       f.items?.some(v => v.name === variable.name && v.file === room.file && v.line === variable.line));
-    const observed = frame?.items.find(v => v.name === variable.name && v.line === variable.line);
+    observed = frame?.items.find(v => v.name === variable.name && v.line === variable.line);
     const value = observed?.value ?? reading?.values?.[variable.name];
     facts =
       value !== undefined
@@ -297,9 +358,17 @@ function bubbleFacts() {
   $('facts').textContent = facts;
   const cells = [];
   if (variable?.array) {
-    const bound = variable.array.count || Number(variable.array.bound),
+    const bound = observed?.count ?? (variable.array.count || Number(variable.array.bound)),
       n = Number.isInteger(bound) && bound > 0 ? Math.min(bound, 12) : 0;
-    for (let i = 0; i < n; i++) cells.push('[' + i + ']');
+    const values = new Map(Object.values(observed?.pages || {}).flat().map(cell => [cell.name, cell.value]));
+    for (let i = 0; i < n; i++) {
+      const index = '[' + i + ']';
+      cells.push(values.has(index) ? index + ' ' + values.get(index) : index);
+    }
+    const storage = ['static','global'].includes(variable.kind) || room.scope ? 'Static storage' : 'Stack buffer';
+    $('objectMeta').textContent = (observed ? storage : storage + ' declaration') +
+      (bound ? ' · ' + bound + ' contiguous cells' : '') +
+      ($('objectMeta').textContent ? ' · ' + $('objectMeta').textContent : '');
     if (variable.fields)
       $('facts').textContent += ' · ' + variable.fields.join(', ');
     if (!n || bound > n)
@@ -334,6 +403,7 @@ function showBubble(h) {
   )
     $('instruction').value = '';
   selection = h;
+  if (h.type === 'heap') memory.select(h.event.number);
   map.pointer = null;
   $('bubble').hidden = false;
   bubbleFacts();
@@ -364,8 +434,15 @@ $('yard').onclick = () => {
   map.inspectHeap();
   setFollow(false);
   $('yardNav').hidden = false;
+  $('memoryLedger').hidden = false;
   yardStatus();
 };
+$('yardClose').onclick = () => {
+  $('memoryLedger').hidden = $('yardNav').hidden = true;
+};
+$('stackToggle').addEventListener('click', () => {
+  if (!$('stackTower').hidden) $('yardClose').click();
+});
 $('yardPrev').onclick = () => {
   map.inspectHeap(map.heapPage - 1);
   yardStatus();
@@ -404,6 +481,7 @@ function phase() {
   ].includes(state);
 }
 function mark(point) {
+  scheduleInsights();
   shell.source.mark(point);
   map.location = point;
   if (!point) {
@@ -426,7 +504,7 @@ $('overview').onclick = () => {
   setFollow(false);
   map.userCamera = false;
   map.fit(true);
-  $('yardNav').hidden = true;
+  $('yardClose').click();
 };
 $('in').onclick = () => {
   setFollow(false);
@@ -453,6 +531,7 @@ $('bp').onclick = () => {
 };
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    $('yardClose').click();
     stack.open(false);
     $('closeBubble').click();
     if (!$('browser').hidden) explorer.close();
@@ -514,6 +593,8 @@ window.addEventListener('message', async ({ data: m }) => {
   if (m.type === 'atlas') {
     map.atlas = m.atlas;
     await map.image.decode();
+    flow.key = null;
+    scheduleInsights();
     $('legend').replaceChildren();
     for (const [key, title] of Object.entries(legend)) {
       const span = document.createElement('span');
@@ -525,8 +606,11 @@ window.addEventListener('message', async ({ data: m }) => {
     return;
   }
   if (m.type === 'model') {
+    programExited = m.programExited === true;
+    traceLimited = m.traceLimited === true;
     transport.reset();
     captures = m.captures || [];
+    if (recordingId !== m.run || revision !== m.revision) $('yardClose').click();
     recordingId = m.run;
     mode = 'live';
     selection = null;
@@ -538,6 +622,7 @@ window.addEventListener('message', async ({ data: m }) => {
     breaks(m.breakpoints);
     select(m.selected);
     events = m.events;
+    memory.reset(events);
     liveCapture = m.state === 'paused' ? captures.find(s => s.stopId === m.liveStop) : null;
     stack.reset(events);
     for (const e of events) map.observe(e, { seek: true });
@@ -549,7 +634,7 @@ window.addEventListener('message', async ({ data: m }) => {
         local: true,
         name: m.location.fn,
         line: m.location.line,
-      });
+      }, { seek: true });
     mark(m.location);
     if (['ended', 'error'].includes(state)) {
       transport.load(events, captures);
@@ -568,6 +653,8 @@ window.addEventListener('message', async ({ data: m }) => {
     phase();
   }
   if (m.type === 'state') {
+    programExited = m.programExited === true;
+    traceLimited = m.traceLimited === true;
     state = m.state;
     liveCapture = null;
     stack.render();
@@ -585,6 +672,7 @@ window.addEventListener('message', async ({ data: m }) => {
   }
   if (m.type === 'trace') {
     events.push(...m.events);
+    memory.append(m.events);
     stack.calls.append(m.events);
     stack.render();
     for (const e of m.events) map.observe(e);

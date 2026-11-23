@@ -44,7 +44,18 @@ function installIcons() {
 }
 export function workbench(send, inspectFrame) {
   installIcons();
-  const source = sourceEditor(send);
+  let projectRoot, activeFile;
+  function showLooseFile() {
+    if (projectRoot) return;
+    const name = activeFile?.split('/').pop();
+    $('projectName').textContent = name || 'Files';
+    $('emptyTitle').textContent = name ? 'Editing ' + name : 'Open a C project';
+  }
+  const source = sourceEditor(send, file => {
+    if (activeFile === file) return;
+    activeFile = file;
+    showLooseFile();
+  });
   let share = 60,
     allBreaks = [],
     lastPhase;
@@ -72,6 +83,8 @@ export function workbench(send, inspectFrame) {
     }
   };
   $('resetSplit').onclick = () => split(60, true);
+  $('browseCurrent').onclick = () => $('files').click();
+  $('openFile').onclick = () => send('action', {id: 'pickFile'});
   function font(size) {
     $('editorSize').value = size;
     $('editorSizeValue').textContent = size + ' px';
@@ -87,6 +100,7 @@ export function workbench(send, inspectFrame) {
   for (const id of [
     'openProject',
     'openSample',
+    'openTrail',
     'buildProject',
     'liveInto',
     'liveOver',
@@ -103,7 +117,7 @@ export function workbench(send, inspectFrame) {
         if (id === 'buildProject') $('closeFiles').click();
         send('action', { id });
       };
-      if (id === 'buildProject' || id === 'checkMemory') source.settled(act);
+      if (['buildProject', 'checkMemory', 'openProject', 'openSample', 'openTrail'].includes(id)) source.settled(act);
       else act();
     };
   $('layout').onclick = () => $('settings').showModal();
@@ -204,7 +218,7 @@ export function workbench(send, inspectFrame) {
     );
   }
   function receive(m) {
-    if (['source', 'sourceLocation', 'sourceClosed'].includes(m.type)) source.receive(m);
+    if (['source', 'sourceLocation', 'sourceClosed', 'editFailed'].includes(m.type)) source.receive(m);
     if (m.type === 'layout') {
       document.body.dataset.layout = m.value;
       $('layoutMode').value = m.value;
@@ -221,14 +235,17 @@ export function workbench(send, inspectFrame) {
       requestAnimationFrame(() => requestAnimationFrame(() => send('workspacePainted')));
     }
     if (m.type === 'model') {
+      projectRoot = m.root;
       const project = m.root?.split('/').pop();
       $('explorerRoot').textContent = project || 'Project files';
       $('projectName').textContent = m.sourceFile?.split('/').pop() || project || 'Files';
       $('emptyProject').querySelector('.empty-actions').hidden = m.loadingProject;
-      $('emptyTitle').textContent = m.loadingProject ? 'Opening project…' : project
-        ? 'No C files in this folder'
+      $('browseCurrent').hidden = !project;
+      $('emptyTitle').textContent = m.loadingProject ? 'Opening ' + (project || 'project') + '…' : project
+        ? (m.sourceCount ? 'No mapped functions in ' : 'No C sources in ') + project
         : 'Open a C project';
       $('emptyProject').hidden = m.rooms.length > 0;
+      showLooseFile();
       $('worldSummary').textContent =
         m.rooms.filter((r) => !r.scope).length + ' functions' +
         (m.sourceFile ? ' · ' + m.sourceFile.split('/').pop() : '');
