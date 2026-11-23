@@ -86,6 +86,14 @@ export interface SkipTarget {
 
 export type SleepReason = 'input' | 'external' | 'caller' | 'condition' | 'skipped';
 
+/** What a function promises to its callers (LLM inference). Callers depend on this, not on the body. */
+export interface FunctionSummary {
+  returns: string;
+  params: string[];
+  effects: string[];
+  mayReturnNull: boolean;
+}
+
 export interface StatementView {
   location: CodeLocation;
   vars: Record<string, Value>;
@@ -108,7 +116,11 @@ export interface RoomView {
   verification: { status: 'pending' | 'running' | 'done' | 'skipped'; match: number; mismatch: number; unreached: number };
   snapshots: Snapshot[];
   description?: { text: string; source: 'estimated' };
+  /** LLM summary of the function (estimated). */
+  summary?: FunctionSummary;
   wake?: { hint: string; source: 'estimated' };
+  /** The program input the LLM assumed for this room (estimated). */
+  assumedInput?: string;
   progress?: { label: string; count: number; total?: number };
   activity?: {
     lastAt: number;
