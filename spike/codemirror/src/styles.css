@@ -45,7 +45,7 @@ body {
 
 .panes {
   display: grid;
-  grid-template-columns: 1fr 660px;
+  grid-template-columns: 770px 1fr;
   gap: 10px;
   flex: 1;
   min-height: 0;

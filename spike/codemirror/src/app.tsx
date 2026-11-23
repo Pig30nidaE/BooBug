@@ -157,13 +157,6 @@ export function App() {
 
       <main className="panes">
         <section className="pane">
-          <Editor
-            initialText={EXAMPLE_SOURCE}
-            highlightLine={highlightLine}
-            onChange={setEditorText}
-          />
-        </section>
-        <section className="pane">
           <MapView rooms={rooms} snapshot={current} onDrawn={onDrawn} onScene={onScene} />
           <ul className="frames" data-testid="frames">
             {current.frames.map((frame, i) => (
@@ -176,6 +169,13 @@ export function App() {
               </li>
             ))}
           </ul>
+        </section>
+        <section className="pane">
+          <Editor
+            initialText={EXAMPLE_SOURCE}
+            highlightLine={highlightLine}
+            onChange={setEditorText}
+          />
         </section>
       </main>
     </div>
