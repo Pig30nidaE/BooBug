@@ -46,8 +46,8 @@
 
 ### Day 1 (2026-11-24)
 
-- [ ] 1. 뼈대·설치 (예산 1.0시간)
-  - [ ] 1.1 브랜치, pnpm, 라이브러리 승인 확인
+- [x] 1. 뼈대·설치 (예산 1.0시간)
+  - [x] 1.1 브랜치, pnpm, 라이브러리 승인 확인
     - `git status`로 작업 트리를 확인하고 main에서 `feat/codemirror-spike` 브랜치를 만든다. 이미 있으면 그 브랜치로 옮긴다.
     - `pnpm -v`로 확인한다. 없으면 **사람에게 먼저 묻고** 승인되면 `corepack enable pnpm` 또는 `npm i -g pnpm`으로 설치한다. 거절되면 이 작업을 멈추고 사람에게 알린다.
     - `npm view`로 `vite`, `react`, `react-dom`, `typescript`, `phaser`, `codemirror`, `@codemirror/state`, `@codemirror/view`의 최신 버전을 다시 확인한다.
@@ -56,7 +56,7 @@
     - 승인 결과와 선택한 폴백을 작업 1.3의 `results.md`에 적을 수 있게 메모해 둔다.
     - _Requirements: 1.4, 1.5, 1.7, 10.8_
 
-  - [ ] 1.2 프로젝트 뼈대 만들기
+  - [x] 1.2 프로젝트 뼈대 만들기
     - `spike/codemirror/package.json`(scripts: `dev`, `build`, `test`, `typecheck`), `tsconfig.json`(`strict`, `noEmit`, `allowImportingTsExtensions`, `verbatimModuleSyntax`, `erasableSyntaxOnly`), `vite.config.ts`, `index.html`, `src/main.tsx`(빈 React 화면)을 만든다.
     - `spike/codemirror/.gitignore`에 `node_modules`, `dist`를 적는다. 루트 `.gitignore`는 고치지 않는다.
     - 승인된 라이브러리와 폴백 결정에 따라 의존성을 설치하고 `pnpm-lock.yaml`을 `spike/codemirror/` 안에만 둔다. 루트에 lockfile이 생기면 커밋에서 뺀다.
@@ -64,7 +64,7 @@
     - `pnpm exec tsc --noEmit`이 통과하고 `pnpm dev`가 빈 화면을 띄우는지 확인한다. clang, LLDB, Electron은 쓰지 않는다.
     - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.6, 1.8, 2.1, 2.2, 2.3, 11.7_
 
-  - [ ] 1.3 `results.md` 뼈대와 Hour_Log 시작
+  - [x] 1.3 `results.md` 뼈대와 Hour_Log 시작
     - `.kiro/specs/codemirror-spike/results.md`를 만든다. 맨 앞 결론 표(기준 1–5, 아직 비어 있음), 기준 5개의 빈 절, "결정 영향" 절, "결정된 항목 처리" 절, Hour_Log 표(작업, 시작, 끝, 걸린 시간, 계획 시간, 비고)를 둔다.
     - 설치부터 첫 화면까지 걸린 시간(`time pnpm install`, `ready in … ms`, 스톱워치)과 사용한 명령 목록을 적는다. 승인 결과와 폴백 선택도 적는다.
     - 이 작업까지의 시간을 Hour_Log에 더하고 작업 1을 커밋한다 (`chore(spike): scaffold vite react project`).
