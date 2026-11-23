@@ -17,7 +17,12 @@ const { createMemoryStore } = require('./execution/cache.cjs');
 /** @typedef {import('../contracts/room-state').PromptBlock} PromptBlock */
 /** @typedef {import('../contracts/room-state').ModelAdapter} ModelAdapter */
 
-const PROMPT_VERSION = 'room-state/1';
+const PROMPT_VERSION = 'room-state/2';
+const MAX_INPUT = 4096;
+// Functions that read program input directly. Only these depend on the input in the cache key;
+// the others see the input through their entry state.
+const INPUT_CALLS = new Set(['read', 'scanf', 'fscanf', 'fgets', 'getline', 'getchar', 'fgetc', 'getc', 'fread', 'recv', 'recvfrom']);
+const readsInput = (u) => u.name === 'main' || u.calls.some((c) => INPUT_CALLS.has(c));
 const HEAP_STATUS = new Set(['allocated', 'freed', 'leaked', 'unknown']);
 const CONTAINERS = new Set([
   'translation_unit',
@@ -280,18 +285,25 @@ When a value depends on the caller, say so in words, for example "n (argument, u
 A state is the state right after the statement runs.
 Answer with JSON only, in this shape:
 {"summary":{"returns":"text","params":["text"],"effects":["text"],"mayReturnNull":false},
- "states":{"<statement id>":{"vars":{"name":"value"},"heap":[{"name":"buf","status":"allocated","bytes":"n"}],"note":"text"}}}
+ "states":{"<statement id>":{"vars":{"name":"value"},"heap":[{"name":"buf","status":"allocated","bytes":"n"}],"note":"text"}},
+ "wake":"what must change (input, code or callers) for this function to run, or null if it runs as is",
+ "input":"the program input you assumed, in a few words, or null"}
 heap status is one of: allocated, freed, leaked, unknown.
 Give states only for the statement ids listed in ASK. Statements in KNOWN are already done; keep them consistent.
-If PREVIOUS SUMMARY is given and the function still behaves the same for its callers, return that summary unchanged.`;
+If PREVIOUS SUMMARY is given and the function still behaves the same for its callers, return that summary unchanged.
+If PROGRAM INPUT is given, assume the program reads exactly that input.`;
 
 /** @returns {PromptBlock[]} Stable parts first so a provider can cache them. */
-function buildPrompt(u, deps, units, groupMembers, ask, known, previousSummary) {
+function buildPrompt(u, deps, units, groupMembers, ask, known, previousSummary, input) {
   const blocks = [{ role: 'system', text: SYSTEM, cache: true }];
   if (deps.types.length)
     blocks.push({ role: 'user', text: 'TYPES:\n' + deps.types.map(([, t]) => t).join('\n') });
   if (deps.globals.length)
     blocks.push({ role: 'user', text: 'GLOBALS AND MACROS:\n' + deps.globals.map(([, t]) => t).join('\n') });
+  if (input !== undefined) {
+    const shown = input.length > MAX_INPUT ? input.slice(0, MAX_INPUT) + `\n[... ${input.length - MAX_INPUT} more characters]` : input;
+    blocks.push({ role: 'user', text: 'PROGRAM INPUT (stdin):\n' + shown });
+  }
   const calleeText = deps.callees.map((c) =>
     groupMembers.has(c.id)
       ? `${c.name}() (calls back into this function):\n${units.fns.get(c.id).source}`
@@ -347,6 +359,8 @@ function parseAnswer(raw, ask) {
   return {
     summary: { returns: s.returns, params, effects, mayReturnNull: s.mayReturnNull },
     states,
+    wake: typeof data.wake === 'string' && data.wake.trim() ? data.wake.trim() : null,
+    input: typeof data.input === 'string' && data.input.trim() ? data.input.trim() : null,
   };
 }
 
@@ -387,7 +401,7 @@ function createRoomStateEngine({ model, modelId = 'unknown', providerId = 'unkno
     return job;
   }
 
-  async function infer(u, deps, depsHash, units, members, project) {
+  async function infer(u, deps, depsHash, units, members, project, input) {
     const record = await store.functionRecord(u.id);
     const prevResult = record ? await store.getInference(record.key) : undefined;
     /** @type {Record<string, StatementState>} */
@@ -401,7 +415,7 @@ function createRoomStateEngine({ model, modelId = 'unknown', providerId = 'unkno
         if (s.top < k && prevResult.states[s.id]) known[s.id] = prevResult.states[s.id];
     }
     const ask = u.statements.filter((s) => !known[s.id]).map((s) => s.id);
-    const blocks = buildPrompt(u, deps, units, members, ask, known, prevResult?.summary);
+    const blocks = buildPrompt(u, deps, units, members, ask, known, prevResult?.summary, deps.input ? input : undefined);
     // First analysis of this function: let the model read the project files for context.
     let workspace;
     if (!record) {
@@ -423,7 +437,7 @@ function createRoomStateEngine({ model, modelId = 'unknown', providerId = 'unkno
     }
     const answer = parseAnswer(raw, ask);
     if (!answer) return { error: `The model answer for ${u.name}() had the wrong shape.` };
-    const result = { summary: answer.summary, states: { ...known, ...answer.states } };
+    const result = { summary: answer.summary, states: { ...known, ...answer.states }, wake: answer.wake, input: answer.input };
     await store.putInference(key(u, depsHash), u.id, result, { provider: providerId, model: modelId }, {
       headHash: u.headHash,
       depsHash,
@@ -438,9 +452,11 @@ function createRoomStateEngine({ model, modelId = 'unknown', providerId = 'unkno
    * @param {{ file: string, text: string }[]} project
    * @param {string} roomId `<file>::<function>`
    * @param {string} [revision]
+   * @param {{ input?: string }} [options] input: the program's stdin, given to functions that read input
    * @returns {Promise<RoomState>}
    */
-  async function stateFor(project, roomId, revision = '') {
+  async function stateFor(project, roomId, revision = '', options = {}) {
+    const input = typeof options.input === 'string' ? options.input : undefined;
     const fail = (reason) => ({
       room: roomId,
       revision,
@@ -469,10 +485,11 @@ function createRoomStateEngine({ model, modelId = 'unknown', providerId = 'unkno
           );
         }
         deps.callees.sort((a, b) => a.id.localeCompare(b.id));
+        if (input !== undefined && readsInput(u)) deps.input = sha(input);
         const depsHash = sha(stable(deps));
         const k = key(u, depsHash);
         if (!inflight.has(k) && !(await store.getInference(k))) fresh = true;
-        const r = await once(k, () => infer(u, deps, depsHash, units, members, project));
+        const r = await once(k, () => infer(u, deps, depsHash, units, members, project, input));
         if (r.error) return fail(r.error);
         summaries.set(u.id, r.summary);
         if (u === target) result = r;
@@ -484,6 +501,8 @@ function createRoomStateEngine({ model, modelId = 'unknown', providerId = 'unkno
       source: 'llm',
       status: 'ready',
       summary: result.summary,
+      wake: result.wake ?? null,
+      input: result.input ?? null,
       statements: target.statements.map(({ id, line, endLine }) =>
         result.states[id] ? { id, line, endLine, state: result.states[id] } : { id, line, endLine },
       ),

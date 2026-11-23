@@ -222,3 +222,56 @@ test('files are readable only on the first analysis of a function', async () => 
   assert.ok(!later.asked[0].blocks.some((b) => b.text.startsWith('WORKSPACE:')));
   assert.deepEqual(later.asked[0].ask, ['3']);
 });
+
+const READER = `#include <stdio.h>
+static int parse(int c)
+{
+	return c - '0';
+}
+static void rare(void)
+{
+	puts("rare");
+}
+int main(void)
+{
+	int c = getchar();
+	int v = parse(c);
+	if (v > 8)
+		rare();
+	return v;
+}
+`;
+
+test('the input goes only to functions that read it, and is part of their cache key', async () => {
+  const model = fakeModel();
+  const engine = createRoomStateEngine({ model });
+  await engine.stateFor(project(READER), room('main'), 'r', { input: '3' });
+  const withInput = model.asked.filter((a) => a.blocks.some((b) => b.text.startsWith('PROGRAM INPUT')));
+  assert.deepEqual(withInput.map((a) => a.fn), ['main']);
+  // A new input asks main again but not parse, whose code does not read input.
+  const before = model.asked.length;
+  await engine.stateFor(project(READER), room('main'), 'r', { input: '9' });
+  assert.deepEqual(model.asked.slice(before).map((a) => a.fn), ['main']);
+  // Without an input nothing about input reaches the prompt.
+  const plain = fakeModel();
+  await createRoomStateEngine({ model: plain }).stateFor(project(READER), room('main'));
+  assert.ok(!plain.asked.some((a) => a.blocks.some((b) => b.text.startsWith('PROGRAM INPUT'))));
+});
+
+test('a long input is cut in the prompt', async () => {
+  const model = fakeModel();
+  await createRoomStateEngine({ model }).stateFor(project(READER), room('main'), 'r', { input: 'x'.repeat(5000) });
+  const block = model.asked.at(-1).blocks.find((b) => b.text.startsWith('PROGRAM INPUT'));
+  assert.match(block.text, /\[\.\.\. 904 more characters\]$/);
+});
+
+test('wake and input from the answer are kept; missing ones become null', async () => {
+  const text = 'void f(void)\n{\n}\n';
+  const answer = (extra) => ({ async complete() { return JSON.stringify({ summary: SUMMARY, states: {}, ...extra }); } });
+  const woke = await createRoomStateEngine({ model: answer({ wake: ' Call f() from main. ', input: 'none' }) }).stateFor([{ file: FILE, text }], room('f'));
+  assert.equal(woke.wake, 'Call f() from main.');
+  assert.equal(woke.input, 'none');
+  const bare = await createRoomStateEngine({ model: answer({ wake: 7 }) }).stateFor([{ file: FILE, text }], room('f'));
+  assert.equal(bare.wake, null);
+  assert.equal(bare.input, null);
+});
