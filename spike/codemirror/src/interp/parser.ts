@@ -42,7 +42,22 @@ const UNSUPPORTED_KEYWORDS = new Set([
   'sizeof',
 ]);
 const TWO_CHAR_SYMBOLS = new Set(['<=', '>=', '==', '!=']);
-const ONE_CHAR_SYMBOLS = new Set(['(', ')', '{', '}', ';', ',', '=', '+', '-', '*', '/', '%', '<', '>']);
+const ONE_CHAR_SYMBOLS = new Set([
+  '(',
+  ')',
+  '{',
+  '}',
+  ';',
+  ',',
+  '=',
+  '+',
+  '-',
+  '*',
+  '/',
+  '%',
+  '<',
+  '>',
+]);
 const COMPARE_OPS = new Set(['<', '<=', '>', '>=', '==', '!=']);
 const BUILTINS = new Set(['malloc', 'free']);
 
@@ -389,7 +404,9 @@ class Parser {
 function collectCalls(stmts: Stmt[], out: { call: CallExpr; place: 'rhs' | 'stmt' }[]): void {
   for (const stmt of stmts) {
     if (stmt.kind === 'call') out.push({ call: stmt.call, place: 'stmt' });
-    if (stmt.kind === 'decl' && stmt.init.kind === 'call') out.push({ call: stmt.init, place: 'rhs' });
+    if (stmt.kind === 'decl' && stmt.init.kind === 'call') {
+      out.push({ call: stmt.init, place: 'rhs' });
+    }
     if (stmt.kind === 'assign' && stmt.value.kind === 'call') {
       out.push({ call: stmt.value, place: 'rhs' });
     }

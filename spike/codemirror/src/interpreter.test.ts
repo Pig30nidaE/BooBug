@@ -89,7 +89,10 @@ test('interpreter modules import no UI or Node code', () => {
   assert.deepEqual(files.sort(), ['interpreter.ts', 'parser.ts', 'types.ts']);
   for (const name of files) {
     const text = readFileSync(new URL(name, dir), 'utf8');
-    assert.doesNotMatch(text, /from '(react|react-dom|phaser|codemirror|@codemirror\/[a-z]+|node:[a-z]+)'/);
+    assert.doesNotMatch(
+      text,
+      /from '(react|react-dom|phaser|codemirror|@codemirror\/[a-z]+|node:[a-z]+)'/,
+    );
   }
 });
 
@@ -144,7 +147,9 @@ test('Property 2: log steps are numbered and only the last is not running', () =
       });
       const last = log[log.length - 1];
       assert.notEqual(last.status, 'running');
-      if (log.length === MAX_STEPS + 1) assert.match(last.error?.message ?? '', /Step limit exceeded/);
+      if (log.length === MAX_STEPS + 1) {
+        assert.match(last.error?.message ?? '', /Step limit exceeded/);
+      }
     }),
     RUNS,
   );

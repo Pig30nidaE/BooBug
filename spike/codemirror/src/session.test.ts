@@ -165,7 +165,8 @@ test('validateSnapshot names a function on the stack that was deleted (9.7)', ()
 });
 
 test('resume after a line added at the end of a loop body matches a fresh run', () => {
-  const base = 'int main() {\n  int i = 0;\n  while (i < 3) {\n    i = i + 1;\n  }\n  return i;\n}\n';
+  const base =
+    'int main() {\n  int i = 0;\n  while (i < 3) {\n    i = i + 1;\n  }\n  return i;\n}\n';
   const full = ctrl.runToEnd(open(base));
   const edited = insertLine(base, 5, '    i = i + 2;');
   const { session, report } = resumeOk(full, edited);
@@ -214,21 +215,25 @@ function openParsed(source: string): Session | null {
 test('Property 6: any select sequence returns log[m] by reference without stepping', () => {
   const counter = countingController();
   fc.assert(
-    fc.property(sourceArb, fc.array(fc.integer({ min: -5, max: 12_000 }), { minLength: 1 }), (source, picks) => {
-      const opened = counter.ctrl.createSession(source);
-      fc.pre(opened.ok);
-      if (!opened.ok) return;
-      const full = counter.ctrl.runToEnd(opened.value);
-      const before = counter.calls();
-      let s = full;
-      for (const n of picks) {
-        s = counter.ctrl.select(s, n);
-        const expected = Math.min(Math.max(n, 0), full.log.length - 1);
-        assert.equal(s.selected, expected);
-        assert.equal(s.log[s.selected], full.log[expected]);
-      }
-      assert.equal(counter.calls(), before);
-    }),
+    fc.property(
+      sourceArb,
+      fc.array(fc.integer({ min: -5, max: 12_000 }), { minLength: 1 }),
+      (source, picks) => {
+        const opened = counter.ctrl.createSession(source);
+        fc.pre(opened.ok);
+        if (!opened.ok) return;
+        const full = counter.ctrl.runToEnd(opened.value);
+        const before = counter.calls();
+        let s = full;
+        for (const n of picks) {
+          s = counter.ctrl.select(s, n);
+          const expected = Math.min(Math.max(n, 0), full.log.length - 1);
+          assert.equal(s.selected, expected);
+          assert.equal(s.log[s.selected], full.log[expected]);
+        }
+        assert.equal(counter.calls(), before);
+      },
+    ),
     RUNS,
   );
 });

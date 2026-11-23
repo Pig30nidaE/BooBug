@@ -18,7 +18,11 @@ const COLORS = {
   item: 0x9aa4b5,
   leak: 0xd64545,
 };
-const TEXT_STYLE = { fontFamily: 'ui-monospace, Menlo, monospace', fontSize: '14px', color: '#e8ecf3' };
+const TEXT_STYLE = {
+  fontFamily: 'ui-monospace, Menlo, monospace',
+  fontSize: '14px',
+  color: '#e8ecf3',
+};
 
 function roomOrigin(col: number, row: number): { x: number; y: number } {
   return { x: GAP + col * (ROOM_W + GAP), y: GAP + row * (ROOM_H + GAP) };

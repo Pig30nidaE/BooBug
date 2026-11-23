@@ -95,7 +95,11 @@ export function App() {
         <button type="button" onClick={() => setSession(CTRL.advance(session))} disabled={!running}>
           Step
         </button>
-        <button type="button" onClick={() => setSession(CTRL.runToEnd(session))} disabled={!running}>
+        <button
+          type="button"
+          onClick={() => setSession(CTRL.runToEnd(session))}
+          disabled={!running}
+        >
           Run to end
         </button>
         <button type="button" onClick={() => applyResult(CTRL.reset(session, editorText))}>
@@ -145,14 +149,19 @@ export function App() {
       )}
       {bench !== null && (
         <div className="bench" data-testid="bench">
-          {bench.count} rewinds: median {formatMs(bench.medianMs)}, min {formatMs(bench.minMs)}, max{' '}
-          {formatMs(bench.maxMs)}, total {formatMs(bench.totalMs)}
+          {bench.count} rewinds: median {formatMs(bench.medianMs)}, min{' '}
+          {formatMs(bench.minMs)}, max {formatMs(bench.maxMs)}, total{' '}
+          {formatMs(bench.totalMs)}
         </div>
       )}
 
       <main className="panes">
         <section className="pane">
-          <Editor initialText={EXAMPLE_SOURCE} highlightLine={highlightLine} onChange={setEditorText} />
+          <Editor
+            initialText={EXAMPLE_SOURCE}
+            highlightLine={highlightLine}
+            onChange={setEditorText}
+          />
         </section>
         <section className="pane">
           <MapView rooms={rooms} snapshot={current} onDrawn={onDrawn} onScene={onScene} />

@@ -62,8 +62,16 @@ export function applyMutation(source: string, mutation: Mutation): string {
 const NTH = fc.nat({ max: 200 });
 
 export const mutationArb: fc.Arbitrary<Mutation> = fc.oneof(
-  fc.record({ kind: fc.constant('number' as const), nth: NTH, value: fc.integer({ min: 0, max: 9 }) }),
-  fc.record({ kind: fc.constant('operator' as const), nth: NTH, op: fc.constantFrom(...OPERATORS) }),
+  fc.record({
+    kind: fc.constant('number' as const),
+    nth: NTH,
+    value: fc.integer({ min: 0, max: 9 }),
+  }),
+  fc.record({
+    kind: fc.constant('operator' as const),
+    nth: NTH,
+    op: fc.constantFrom(...OPERATORS),
+  }),
   fc.record({ kind: fc.constant('deleteLine' as const), nth: NTH }),
   fc.record({ kind: fc.constant('duplicateLine' as const), nth: NTH }),
   fc.record({
@@ -71,7 +79,11 @@ export const mutationArb: fc.Arbitrary<Mutation> = fc.oneof(
     nth: NTH,
     text: fc.constantFrom(...INSERTED_LINES),
   }),
-  fc.record({ kind: fc.constant('garbage' as const), nth: fc.nat({ max: 600 }), text: fc.string() }),
+  fc.record({
+    kind: fc.constant('garbage' as const),
+    nth: fc.nat({ max: 600 }),
+    text: fc.string(),
+  }),
   fc.record({ kind: fc.constant('infiniteLoop' as const) }),
 );
 
