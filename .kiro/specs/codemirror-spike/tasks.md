@@ -211,23 +211,23 @@
   - `main.tsx`에서 임시로 `EXAMPLE_SOURCE`를 띄워 줄 번호, 편집, 줄 강조를 눈으로 확인한 뒤 커밋한다 (`feat(spike): add codemirror editor`). 이 확인은 작업 9.1의 스모크 목록에도 포함된다.
   - _Requirements: 3.1, 3.2, 3.3, 10.1, 10.2_
 
-- [ ] 7. 맵 (예산 2.0시간)
-  - [ ] 7.1 `map-model.ts` 순수 함수
+- [x] 7. 맵 (예산 2.0시간)
+  - [x] 7.1 `map-model.ts` 순수 함수
     - `buildMapModel(s, roomNames): MapModel`을 쓴다. 방은 함수마다 하나(3열 격자), 현재 함수 방만 `active`, `terminated`면 `resident`는 `null`이고 `active` 방이 없다.
     - 해제되지 않은 블록은 `allocFn` 방의 물건 하나가 되고 해제된 블록은 나타나지 않는다. `terminated`일 때만 `leak: true`이고 `tooltip`은 블록 id, 크기, 할당 줄을 모두 포함한다(예: `block #2 · 32 bytes · line 22`).
     - _Requirements: 5.2, 5.3, 5.4, 5.5, 5.6, 6.1, 6.2, 6.3, 6.4_
 
-  - [ ]* 7.2 `map-model.test.ts` 단위 테스트
+  - [x]* 7.2 `map-model.test.ts` 단위 테스트
     - 예제 종료 Snapshot에서 누수 물건이 하나이고 툴팁 문자열이 기대 값과 같음을 단언한다.
     - 호출이 일어나는 Step 전후에서 `resident`의 방 이름이 바뀜을 단언한다. 해제된 블록(블록 1)이 `free` 이후 사라짐도 단언한다.
     - _Requirements: 5.5, 6.2, 6.4, 6.5, 11.2_
 
-  - [ ]* 7.3 속성 테스트: Property 12 Map 모델 불변식
+  - [x]* 7.3 속성 테스트: Property 12 Map 모델 불변식
     - **Property 12: Map 모델 불변식**
     - 실행 로그의 모든 Snapshot에서 방 수 = 함수 수, `status !== 'terminated'`이면 `resident` 정확히 하나이고 맨 위 프레임의 방이며 그 방만 `active`, `terminated`이면 `resident`가 `null`, 미해제 블록은 `allocFn` 방의 물건 하나, `leak`은 `terminated`에서만이고 툴팁에 id, 크기, 줄이 있다.
     - **Validates: Requirements 5.2, 5.3, 5.4, 5.5, 5.6, 6.1, 6.2, 6.3, 6.4**
 
-  - [ ] 7.4 `map-scene.ts`와 `map-view.tsx`
+  - [x] 7.4 `map-scene.ts`와 `map-view.tsx`
     - 시작 시 `phaser@4`의 `Graphics`, `Text`, `setInteractive`가 예상대로 동작하는지 작은 예제로 확인하고 API가 다르면 설계의 호출을 맞춘다. 확인 결과는 `results.md` 비고에 한 줄 적는다.
     - `MapScene extends Phaser.Scene`에 `setRooms(names)`와 `showSnapshot(s)`를 쓴다. `showSnapshot`은 `buildMapModel`의 결과를 그리기만 하고 해석기 상태를 바꾸지 않는다. Scene 준비 전에 받은 Snapshot은 보관했다가 `create()`에서 그린다.
     - 캔버스 640×420, 방은 200×150 둥근 사각형과 함수 이름 글자, 현재 방은 파란 계열, 주민은 주황 원 하나, 힙 물건은 방 아래의 작은 사각형, 누수는 빨강과 `LEAK` 글자. 툴팁은 `pointerover`로 보인다. 매번 `children.removeAll(true)` 후 다시 그린다. 스프라이트는 쓰지 않는다.
