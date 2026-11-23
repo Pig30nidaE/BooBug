@@ -1,5 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Editor } from './editor.tsx';
+import { EXAMPLE_SOURCE } from './example-program.ts';
 
 const root = document.getElementById('root');
 if (root === null) {
@@ -8,6 +10,6 @@ if (root === null) {
 
 createRoot(root).render(
   <StrictMode>
-    <p>BooBug CodeMirror spike</p>
+    <Editor initialText={EXAMPLE_SOURCE} highlightLine={21} onChange={() => undefined} />
   </StrictMode>,
 );

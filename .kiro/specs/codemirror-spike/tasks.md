@@ -204,7 +204,7 @@
 
 ### Day 2 (2026-11-25)
 
-- [ ] 6. 에디터 (예산 1.0시간)
+- [x] 6. 에디터 (예산 1.0시간)
   - `src/editor.tsx`에 CodeMirror 6 `EditorView`를 `useRef`로 한 번 만들고 줄 번호를 보인다(`basicSetup`). `@codemirror/lang-cpp`가 승인되었으면 C 강조를 더하고, 아니면 줄 번호만 둔다.
   - `updateListener`가 바뀐 전체 텍스트를 `onChange(text)`로 올린다. 외부에서 받은 텍스트와 같으면 다시 올리지 않아 입력 순환을 막는다.
   - 강조할 줄은 `StateEffect` + `StateField<DecorationSet>`로 `Decoration.line` 하나만 건다. `null`이면 강조를 지운다. StrictMode 이중 마운트에서 `view.destroy()`로 정리한다.
