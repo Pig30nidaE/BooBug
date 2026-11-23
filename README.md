@@ -139,6 +139,12 @@ npm start
 - Packaging downloads a pinned ARM64 VSCodium zip and caches it under `release/.cache`. Pass an existing zip via `BOOBUG_CODIUM_ZIP`.
 - After editing extension or UI code, re-run `npm run package:mac`.
 
+The packaged Electron window starts hidden. Code-OSS resolves the window's layout setting. VS Code Style presents the ready workbench. BooBug IDE mounts its webview, applies the saved split and inspector state, then presents the window after the shell has painted. Project discovery runs in parallel. Both modes keep the same Code-OSS extension host, documents and debugger. macOS provides the native title bar.
+
+Run `npm run verify:startup` after packaging to check cold starts, a warm start with an unsaved edit, first-frame chrome, split, inspector and resizing. Set `BOOBUG_CAPTURE_DIR` to save the first window captures. The build adapter in `workbench/window-startup.mjs` targets the pinned VSCodium archive. Review its window and renderer integration points when updating VSCodium.
+
+Run `npm run verify:open` to check opening a project with workspace trust and native dialogs enabled.
+
 ### B — Run as standalone Electron app
 
 Under review. The bundle flow exists (`desktop/build.mjs` → `desktop/package.mjs`), but no npm script for standalone launch has been added yet.

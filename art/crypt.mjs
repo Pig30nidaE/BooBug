@@ -250,3 +250,30 @@ for (const kind of ['sluice','cauldron']) {
 }
 
 paintHallows({ frame, anim, grid, rect, line, dot });
+
+for (const [name, rim] of [['stackStone','h'], ['stackLit','T']]) {
+  const ops = [];
+  for (const y of [13, 9, 5]) {
+    ops.push(grid(3, y, ['............hhh','.........hhhssslll','......hhhssssssssslll',
+      '...hhhssssssssssssssslll','hhhsssssssssssssssssssssll','dddhhhssssssssssssssslllhh',
+      '...dddhhhssssssssslllhhh','......dddhhhssslllhhh','.........dddhllhhh','............ddd']));
+  }
+  ops.push(line(5,10,16,6,rim), line(16,6,26,10,rim), line(9,11,16,8,'s'), dot(16,10,rim));
+  frame(name, ops);
+}
+const lock = [];
+for (let i = 0; i < 4; i++) {
+  const ops = [grid(6,8,['......hhlllhh','.....hh.....lh','.....hs.....sh','.....hs.....sh',
+    '...yyygggggggyyy','..yywwwwwwwwwwyyd','..ywwwwwggwwwwwyd','..ywwwwgGGgwwwwyd',
+    '..ywwwwwggwwwwwyd','..ywwwwwggwwwwwyd','..yywwwwwwwwwwyyd','...yyyyyyyyyyyydd','.....ddddddddddd'])];
+  ops.push(rect(8 + i * 3, 14, 2, 1, 'T'), dot(9 + i * 3, 13, 'i'));
+  lock.push(frame('interlock' + i, ops, 180));
+}
+anim('interlock', lock);
+frame('graveSoil', [grid(0,8,[
+  '..............mmmm','............mmddddmm','..........mmddddddddmm',
+  '........mmddddddssddddmm','......mmddddddssddddddddmm','....mmddddddssddssddddddddmm',
+  '..mmddddddssddddddssddddddddmm','mmddddddssddddddddddssddddddddmm',
+  'nnmmddddddssddddddddddddddddmmnn','..nnmmddddddssddddddddddddmmnn',
+  '....nnmmddssddddddddddddmmnn','......nnmmddddddddddddmmnn','........nnmmddddddddmmnn',
+  '..........nnmmddddmmnn','............nnmmmmnn','..............nnnn'])]);

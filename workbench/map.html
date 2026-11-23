@@ -12,12 +12,12 @@
     <link rel="stylesheet" href="{{ARCANE}}" />
     <title>BooBug</title>
   </head>
-  <body data-layout="code" data-concept="arcane">
+  <body data-layout="{{LAYOUT}}" data-concept="arcane" data-reduced-motion="{{MOTION}}" style="--world-share: {{SPLIT}}%">
     <header class="app-header">
       <span class="brand portal-mark"><img src="{{MARK}}" alt="BooBug" /></span>
       <button
         id="files"
-        hidden
+        {{FILES_HIDDEN}}
         aria-expanded="false"
         aria-controls="browser"
         aria-label="Project files"
@@ -82,7 +82,8 @@
               data-icon="heap"
               data-tip="Inspect memory allocations"
             >
-              Graveyard</button
+              Graveyard <output id="yardTotal"></output></button
+            ><button id="stackToggle" aria-expanded="false" aria-controls="stackTower" data-icon="stack" data-tip="Inspect thread stack">Stack</button
             ><span class="tool-rule"></span
             ><button
               id="out"
@@ -104,6 +105,25 @@
             data-sheet="{{PNG}}"
             aria-label="Interactive C dungeon"
           ></canvas>
+          <nav id="mapNav" aria-label="Dungeon navigation" hidden>
+            <button id="mapHome" title="Show the whole dungeon">Map</button>
+            <button id="districtCrumb" hidden></button>
+            <button id="focusRoom" title="Focus the selected room">
+              Focus
+            </button>
+            <button id="findRoom" aria-expanded="false">Find function</button>
+            <section id="roomPicker" hidden>
+              <select id="roomFile" aria-label="Filter functions by source file" hidden></select>
+              <input
+                type="search"
+                id="functionQuery"
+                aria-label="Search all functions"
+                placeholder="Search all functions…"
+                autocomplete="off"
+              />
+              <div id="functionResults" aria-label="Matching rooms"></div>
+            </section>
+          </nav>
           <div class="map-location">
             <div id="where" aria-live="polite"></div>
             <aside id="roomCompass" aria-label="Function location" hidden>
@@ -140,7 +160,15 @@
             />
             <div id="fileList"><div id="fileTree"></div><div id="fileMatches" hidden></div></div>
           </nav>
+          <aside id="stackTower" class="card" aria-label="Thread stack" hidden>
+            <div class="card-heading"><strong>Stack</strong><span id="stackCount"></span>
+              <button id="stackClose" class="icon-button" data-icon="close" aria-label="Close stack"></button></div>
+            <select id="stackThread" aria-label="Stack thread"></select>
+            <div class="tower-interior"><nav id="stackFloors" aria-label="Invocation floors"></nav>
+              <section id="stackObjects" aria-label="Frame objects"></section></div>
+          </aside>
           <div id="yardNav" class="card" hidden>
+            <button id="yardClose" class="icon-button" aria-label="Close graveyard" data-icon="close"></button>
             <span id="plots"></span
             ><button id="yardPrev" aria-label="Previous graveyard page">
               ‹</button
@@ -162,7 +190,7 @@
               ></button>
             </div>
             <small id="sourceRef"></small>
-            <div id="facts"></div>
+            <div id="facts"></div><small id="objectMeta"></small>
             <div id="cells"></div>
             <label for="instruction">Change this code</label
             ><textarea
@@ -179,13 +207,28 @@
             <span class="portal-mark"><img src="{{MARK}}" alt="" /></span>
             <h1 id="emptyTitle">Open a C project</h1>
             <div class="empty-actions">
+              <button id="browseCurrent" hidden>Browse this folder</button>
+              <button id="openFile" data-icon="openFile">Open file…</button>
               <button id="openProject" class="primary" data-icon="files">
                 Open folder…
               </button>
               <button id="openSample">Try Lantern</button>
+              <button id="openTrail" title="Follow calls across three C files and find the unfreed lantern">Try multi-file dungeon</button>
             </div>
           </section>
         </main>
+        <aside id="memoryLedger" aria-label="Heap allocations" hidden></aside>
+        <section id="callFlow" aria-label="Function call path" hidden>
+          <div class="flow-label"><strong id="flowKind"></strong><button id="flowMeta" title="Inspect the call stack at this transition"></button></div>
+          <div id="flowRoute" aria-label="Functions on this path"></div>
+          <div id="flowSteps" hidden>
+            <select id="moveFilter" aria-label="Which transitions to step through" title="Which transitions to step through">
+              <option value="all">All calls</option><option value="files">File crossings</option><option value="recursive">Recursion</option>
+            </select>
+            <button id="moveBack" aria-label="Previous matching transition" title="Previous matching transition">‹</button>
+            <button id="moveNext" aria-label="Next matching transition" title="Next matching transition">›</button>
+          </div>
+        </section>
         <div class="world-strip">
           <div class="selected">
             <span id="selected">Dungeon</span>
@@ -303,7 +346,7 @@
         aria-orientation="vertical"
         aria-valuemin="35"
         aria-valuemax="75"
-        aria-valuenow="60"
+        aria-valuenow="{{SPLIT}}"
       ></div>
       <section
         id="sourcePane"
@@ -344,7 +387,7 @@
             <button
               id="inspectorToggle"
               class="quiet"
-              aria-expanded="true"
+              aria-expanded="{{INSPECTOR_OPEN}}"
               data-icon="inspect"
             >
               Inspector</button
@@ -376,26 +419,26 @@
               ></button>
             </div>
           </div>
-          <div id="inspectorBody">
-            <details open>
+          <div id="inspectorBody" {{INSPECTOR_HIDDEN}}>
+            <details data-section="variables" {{VARIABLES_OPEN}}>
               <summary>Variables <span id="variableCount"></span></summary>
               <div id="inspectorVariables" class="inspector-list">
                 <p class="empty-note">Pause execution to inspect values.</p>
               </div>
             </details>
-            <details>
+            <details data-section="stack" {{STACK_OPEN}}>
               <summary>Call stack</summary>
               <div id="inspectorStack" class="inspector-list"></div>
             </details>
-            <details>
+            <details data-section="threads" {{THREADS_OPEN}}>
               <summary>Threads</summary>
               <div id="inspectorThreads" class="inspector-list"></div>
             </details>
-            <details>
+            <details data-section="breakpoints" {{BREAKPOINTS_OPEN}}>
               <summary>Breakpoints <span id="breakpointCount"></span></summary>
               <div id="inspectorBreakpoints" class="inspector-list"></div>
             </details>
-            <details>
+            <details data-section="output" {{OUTPUT_OPEN}}>
               <summary>Output</summary>
               <pre id="debugOutput" aria-label="Program output"></pre>
             </details>
@@ -447,6 +490,6 @@
       </div>
     </dialog>
     <div id="tooltip" role="tooltip" hidden></div>
-    <script src="{{JS}}"></script>
+    <script type="module" src="{{BOOT}}"></script>
   </body>
 </html>

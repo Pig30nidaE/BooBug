@@ -3338,6 +3338,153 @@
         "h": 32
       },
       "duration": 130
+    },
+    "stackStone": {
+      "frame": {
+        "x": 224,
+        "y": 608,
+        "w": 32,
+        "h": 32
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 32
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 32
+      },
+      "duration": 130
+    },
+    "stackLit": {
+      "frame": {
+        "x": 0,
+        "y": 640,
+        "w": 32,
+        "h": 32
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 32
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 32
+      },
+      "duration": 130
+    },
+    "interlock0": {
+      "frame": {
+        "x": 32,
+        "y": 640,
+        "w": 32,
+        "h": 32
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 32
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 32
+      },
+      "duration": 180
+    },
+    "interlock1": {
+      "frame": {
+        "x": 64,
+        "y": 640,
+        "w": 32,
+        "h": 32
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 32
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 32
+      },
+      "duration": 180
+    },
+    "interlock2": {
+      "frame": {
+        "x": 96,
+        "y": 640,
+        "w": 32,
+        "h": 32
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 32
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 32
+      },
+      "duration": 180
+    },
+    "interlock3": {
+      "frame": {
+        "x": 128,
+        "y": 640,
+        "w": 32,
+        "h": 32
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 32
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 32
+      },
+      "duration": 180
+    },
+    "graveSoil": {
+      "frame": {
+        "x": 160,
+        "y": 640,
+        "w": 32,
+        "h": 32
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 32
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 32
+      },
+      "duration": 130
     }
   },
   "animations": {
@@ -3589,6 +3736,16 @@
       ],
       "loop": true,
       "duration": 960
+    },
+    "interlock": {
+      "frames": [
+        "interlock0",
+        "interlock1",
+        "interlock2",
+        "interlock3"
+      ],
+      "loop": true,
+      "duration": 720
     }
   },
   "meta": {
@@ -3598,7 +3755,7 @@
     "format": "RGBA8888",
     "size": {
       "w": 256,
-      "h": 640
+      "h": 672
     },
     "scale": "1",
     "frameTags": [
@@ -3750,6 +3907,12 @@
         "name": "emberPost",
         "from": 140,
         "to": 142,
+        "direction": "forward"
+      },
+      {
+        "name": "interlock",
+        "from": 161,
+        "to": 164,
         "direction": "forward"
       }
     ]

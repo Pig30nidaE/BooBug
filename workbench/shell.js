@@ -13,6 +13,7 @@ const paths = {
     'm9 1 2 3 4 1-1 4 1 4-4 1-2 3-2-3-4-1 1-4-1-4 4-1z M11 9a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
   overview: 'M2 7V2h5m4 0h5v5m0 4v5h-5m-4 0H2v-5',
   follow: 'm9 2 6 7-6 7-6-7z M9 7v4',
+  stack: 'm2 6 7-4 7 4-7 4zM2 10l7 4 7-4M2 14l7 3 7-3',
   heap: 'M3 15h12M5 14V7a4 4 0 0 1 8 0v7M7 9h4',
   minus: 'M3 9h12',
   plus: 'M3 9h12M9 3v12',
@@ -41,9 +42,20 @@ function installIcons() {
     if (button.dataset.tip) button.title = button.dataset.tip;
   }
 }
-export function workbench(send) {
+export function workbench(send, inspectFrame) {
   installIcons();
-  const source = sourceEditor(send);
+  let projectRoot, activeFile;
+  function showLooseFile() {
+    if (projectRoot) return;
+    const name = activeFile?.split('/').pop();
+    $('projectName').textContent = name || 'Files';
+    $('emptyTitle').textContent = name ? 'Editing ' + name : 'Open a C project';
+  }
+  const source = sourceEditor(send, file => {
+    if (activeFile === file) return;
+    activeFile = file;
+    showLooseFile();
+  });
   let share = 60,
     allBreaks = [],
     lastPhase;
@@ -71,6 +83,8 @@ export function workbench(send) {
     }
   };
   $('resetSplit').onclick = () => split(60, true);
+  $('browseCurrent').onclick = () => $('files').click();
+  $('openFile').onclick = () => send('action', {id: 'pickFile'});
   function font(size) {
     $('editorSize').value = size;
     $('editorSizeValue').textContent = size + ' px';
@@ -86,6 +100,7 @@ export function workbench(send) {
   for (const id of [
     'openProject',
     'openSample',
+    'openTrail',
     'buildProject',
     'liveInto',
     'liveOver',
@@ -102,7 +117,7 @@ export function workbench(send) {
         if (id === 'buildProject') $('closeFiles').click();
         send('action', { id });
       };
-      if (id === 'buildProject' || id === 'checkMemory') source.settled(act);
+      if (['buildProject', 'checkMemory', 'openProject', 'openSample', 'openTrail'].includes(id)) source.settled(act);
       else act();
     };
   $('layout').onclick = () => $('settings').showModal();
@@ -121,6 +136,9 @@ export function workbench(send) {
     e.preventDefault();
     choose(document.body.dataset.layout);
   };
+  for (const section of $('inspectorBody').querySelectorAll('details[data-section]')) {
+    section.ontoggle = () => send('preference', { key: section.dataset.section, value: section.open });
+  }
   let inspectorPreference;
   function expandInspector(open) {
     $('inspectorBody').hidden = !open;
@@ -129,6 +147,7 @@ export function workbench(send) {
   $('inspectorToggle').onclick = () => {
     inspectorPreference = $('inspectorBody').hidden;
     expandInspector(inspectorPreference);
+    send('preference', { key: 'inspector', value: inspectorPreference });
   };
   const drawList = (id, rows, empty) => {
     const list = $(id);
@@ -185,7 +204,7 @@ export function workbench(send) {
       'inspectorStack',
       stack.map((f) => [
         f.name + (f.line ? ':' + f.line : ''),
-        f.fn && (() => send('definition', { fn: f.fn, line: f.line })),
+        f.fn && (() => inspectFrame(f.id)),
       ]),
       recorded ? 'No stack captured at this event.' : 'No stack frames.',
     );
@@ -199,25 +218,34 @@ export function workbench(send) {
     );
   }
   function receive(m) {
-    if (['source', 'sourceLocation', 'sourceClosed'].includes(m.type)) source.receive(m);
+    if (['source', 'sourceLocation', 'sourceClosed', 'editFailed'].includes(m.type)) source.receive(m);
     if (m.type === 'layout') {
       document.body.dataset.layout = m.value;
       $('layoutMode').value = m.value;
       if (m.choose && !$('onboarding').open) $('onboarding').showModal();
       if (!m.choose) $('onboarding').close();
+      inspectorPreference = m.inspector;
+      expandInspector(inspectorPreference ?? (document.body.dataset.state === 'paused' || document.body.dataset.playback === 'replay'));
       split(m.split, false);
       font(m.font);
       $('reduceMotion').checked = m.motion;
       document.body.dataset.reducedMotion = m.motion;
     }
+    if (m.type === 'presentWorkspace') {
+      requestAnimationFrame(() => requestAnimationFrame(() => send('workspacePainted')));
+    }
     if (m.type === 'model') {
+      projectRoot = m.root;
       const project = m.root?.split('/').pop();
       $('explorerRoot').textContent = project || 'Project files';
       $('projectName').textContent = m.sourceFile?.split('/').pop() || project || 'Files';
-      $('emptyTitle').textContent = project
-        ? 'No C files in this folder'
+      $('emptyProject').querySelector('.empty-actions').hidden = m.loadingProject;
+      $('browseCurrent').hidden = !project;
+      $('emptyTitle').textContent = m.loadingProject ? 'Opening ' + (project || 'project') + '…' : project
+        ? (m.sourceCount ? 'No mapped functions in ' : 'No C sources in ') + project
         : 'Open a C project';
       $('emptyProject').hidden = m.rooms.length > 0;
+      showLooseFile();
       $('worldSummary').textContent =
         m.rooms.filter((r) => !r.scope).length + ' functions' +
         (m.sourceFile ? ' · ' + m.sourceFile.split('/').pop() : '');
@@ -234,7 +262,7 @@ export function workbench(send) {
     }
     if (m.type === 'inspection') inspection(m);
     if (m.type === 'output') $('debugOutput').textContent = m.text;
-    if (m.type === 'capture') values(m.capture.values);
+    if (['capture', 'captureUpdate'].includes(m.type) && m.focused !== false) values(m.capture.values);
   }
   document.addEventListener(
     'keydown',

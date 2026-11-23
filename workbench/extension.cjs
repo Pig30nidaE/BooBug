@@ -1,12 +1,14 @@
 const vscode = require('vscode');
 const fs = require('node:fs/promises');
+const { watch } = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { discover, symbolKey } = require('../src/project.cjs');
+const { discover, sourcePath, symbolKey } = require('../src/project.cjs');
 const { compile } = require('../src/build.cjs');
 const { checkLeaks } = require('../src/leaks.cjs');
 const { planMapEdit, planNewFile } = require('../src/map-edit.cjs');
 const { world } = require('./model.cjs');
+const { FrameMemory } = require('./frame-memory.cjs');
 const { Trace } = require('./trace.cjs');
 const { workspaceLayout } = require('./layout.cjs');
 const { sourceHost } = require('./source-host.cjs');
@@ -59,6 +61,15 @@ function activate(context) {
     backgroundColor: '#d658531e',
   });
   keep(out, editRequests, red, ...Object.values(marks));
+  const firstPaint = Promise.withResolvers();
+  let loadingProject = false;
+  let traceLimited = false, programExited = false;
+  function resetRecording() {
+    events = [];
+    captures = [];
+    traceLimited = programExited = false;
+    run++;
+  }
   let panel,
     project,
     revision = '',
@@ -82,12 +93,21 @@ function activate(context) {
   let argumentText = '';
   let browsingRoot;
   const browsing = new Map(), folders = new Map();
-  const layout = workspaceLayout(context, () => panel, (editor) => {
-    if (source.inProject(editor?.document) || source.has(editor?.document)) return source.open(editor.document.uri, {
-      line: editor.selection.active.line + 1, column: editor.selection.active.character + 1,
-    });
+  function openProjectSource() {
     const room = rooms.find(r => r.label === 'main') || rooms[0];
     if (room) return source.open(Uri.file(room.file), { line: room.start, column: 1 });
+    if (project?.units[0]) return source.open(Uri.file(project.units[0]));
+  }
+  const layout = workspaceLayout(context, () => panel, (editor, preferNative) => {
+    if (!preferNative && source.restoreCurrent()) return;
+    const doc = editor?.document;
+    if (doc && !doc.isClosed && doc.uri.scheme === 'file' &&
+        (preferNative || !workspace.workspaceFolders?.length || source.inProject(doc) || source.has(doc))) {
+      return source.open(doc.uri, {
+        line: editor.selection.active.line + 1, column: editor.selection.active.character + 1,
+      }, false, true);
+    }
+    return openProjectSource();
   }, () => source.native(vscode.ViewColumn.One));
   keep(layout);
   const post = (msg) => panel?.webview.postMessage(msg);
@@ -98,7 +118,7 @@ function activate(context) {
       selected = room.name;
       post({ type: 'selection', fn: selected });
     }
-  }, (doc) => project?.files.includes(doc.fileName));
+  }, (doc) => project?.files.includes(sourcePath(doc.fileName)), docAt);
   let consoleText = '';
   function output(text) {
     consoleText = (consoleText + text).slice(-32000);
@@ -106,6 +126,7 @@ function activate(context) {
   }
   const fail = (err) => {
     out.appendLine(String(err.stack || err));
+    if (layout.custom()) post({type: 'notice', text: String(err.message || err)});
     window.showErrorMessage(String(err.message || err));
   };
   const gate =
@@ -115,45 +136,49 @@ function activate(context) {
         .then(() => fn(...args))
         .catch(fail);
   const getRoom = (id) => rooms.find((r) => r.name === id);
-  const docAt = (file) =>
-    workspace.textDocuments.find(
-      (d) => d.uri.scheme === 'file' && d.uri.fsPath === file,
-    );
+  function docAt(file) {
+    const key = sourcePath(file);
+    return workspace.textDocuments.find(d => d.uri.scheme === 'file' && sourcePath(d.fileName) === key);
+  }
   const contents = (file) =>
     docAt(file)?.getText() ?? fs.readFile(file, 'utf8');
   let chosenSources,
     standaloneFile,
     preparing = false;
+  let selectedFolder = window.activeTextEditor &&
+    workspace.getWorkspaceFolder(window.activeTextEditor.document.uri)?.uri.fsPath;
   function rootFolder() {
-    const folder =
-      workspace.getWorkspaceFolder(
-        window.activeTextEditor?.document.uri || Uri.file('/'),
-      ) || workspace.workspaceFolders?.[0];
-    if (folder) return folder.uri.fsPath;
-    const file = window.activeTextEditor?.document.uri;
-    if (file?.scheme === 'file' && /\.[ch]$/.test(file.fsPath))
-      return path.dirname(file.fsPath);
-    return project?.root;
+    const folders = workspace.workspaceFolders;
+    const folder = folders?.find(f => f.uri.fsPath === selectedFolder) || folders?.[0];
+    if (folder) return sourcePath(folder.uri.fsPath);
+    return standaloneFile && path.dirname(standaloneFile);
   }
-  async function selectAnalysisFile(file) {
-    if (typeof file !== 'string' || !file.endsWith('.c')) return;
-    const next = workspace.getWorkspaceFolder(Uri.file(file)) ? undefined : file;
-    if (next === standaloneFile) return;
+  function selectAnalysisFile(file) {
+    if (!file.endsWith('.c')) return;
+    const folder = workspace.getWorkspaceFolder(Uri.file(file));
+    return setAnalysisTarget(folder ? undefined : sourcePath(file), folder?.uri.fsPath ?? selectedFolder);
+  }
+  async function setAnalysisTarget(next, folder = selectedFolder) {
+    const nextRoot = folder && sourcePath(folder);
+    const changedFolder = nextRoot && nextRoot !== rootFolder();
+    selectedFolder = folder;
+    if (next === standaloneFile && !changedFolder) return;
     standaloneFile = next;
     chosenSources = undefined;
     clearTimeout(timer);
     scan?.abort();
     if (active) await debug.stopDebugging(active.session);
-    await refresh();
+    if (next !== standaloneFile || folder !== selectedFolder) return;
     consoleText = '';
     output('');
     setState('ready');
+    await refresh();
   }
   function paint() {
     for (const editor of window.visibleTextEditors) {
-      const file = editor.document.uri.fsPath;
+      const file = sourcePath(editor.document.fileName);
       const rows = debug.breakpoints
-        .filter((b) => b.enabled && b.location?.uri.fsPath === file)
+        .filter((b) => b.enabled && sourcePath(b.location?.uri.fsPath) === file)
         .map((b) => {
           const row = active?.verified
             ?.get(file)
@@ -207,7 +232,7 @@ function activate(context) {
       return;
     }
     const editor = window.visibleTextEditors.find(
-      (e) => e.document.uri.fsPath === room.file,
+      (e) => sourcePath(e.document.fileName) === room.file,
     );
     if (editor && event.line <= editor.document.lineCount)
       editor.revealRange(
@@ -238,16 +263,19 @@ function activate(context) {
   }
   function breakpoints() {
     return debug.breakpoints
-      .filter((b) => b.enabled && b.location)
+      .filter((b) => b.enabled && project?.files.includes(sourcePath(b.location?.uri.fsPath)))
       .map((b) => ({
-        file: b.location.uri.fsPath,
+        file: sourcePath(b.location.uri.fsPath),
         line: b.location.range.start.line + 1,
       }));
   }
   function sync() {
     post({
       type: 'model',
+      traceLimited, programExited,
+      loadingProject,
       root: rootFolder(),
+      sourceCount: project?.units.length || 0,
       sourceFile: standaloneFile,
       rooms,
       revision,
@@ -255,29 +283,44 @@ function activate(context) {
       breakpoints: breakpoints(),
       events,
       captures,
+      liveStop: active?.memory?.valid() && active.memory.stopId,
       run,
       state,
       location,
     });
   }
   async function refresh(configured) {
-    const single = standaloneFile ||
-      (!workspace.workspaceFolders?.length && window.activeTextEditor?.document.fileName);
-    const root = single?.endsWith?.('.c') ? path.dirname(single) : rootFolder();
-    if (!root) return;
     const token = ++sequence;
+    try {
+      return await loadProject(configured, token);
+    } catch (error) {
+      if (token !== sequence) return;
+      publishModel(undefined, '', []);
+      throw error;
+    }
+  }
+  async function loadProject(configured, token) {
+    const single = standaloneFile;
+    const root = single ? path.dirname(single) : rootFolder();
+    if (!root) {
+      publishModel(undefined, '', []);
+      return;
+    }
     const requested =
       configured ||
       chosenSources ||
       workspace.getConfiguration('boobug', Uri.file(root)).get('sources');
+    const text = new Map();
     const next = await discover(
       root,
-      single?.endsWith?.('.c')
+      single
         ? [single]
         : requested?.length ? requested : undefined,
-    );
-    const text = new Map(
-      await Promise.all(next.files.map(async (f) => [f, await contents(f)])),
+      async file => {
+        const sourceText = await contents(file);
+        text.set(file, sourceText);
+        return sourceText;
+      },
     );
     const digest = crypto.createHash('sha256');
     for (const [f, s] of text)
@@ -286,24 +329,28 @@ function activate(context) {
     if (token !== sequence) return;
     if (hash === revision) {
       project = next;
-      return;
+      return next;
     }
     const model = await world(next, (file) => text.get(file));
     if (token !== sequence) return;
+    publishModel(next, hash, model);
+    return next;
+  }
+  function publishModel(next, hash, model) {
+    watchSourceFolders(next);
     if (active && active.revision !== hash) {
-      debug.stopDebugging(active.session);
+      debug.stopDebugging(active.session).then(undefined, fail);
       post({
         type: 'notice',
         text: 'Source changed. Restart Debug to rebuild.',
       });
     }
+    if (!active && !scan) state = 'ready';
     project = next;
     revision = hash;
     rooms = model;
     selectedObject = null;
-    captures = [];
-    run++;
-    events = [];
+    resetRecording();
     lastObserved = null;
     location = null;
     pendingEdit = null;
@@ -313,10 +360,11 @@ function activate(context) {
   }
   function setState(value) {
     state = value;
-    post({ type: 'state', state });
+    post({ type: 'state', state, traceLimited, programExited });
   }
   function trace(message) {
     if (message.type === 'limit') {
+      traceLimited = true;
       out.appendLine('Recording reached 20,000 events.');
       return;
     }
@@ -376,7 +424,7 @@ function activate(context) {
       r.end - 1,
       r.endColumn,
     );
-    if (doc.getText(range) !== p.source || doc.uri.fsPath !== p.file)
+    if (doc.getText(range) !== p.source || sourcePath(doc.fileName) !== p.file)
       return false;
     if (
       (await window.showInformationMessage(
@@ -519,6 +567,8 @@ function activate(context) {
       get_next_line: 'get_next_line/main.c',
       lantern: 'lantern.c',
       haunted_dungeon: 'haunted_dungeon/haunted_dungeon.c',
+      stack_tower: 'stack_tower/tower.c',
+      lantern_route: 'lantern_route/main.c',
     };
     if (!name)
       name = await window.showQuickPick(Object.keys(samples), {
@@ -532,13 +582,35 @@ function activate(context) {
       await fs.cp(file, path.join(dest, 'lantern.c'), { force: false });
     else
       await fs.cp(path.dirname(file), dest, { recursive: true, force: false });
-    await commands.executeCommand('vscode.openFolder', Uri.file(dest), false);
+    await openProjectFolder(Uri.file(dest));
+  }
+  async function openProjectFolder(uri) {
+    const folders = workspace.workspaceFolders;
+    const current = folders?.length === 1 && folders[0].uri.fsPath;
+    const target = await fs.realpath(uri.fsPath);
+    if (current && (sourcePath(current) === sourcePath(uri.fsPath) ||
+        await fs.realpath(current).catch(() => undefined) === target)) {
+      // Code-OSS only focuses the window if it already owns the selected folder.
+      if (standaloneFile) await setAnalysisTarget(undefined);
+      else await refresh();
+      if (layout.custom()) await openProjectSource();
+      else if (rooms.length) await locate(rooms.find(r => r.label === 'main') || rooms[0]);
+      post({type: 'explorerPicked'});
+      return;
+    }
+    const newWindow = workspace.getConfiguration('window').get('openFoldersInNewWindow') === 'on';
+    await commands.executeCommand('vscode.openFolder', uri, {
+      forceNewWindow: newWindow, forceReuseWindow: !newWindow,
+    });
   }
   async function showMap(configured) {
-    if (rootFolder()) {
-      try { await refresh(Array.isArray(configured) ? configured : undefined); }
-      catch (e) { if (!e.message.startsWith('No C sources in ')) throw e; }
+    try {
+      if (rootFolder()) await refresh(Array.isArray(configured) ? configured : undefined);
+    } finally {
+      await mountMap();
     }
+  }
+  async function mountMap() {
     if (panel) {
       panel.reveal(panel.viewColumn, true);
       return;
@@ -559,6 +631,7 @@ function activate(context) {
       uri = (dir, name) => web.asWebviewUri(Uri.joinPath(dir, name)).toString();
     panel.iconPath = Uri.joinPath(base, 'portal-tab.png');
     panel.onDidDispose(() => {
+      firstPaint.resolve(new Error('The dungeon closed during startup.'));
       panel = undefined;
       layout.closed().catch(fail);
     });
@@ -567,9 +640,18 @@ function activate(context) {
       path.join(context.extensionPath, 'workbench/map.html'),
       'utf8',
     );
+    const prefs = layout.snapshot();
     for (const [k, v] of Object.entries({
+      LAYOUT: prefs.value === 'dungeon' ? 'dungeon' : 'code',
+      SPLIT: Number.isFinite(prefs.split) ? Math.max(35, Math.min(75, prefs.split)) : 60,
+      MOTION: prefs.motion === true,
+      FILES_HIDDEN: prefs.value === 'dungeon' ? '' : 'hidden',
+      INSPECTOR_OPEN: prefs.inspector === true,
+      INSPECTOR_HIDDEN: prefs.inspector ? '' : 'hidden',
+      ...Object.fromEntries(Object.entries(prefs.sections).map(([id, open]) =>
+        [id.toUpperCase() + '_OPEN', open ? 'open' : ''])),
       CSP: web.cspSource,
-      JS: uri(base, 'client.js'),
+      BOOT: uri(base, 'shell-bootstrap.js'),
       EDITORCSS: uri(base, 'client.css'),
       WORKER: uri(base, 'editor.worker.js'),
       MARK: uri(base, 'portal.png'),
@@ -580,69 +662,96 @@ function activate(context) {
       html = html.replaceAll('{{' + k + '}}', v);
     web.html = html;
   }
-  async function captureStop(session, thread, frame, epoch, inspection) {
-    if (!frame.source?.path || !active || state !== 'paused') return;
-    const fn = symbolKey(frame.source.path, frame.name),
-      r = getRoom(fn);
-    if (!r) return;
-    const cursor = events.length,
-      key = [cursor, thread, fn, frame.line].join('/'),
-      current = active;
-    if (current.captureKeys.has(key)) return;
-    const scopes = await session.customRequest('scopes', { frameId: frame.id });
-    const values = Object.create(null);
-    for (const s of scopes.scopes.filter(
-      (s) => !s.expensive && !/register/i.test(s.name),
-    )) {
-      const rows = await session.customRequest('variables', {
-        variablesReference: s.variablesReference,
-        count: 128,
-      });
-      for (const v of rows.variables)
-        if (r.variables.some((x) => x.name === v.name))
-          values[v.name] = v.value.slice(0, 512);
-    }
-    if (
-      epoch !== stopEpoch ||
-      current !== active ||
-      state !== 'paused' ||
-      current.captureKeys.has(key)
-    )
+  function frameSummary(f) {
+    return {id: f.id, name: f.name, line: f.line,
+      fn: f.source?.path && symbolKey(f.source.path, f.name)};
+  }
+  async function captureStop(session, thread, frames, inspection) {
+    const current = active;
+    const serial = current.stopSerial;
+    const valid = () => active === current && state === 'paused' && current.stopSerial === serial;
+    const local = frames.filter(f => f.source?.path && getRoom(symbolKey(f.source.path, f.name)));
+    if (!local.length || !valid()) return;
+    const top = local[0];
+    const fn = symbolKey(top.source.path, top.name);
+    const cursor = events.length;
+    const stopId = [run, current.stopSerial, thread].join('/');
+    if (current.memories.has(stopId)) {
+      current.memory = current.memories.get(stopId);
+      current.memory.publish();
       return;
-    const previous = captures.findLast(
-      (s) => s.thread === thread && s.fn === fn,
-    );
-    const sameCall =
-      previous &&
-      !events
-        .slice(previous.cursor, cursor)
-        .some(
-          (e) =>
-            e.thread === thread &&
-            e.fn === fn &&
-            ['exit', 'enter'].includes(e.kind),
-        );
-    const changed = sameCall
-      ? Object.keys(values).filter(
-          (n) =>
-            Object.hasOwn(previous.values, n) &&
-            previous.values[n] !== values[n],
-        )
-      : [];
+    }
+    const reader = new FrameMemory(session, valid, rooms);
+    const previous = captures.findLast(s => s.thread === thread && s.fn === fn && s.stopId !== stopId);
     const capture = {
-      cursor,
-      inspection,
-      fn,
-      file: r.file,
-      line: frame.line,
-      thread,
-      values,
-      changed,
-      breakpoint: current.stopReason === 'breakpoint',
+      stopId, cursor, inspection, fn, file: top.source.path, line: top.line, thread,
+      values: {}, changed: [], breakpoint: thread === current.stoppedThread && current.stopReason === 'breakpoint',
     };
-    current.captureKeys.add(key);
-    captures.push(capture);
-    post({ type: 'capture', capture });
+    let pendingPage;
+    async function extend() {
+      const startFrame = inspection.stack.length;
+      const page = await reader.request('stackTrace', {threadId: thread, startFrame, levels: 50});
+      const known = new Set(inspection.stack.map(f => f.id));
+      const added = page.stackFrames.filter(f => !known.has(f.id));
+      inspection.stack.push(...added.map(frameSummary));
+      local.push(...added.filter(f => f.source?.path && getRoom(symbolKey(f.source.path, f.name))));
+      inspection.moreFrames = added.length === 50 && inspection.stack.length !== page.totalFrames;
+    }
+    async function readFrame(id, index, fn) {
+      if (Number.isSafeInteger(index) && index >= 0 && index < 20000) {
+        while (local.length <= index && inspection.moreFrames && valid()) {
+          pendingPage ||= extend().finally(() => { pendingPage = null; });
+          await pendingPage;
+        }
+        const f = local[index];
+        if (f && symbolKey(f.source.path, f.name) === fn) id = f.id;
+      }
+      const frame = local.find(f => f.id === id);
+      const row = inspection.stack.find(f => f.id === id);
+      if (!frame || row.items || !valid()) return;
+      const room = getRoom(row.fn);
+      try {
+        row.items = await reader.read(frame, room);
+      } catch (error) {
+        if (!valid()) return;
+        out.appendLine('Frame unavailable: ' + error.message);
+      }
+    }
+    function publish() {
+      if (!valid()) return;
+      const index = captures.findIndex(s => s.stopId === stopId);
+      if (index >= 0) captures[index] = capture;
+      else captures.push(capture);
+      post({type: index < 0 ? 'capture' : 'captureUpdate', capture, focused: current.inspectedThread === thread});
+    }
+    current.memory = {stopId, reader, readFrame, publish, valid};
+    current.memories.set(stopId, current.memory);
+    for (const frame of local.slice(0, 8)) {
+      if (!valid()) return;
+      await readFrame(frame.id);
+      if (frame === top) {
+        const row = inspection.stack.find(f => f.id === top.id);
+        if (!valid()) return;
+        const result = row.items?.find(v => v.name === '(Return Value)');
+        if (result) {
+          row.items = row.items.filter(v => v !== result);
+          const stepped = current.stepOut;
+          const index = events.findLastIndex(e => e.thread === thread && e.kind === 'exit');
+          const exit = events[index];
+          const matched = stepped?.thread === thread && index >= stepped.cursor &&
+            exit?.fn === stepped.fn && exit.returnTo?.fn === fn;
+          capture.returned = {value: result.value, type: result.type,
+            fn: matched ? exit.fn : null, exitCursor: matched ? index + 1 : null};
+        }
+        capture.values = Object.fromEntries((row.items || []).map(v => [v.name, v.value]));
+        if (previous && !events.slice(previous.cursor, cursor).some(e =>
+          e.thread === thread && e.fn === fn && ['exit', 'enter'].includes(e.kind)))
+          capture.changed = Object.keys(capture.values).filter(k =>
+            Object.hasOwn(previous.values, k) && previous.values[k] !== capture.values[k]);
+        publish();
+      }
+    }
+    publish();
   }
   async function inspect(thread, frameId) {
     if (!active) return;
@@ -664,10 +773,8 @@ function activate(context) {
     if (epoch !== stopEpoch || state !== 'paused') return;
     const inspection = {
       threads: threads.threads,
-      stack: reply.stackFrames.map(f => ({
-        name: f.name, line: f.line,
-        fn: f.source?.path && symbolKey(f.source.path, f.name),
-      })),
+      moreFrames: reply.stackFrames.length === 50 && reply.totalFrames !== 50,
+      stack: reply.stackFrames.map(frameSummary),
     };
     post({ type: 'inspection', ...inspection });
     const frame = frameId !== undefined ? reply.stackFrames.find(f => f.id === frameId) : reply.stackFrames.find(
@@ -681,18 +788,17 @@ function activate(context) {
     const id = symbolKey(frame.source.path, frame.name);
     selected = id;
     mark(
-      { fn: id, file: frame.source.path, line: frame.line, thread },
+      { fn: id, file: sourcePath(frame.source.path), line: frame.line, thread },
       'paused',
     );
     post({ type: 'stopped', thread, fn: id, line: frame.line });
-    if (frame === reply.stackFrames[0])
-      await captureStop(session, thread, frame, epoch, inspection);
+    await captureStop(session, thread, reply.stackFrames, inspection);
   }
   async function openExplorerFile(uri, picked = false) {
     if (layout.custom()) {
       try {
-        await source.open(uri, undefined, true, picked);
-        await selectAnalysisFile(uri.fsPath);
+        const doc = await source.open(uri, undefined, true, picked);
+        if (doc) await selectAnalysisFile(doc.fileName);
         return;
       } catch (err) {
         // Let the registered native editor handle binary formats.
@@ -709,6 +815,7 @@ function activate(context) {
       ? await window.showSaveDialog({title: 'New file', saveLabel: 'Create file', defaultUri: base ? Uri.joinPath(base, 'untitled.c') : undefined})
       : (await window.showOpenDialog({title: 'Open file', defaultUri: base, canSelectFiles: true, canSelectFolders: false, canSelectMany: false}))?.[0];
     if (!uri || uri.scheme !== 'file') return;
+    if (!create && uri.path.endsWith('.code-workspace')) return openProjectFolder(uri);
     if (create) {
       try {
         await fs.writeFile(uri.fsPath, '', {flag: 'wx'});
@@ -767,24 +874,46 @@ function activate(context) {
       argumentText = m.text;
       return;
     }
+    if (m.type === 'workspacePainted') return firstPaint.resolve();
+    if (m.type === 'startupError') return firstPaint.resolve(new Error('BooBug could not load the dungeon interface.'));
     if (m.type === 'ready') {
-      post({ type: 'programArgs', text: argumentText });
-      source.reset();
-      await layout.apply();
-      if (layout.custom()) await layout.source();
-      post({ type: 'output', text: consoleText });
-      post({
-        type: 'atlas',
-        atlas: require('../media/lantern-crypt.atlas.json'),
-      });
-      sync();
+      try {
+        post({ type: 'programArgs', text: argumentText });
+        source.reset();
+        await layout.apply();
+        if (layout.custom()) await layout.source();
+        post({ type: 'output', text: consoleText });
+        post({
+          type: 'atlas',
+          atlas: require('../media/lantern-crypt.atlas.json'),
+        });
+        sync();
+        if (!await post({ type: 'presentWorkspace' }))
+          throw Error('The dungeon interface closed before it was ready.');
+      } catch (error) {
+        firstPaint.resolve(error);
+        throw error;
+      }
       return;
     }
     if (m.type === 'layoutChoice') return layout.choose(m.value);
-    if (['editSource','sourceCursor','saveSource','closeSource','recoverSource','sourceBreakpoint'].includes(m.type)) return source.handle(m);
+    if (m.type === 'closeSource') {
+      const closed = await source.handle(m);
+      if (closed && sourcePath(closed.fileName) === standaloneFile) await setAnalysisTarget(undefined);
+      return;
+    }
+    if (['editSource','sourceCursor','saveSource','recoverSource','sourceBreakpoint'].includes(m.type)) return source.handle(m);
     if (m.type === 'preference') return layout.preference(m.key,m.value);
     if (m.type === 'action') {
+      if (m.id === 'openProject') {
+        const chosen = await window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true,
+          canSelectMany: false, defaultUri: rootFolder() ? Uri.file(rootFolder()) : undefined,
+          title: 'Open project folder' });
+        if (chosen?.length) await openProjectFolder(chosen[0]);
+        return;
+      }
       if (m.id === 'openSample') return chooseSample('lantern');
+      if (m.id === 'openTrail') return chooseSample('lantern_route');
       if (m.id === 'newFile' || m.id === 'pickFile') return pickExplorerFile(m.id === 'newFile', m.folder);
       const stepCommands = { liveContinue: 'continue', liveOver: 'next', liveInto: 'stepIn', liveOut: 'stepOut' };
       if (layout.custom() && Object.hasOwn(stepCommands, m.id)) {
@@ -794,7 +923,7 @@ function activate(context) {
       }
       const actions = {
         buildProject:'boobug.build', checkMemory:'boobug.leaks',
-        openProject:'workbench.action.files.openFolder', nativeSettings:'workbench.action.openSettings',
+        nativeSettings:'workbench.action.openSettings',
         livePause:'workbench.action.debug.pause', liveContinue:'workbench.action.debug.continue',
         liveStop:'workbench.action.debug.stop', liveInto:'workbench.action.debug.stepInto',
         liveOver:'workbench.action.debug.stepOver', liveOut:'workbench.action.debug.stepOut',
@@ -842,6 +971,14 @@ function activate(context) {
       );
       return;
     }
+    if (m.type === 'memoryPage' || m.type === 'memoryFrame') {
+      const memory = active?.memory;
+      if (!memory?.valid() || memory.stopId !== m.stopId) return;
+      if (m.type === 'memoryPage') await memory.reader.page(m.key, m.start, 1);
+      else await memory.readFrame(m.frame, m.index, m.fn);
+      memory.publish();
+      return;
+    }
     if (m.type === 'thread') return inspect(m.thread);
     if (m.type === 'request') return requestEdit(m.instruction);
     if (m.type === 'mapEdit') return mapEdit(m);
@@ -857,7 +994,7 @@ function activate(context) {
       const line = r.entry - 1;
       const existing = debug.breakpoints.filter(
         (b) =>
-          b.location?.uri.fsPath === r.file &&
+          sourcePath(b.location?.uri.fsPath) === r.file &&
           b.location.range.start.line === line,
       );
       if (existing.length) debug.removeBreakpoints(existing);
@@ -872,7 +1009,7 @@ function activate(context) {
     await locate(r, m.line || r.start, m.type === 'definition');
     if (m.variable && active?.frame && state === 'paused') {
       const f = active.frame;
-      if (f.source.path !== r.file || f.name !== r.label) return;
+      if (sourcePath(f.source.path) !== r.file || f.name !== r.label) return;
       const scopes = await active.session.customRequest('scopes', {
         frameId: f.id,
       });
@@ -900,9 +1037,9 @@ function activate(context) {
     if (!(await workspace.saveAll(false)))
       throw Error('Save the project before debugging.');
     clearTimeout(timer);
-    await refresh(sources);
-    if (!project) throw Error('Open a C project folder.');
-    return project;
+    const target = await refresh(sources);
+    if (!target?.units.length) throw Error('Open a C file or a folder containing C sources.');
+    return target;
   }
   async function start() {
     await showMap();
@@ -927,8 +1064,8 @@ function activate(context) {
         const savedRevision = revision;
         build = await compile(null, p.units[0], { project: p });
         if (!panel) await showMap(chosenSources);
-        await refresh(chosenSources);
-        if (savedRevision !== revision)
+        const target = await refresh(chosenSources);
+        if (!target || savedRevision !== revision)
           throw Error('Source changed while compiling. Start Debug again.');
         prepared = { build, revision, project: p };
         return {
@@ -979,17 +1116,15 @@ function activate(context) {
           build,
           revision: prepared.revision,
           verified: new Map(),
-          captureKeys: new Set(),
+          stopSerial: 0, memories: new Map(),
         };
         const breakpointRequests = new Map();
         prepared = null;
         active = record;
         consoleText = '';
         output('');
-        captures = [];
-        run++;
+        resetRecording();
         const valid = () => active === record && revision === record.revision;
-        events = [];
         lastObserved = null;
         mark(null);
         setState('launching');
@@ -1005,7 +1140,7 @@ function activate(context) {
           if (active === record) {
             active = null;
             stopEpoch++;
-            setState('ended');
+            setState(revision === record.revision ? 'ended' : 'ready');
             mark(revision === record.revision ? lastObserved : null, 'last');
           }
           build.clean().catch(fail);
@@ -1013,11 +1148,20 @@ function activate(context) {
         record.end = end;
         return {
           onWillReceiveMessage(m) {
+            if (m.type === 'request' && ['terminate','disconnect'].includes(m.command)) record.stopping = true;
+            if (m.type === 'request' && ['stepOut', 'next', 'stepIn', 'continue'].includes(m.command)) {
+              const f = record.frame;
+              record.stepOut = m.command === 'stepOut' && f?.source?.path
+                ? {thread: m.arguments.threadId, fn: symbolKey(f.source.path, f.name), cursor: events.length}
+                : null;
+            }
             if (m.type === 'request' && m.command === 'setBreakpoints')
               breakpointRequests.set(m.seq, m.arguments);
           },
           onDidSendMessage(m) {
             if (!valid()) return;
+            if (m.type === 'event' && m.event === 'exited' && Number.isInteger(m.body?.exitCode) && !record.stopping)
+              programExited = true;
             if (m.type === 'event' && m.event === 'output' && typeof m.body?.output === 'string') output(m.body.output);
             if (m.type === 'response' && m.command === 'setBreakpoints') {
               const request = breakpointRequests.get(m.request_seq);
@@ -1028,7 +1172,7 @@ function activate(context) {
                   if (bp.verified && bp.line && request.breakpoints?.[i])
                     verified.set(request.breakpoints[i].line, bp.line);
                 });
-                record.verified.set(request.source.path, verified);
+                record.verified.set(sourcePath(request.source.path), verified);
                 paint();
               }
             }
@@ -1037,6 +1181,10 @@ function activate(context) {
               if (panel && layout.custom()) m.body.preserveFocusHint = true;
               stream.read();
               record.stopReason = m.body.reason;
+              record.stopSerial++;
+              record.memories.clear();
+              record.memory = null;
+              record.stoppedThread = m.body.threadId;
               setState('paused');
               const tid = record.wanted || m.body.threadId;
               record.wanted = null;
@@ -1084,12 +1232,32 @@ function activate(context) {
         return;
       inspect(item.threadId, item.frameId).catch(e => out.appendLine(e.message));
     }),
+    window.tabGroups.onDidChangeTabs(gate(async ({closed}) => {
+      if (layout.custom() || !closed.length) return;
+      const fileOf = tab => tab.input instanceof vscode.TabInputText && sourcePath(tab.input.uri.fsPath);
+      const remaining = new Set(window.tabGroups.all.flatMap(group => group.tabs.map(fileOf)));
+      for (const file of closed.map(fileOf)) {
+        if (!file || remaining.has(file)) continue;
+        source.forget(file);
+        if (file === standaloneFile) await setAnalysisTarget(undefined);
+      }
+    })),
     window.onDidChangeActiveTextEditor(gate(async (editor) => {
       if (!editor) return;
       if (state === 'paused' && active && layout.custom() && source.inProject(editor.document))
         await layout.showPausedWorld();
-      if (!active && editor.document.uri.scheme === 'file')
+      if (!active && editor.document.uri.scheme === 'file') {
+        if (layout.custom() && panel) {
+          // Native File > Open, Finder and Quick Open deliver a native editor.
+          // Move the document into the visible dungeon before starting discovery.
+          if (!await source.open(editor.document.uri, {
+            line: editor.selection.active.line + 1, column: editor.selection.active.character + 1,
+          }, true, true)) return;
+          if (window.activeTextEditor === editor && layout.custom())
+            panel?.reveal(panel.viewColumn, false);
+        }
         await selectAnalysisFile(editor.document.fileName);
+      }
     })),
   );
   async function leaks() {
@@ -1099,9 +1267,7 @@ function activate(context) {
     await showMap();
     const controller = (scan = new AbortController());
     const initial = revision;
-    captures = [];
-    run++;
-    events = [];
+    resetRecording();
     lastObserved = null;
     mark(null);
     sync();
@@ -1114,7 +1280,13 @@ function activate(context) {
         revision,
         (m) => {
           if (revision !== initial) return;
-          if (m.type === 'state') setState(m.phase);
+          if (m.type === 'state') {
+            if (m.phase === 'ended') {
+              programExited = true; // A completed at-exit memory graph was read.
+              traceLimited = m.truncated === true;
+            }
+            setState(m.phase);
+          }
           if (m.type === 'output') { out.append(m.text); output(m.text); }
           if (m.type === 'trace')
             trace({
@@ -1166,8 +1338,9 @@ function activate(context) {
   for (const [id, fn] of Object.entries(actions))
     keep(commands.registerCommand('boobug.' + id, gate(fn)));
   function changed(file) {
+    file = sourcePath(file);
     if (
-      !/\.[ch]$/.test(file) ||
+      !/\.[ch]$/i.test(file) ||
       !(file === standaloneFile || project?.files.includes(file) ||
         (rootFolder() && file.startsWith(rootFolder() + path.sep)))
     )
@@ -1176,11 +1349,38 @@ function activate(context) {
     clearTimeout(timer);
     timer = setTimeout(() => refresh().catch(fail), 500);
   }
+  // Code-OSS can exclude a whole workspace when an ancestor matches its
+  // watcher excludes. Still track the project's own source directories.
+  const sourceWatchers = new Map();
+  function watchSourceFolders(next) {
+    const folders = new Set([rootFolder(), ...(next?.files || []).map(file => path.dirname(file))].filter(Boolean));
+    for (const [folder, watcher] of sourceWatchers) {
+      if (folders.has(folder)) continue;
+      watcher.close();
+      sourceWatchers.delete(folder);
+    }
+    for (const folder of folders) {
+      if (sourceWatchers.has(folder)) continue;
+      try {
+        const watcher = watch(folder, {persistent:false}, (_, name) => {
+          if (name && /\.[ch]$/i.test(name)) changed(path.join(folder, name));
+        });
+        watcher.on('error', () => { watcher.close(); sourceWatchers.delete(folder); });
+        sourceWatchers.set(folder, watcher);
+      } catch (error) { out.appendLine('Source watcher: ' + error.message); }
+    }
+  }
   keep(
+    workspace.onDidChangeWorkspaceFolders(gate(async () => {
+      if (standaloneFile && workspace.getWorkspaceFolder(Uri.file(standaloneFile)))
+        await setAnalysisTarget(undefined);
+      else await refresh();
+      sync();
+    })),
     workspace.onDidChangeTextDocument((e) => {
       source.changed(e.document);
       if (!e.contentChanges.length) return;
-      if (active && project?.files.includes(e.document.uri.fsPath)) {
+      if (active && project?.files.includes(sourcePath(e.document.fileName))) {
         active.revision = '';
         lastObserved = null;
         mark(null);
@@ -1190,7 +1390,10 @@ function activate(context) {
     }),
     workspace.onDidSaveTextDocument(source.changed),
     workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration('boobug.layout')) layout.apply().catch(fail);
+      if (e.affectsConfiguration('boobug.layout')) {
+        const change = layout.custom() && !panel ? mountMap() : layout.apply();
+        change.catch(fail);
+      }
       if (e.affectsConfiguration('boobug.sources')) {
         chosenSources = undefined;
         if (active) debug.stopDebugging(active.session);
@@ -1208,7 +1411,7 @@ function activate(context) {
       const r = rooms.find(
         (r) =>
           !r.scope &&
-          r.file === e.textEditor.document.uri.fsPath &&
+          r.file === sourcePath(e.textEditor.document.fileName) &&
           line >= r.start &&
           line <= r.end,
       );
@@ -1220,6 +1423,7 @@ function activate(context) {
     {
       dispose() {
         clearTimeout(timer);
+        for (const watcher of sourceWatchers.values()) watcher.close();
         scan?.abort();
         active?.end();
         prepared?.build.clean();
@@ -1237,17 +1441,37 @@ function activate(context) {
     }),
   );
   async function initial() {
+    await layout.migrate();
     const doc = window.activeTextEditor?.document;
-    if (doc?.uri.scheme === 'file' && doc.fileName.endsWith('.c') &&
-        !workspace.getWorkspaceFolder(doc.uri)) standaloneFile = doc.fileName;
-    if (!rootFolder()) return showMap();
+    if (!workspace.workspaceFolders?.length && doc?.uri.scheme === 'file' && doc.fileName.endsWith('.c') &&
+        !workspace.getWorkspaceFolder(doc.uri)) standaloneFile = sourcePath(doc.fileName);
+    if (layout.custom()) {
+      loadingProject = Boolean(rootFolder());
+      await mountMap();
+      if (loadingProject) {
+        // The shell can be used while the existing project service discovers rooms.
+        refresh().then(() => layout.custom() && layout.source()).catch(e => {
+          if (!e.message.startsWith('No C sources in ')) fail(e);
+        }).finally(() => { loadingProject = false; sync(); });
+      }
+      return;
+    }
+    if (!rootFolder()) return mountMap();
     try { await refresh(); }
     catch (e) { if (!e.message.startsWith('No C sources in ')) throw e; }
     const main = rooms.find((r) => r.label === 'main') || rooms[0];
     if (main && !window.activeTextEditor) await locate(main);
-    await showMap();
+    await mountMap();
   }
-  initial().catch((e) => out.appendLine(e.message));
+  const initialized = initial();
+  initialized.catch(fail);
+  keep(commands.registerCommand('boobug.prepareWorkspace', async () => {
+    await initialized;
+    if (layout.custom()) {
+      const error = await firstPaint.promise;
+      if (error) throw error;
+    }
+  }));
   return {
     onDidRequestEdit: editRequests.event,
     getSelectedObject: () =>

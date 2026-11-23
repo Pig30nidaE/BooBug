@@ -463,6 +463,9 @@ npm start
 | 명령·변수 | 하는 일 |
 |---|---|
 | `npm run verify:desktop` | A: 묶인 앱에서 이동, 브레이크포인트, LLDB 변수, 한 걸음, 종료, 리플레이를 확인. 프로젝트 복사본을 써서 원본은 그대로 |
+| `npm run verify:startup` | A: 묶인 앱의 첫 화면 확인. 처음 켜기, 저장 안 한 편집이 있는 다시 켜기, 첫 프레임, 화면 나누기, 인스펙터, 창 크기 바꾸기 |
+| `npm run verify:open` | A: workspace trust와 기본 대화상자를 켠 상태로 프로젝트 열기 확인 |
+| `npm test` | 코어 단위 테스트 (`src/**/*.test.cjs`, Node 내장 `node:test`) |
 | `BOOBUG_TEST_SEPARATE=1` | 같은 예제를 C 파일 세 개를 따로 링크해서 확인 |
 | `BOOBUG_CAPTURE_DIR` | 실제로 멈춘 디버거 화면을 저장 |
 | `BOOBUG_TEST_SHELL=1` | 직접 만든 디버거 버튼, 두 배치 사이 문서 수정, 화면 나누기 확인 |

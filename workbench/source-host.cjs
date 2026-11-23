@@ -1,8 +1,9 @@
 const vscode = require('vscode');
 const path = require('node:path');
+const { sourcePath } = require('../src/project.cjs');
 
 // Only documents opened by the host can be edited from the webview.
-function sourceHost(post, root, onCursor, inAnalysis) {
+function sourceHost(post, root, onCursor, inAnalysis, docAt) {
   const docs = new Map(),
     cursors = new Map(),
     applying = new Set(),
@@ -13,13 +14,14 @@ function sourceHost(post, root, onCursor, inAnalysis) {
   const inProject = (doc) =>
     doc?.uri.scheme === 'file' &&
     root() &&
-    doc.fileName.startsWith(root() + path.sep);
+    sourcePath(doc.fileName).startsWith(root() + path.sep);
   function snapshot(doc, extra = {}) {
-    published.set(doc.fileName, doc.version);
+    const file = sourcePath(doc.fileName);
+    published.set(file, doc.version);
     post({
       type: 'source',
-      file: doc.fileName,
-      relative: inProject(doc) ? path.relative(root(), doc.fileName) : doc.fileName,
+      file,
+      relative: inProject(doc) ? path.relative(root(), file) : file,
       language: doc.languageId,
       text: doc.getText(),
       version: doc.version,
@@ -29,19 +31,23 @@ function sourceHost(post, root, onCursor, inAnalysis) {
   }
   async function open(uri, cursor, focus = false, picked = false) {
     const order = ++opening,
-      doc = await vscode.workspace.openTextDocument(uri);
-    if (order !== opening || (!inProject(doc) && !picked && !inAnalysis(doc) && !docs.has(doc.fileName))) return;
-    docs.set(doc.fileName, doc);
+      doc = docAt(uri.fsPath) || await vscode.workspace.openTextDocument(uri),
+      file = sourcePath(doc.fileName);
+    if (order !== opening || (!inProject(doc) && !picked && !inAnalysis(doc) && !docs.has(file))) return;
+    const reopened = docs.has(file) && docs.get(file) !== doc;
+    if (reopened) published.delete(file);
+    docs.set(file, doc);
     current = doc;
-    if (cursor) cursors.set(doc.fileName, cursor);
+    if (cursor) cursors.set(file, cursor);
     const position = {
-      file: doc.fileName,
-      cursor: cursors.get(doc.fileName),
+      file,
+      cursor: cursors.get(file),
       focus,
     };
-    if (published.get(doc.fileName) === doc.version)
+    if (published.get(file) === doc.version)
       post({ type: 'sourceLocation', ...position });
-    else snapshot(doc, { activate: true, ...position });
+    else snapshot(doc, { activate: true, reopened, ...position });
+    return doc;
   }
   async function native(column) {
     if (!current || current.isClosed) return;
@@ -49,7 +55,7 @@ function sourceHost(post, root, onCursor, inAnalysis) {
       viewColumn: column,
       preview: false,
     });
-    const p = cursors.get(current.fileName);
+    const p = cursors.get(sourcePath(current.fileName));
     if (!p) return;
     const pos = current.validatePosition(
       new vscode.Position(p.line - 1, p.column - 1),
@@ -61,12 +67,32 @@ function sourceHost(post, root, onCursor, inAnalysis) {
     );
   }
   async function handle(m) {
-    const doc = docs.get(m.file);
-    if (!doc || doc.isClosed) return;
+    const file = m.file;
+    let doc = docs.get(file);
+    if (!doc) return;
+    if (m.type === 'recoverSource' && typeof m.draft === 'string')
+      await vscode.env.clipboard.writeText(m.draft);
+    if (doc.isClosed && m.type !== 'closeSource') {
+      try {
+        const reopened = await vscode.workspace.openTextDocument(doc.uri);
+        if (current === doc) current = reopened;
+        docs.set(file, reopened);
+        doc = reopened;
+        if (m.type === 'editSource') return snapshot(doc, {ack: true, conflict: true, reopened: true});
+      } catch (error) {
+        if (m.type === 'recoverSource' && typeof m.draft === 'string') {
+          forget(file);
+          post({type: 'notice', text: 'The file is unavailable. Your edit was copied to the clipboard.'});
+          return;
+        }
+        if (m.type === 'editSource') post({type: 'editFailed', file});
+        throw error;
+      }
+    }
     if (m.type === 'editSource') {
       if (m.version !== doc.version || typeof m.text !== 'string')
         return snapshot(doc, { ack: true, conflict: true });
-      applying.add(doc.fileName);
+      applying.add(file);
       try {
         const edit = new vscode.WorkspaceEdit(),
           original = doc.getText();
@@ -95,38 +121,37 @@ function sourceHost(post, root, onCursor, inAnalysis) {
         );
         const ok = await vscode.workspace.applyEdit(edit);
         snapshot(doc, { ack: true, conflict: !ok || doc.getText() !== m.text });
+      } catch (error) {
+        snapshot(doc, {ack: true, conflict: true});
+        throw error;
       } finally {
-        applying.delete(doc.fileName);
+        applying.delete(file);
       }
     } else if (m.type === 'closeSource') {
-      if (closing.has(doc.fileName)) return;
-      closing.add(doc.fileName);
+      if (closing.has(file)) return;
+      closing.add(file);
       try {
         if (doc.isDirty) {
           const choice = await vscode.window.showWarningMessage(
-            'Save changes to ' + path.basename(doc.fileName) + ' before closing?',
+            'Save changes to ' + path.basename(file) + ' before closing?',
             { modal: true },
             { title: 'Save' },
             { title: 'Cancel', isCloseAffordance: true },
           );
           if (choice?.title !== 'Save' || !(await doc.save()) || doc.isDirty) return;
         }
-        docs.delete(doc.fileName);
-        cursors.delete(doc.fileName);
-        published.delete(doc.fileName);
-        if (current === doc) current = undefined;
-        post({ type: 'sourceClosed', file: doc.fileName });
+        forget(file);
+        return doc;
       } finally {
-        closing.delete(doc.fileName);
+        closing.delete(file);
       }
     } else if (m.type === 'sourceCursor') {
       if (![m.line, m.column].every((n) => Number.isSafeInteger(n) && n > 0))
         return;
       current = doc;
-      cursors.set(doc.fileName, { line: m.line, column: m.column });
-      await onCursor(doc.fileName, m.line);
+      cursors.set(file, { line: m.line, column: m.column });
+      await onCursor(file, m.line);
     } else if (m.type === 'recoverSource' && typeof m.draft === 'string') {
-      await vscode.env.clipboard.writeText(m.draft);
       snapshot(doc, { recovered: true });
     } else if (m.type === 'saveSource') {
       await doc.save();
@@ -137,7 +162,7 @@ function sourceHost(post, root, onCursor, inAnalysis) {
       const pos = new vscode.Position(m.line - 1, 0);
       const existing = vscode.debug.breakpoints.filter(
         (b) =>
-          b.location?.uri.fsPath === doc.fileName &&
+          sourcePath(b.location?.uri.fsPath) === file &&
           b.location.range.start.line === pos.line,
       );
       if (existing.length) vscode.debug.removeBreakpoints(existing);
@@ -147,16 +172,32 @@ function sourceHost(post, root, onCursor, inAnalysis) {
         ]);
     }
   }
+  function forget(file) {
+    if (!docs.delete(file)) return;
+    cursors.delete(file);
+    published.delete(file);
+    if (sourcePath(current?.fileName) === file) current = undefined;
+    post({ type: 'sourceClosed', file });
+  }
   function changed(doc) {
-    if (docs.has(doc.fileName) && !applying.has(doc.fileName)) snapshot(doc);
+    const file = sourcePath(doc.fileName);
+    if (docs.get(file) === doc && !applying.has(file)) snapshot(doc);
   }
   return {
     open,
     native,
     handle,
+    forget,
     changed,
     inProject,
-    has: (doc) => docs.has(doc?.fileName),
+    restoreCurrent() {
+      if (!current || current.isClosed) return false;
+      const file = sourcePath(current.fileName);
+      if (!published.has(file))
+        snapshot(current, {activate: true, file, cursor: cursors.get(file)});
+      return true;
+    },
+    has: (doc) => docs.has(sourcePath(doc?.fileName)),
     reset: () => published.clear(),
   };
 }

@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { build } from 'esbuild';
+import { installWindowStartup } from './window-startup.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const release = path.join(root, 'release/BooBug-darwin-arm64');
 const target = path.join(release, 'BooBug.app');
@@ -98,6 +99,7 @@ try {
     serverDataFolderName: '.boobug-server',
   });
   delete product.updateUrl;
+  await installWindowStartup(resources, product);
   await fs.writeFile(productPath, JSON.stringify(product, null, 2));
   const manifestPath = path.join(resources, 'package.json');
   const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
@@ -132,8 +134,10 @@ try {
     'workbench/extension.cjs',
     'workbench/model.cjs',
     'workbench/trace.cjs',
+    'workbench/frame-memory.cjs',
     'workbench/layout.cjs',
     'workbench/map.html',
+    'workbench/shell-bootstrap.js',
     'workbench/map.css',
     'workbench/arcane.css',
     'workbench/portal.png',
@@ -151,6 +155,8 @@ try {
     'examples/lantern.c',
     'examples/get_next_line',
     'examples/haunted_dungeon/haunted_dungeon.c',
+    'examples/stack_tower/tower.c',
+    'examples/lantern_route',
     'node_modules/web-tree-sitter',
     'node_modules/tree-sitter-c/package.json',
     'node_modules/tree-sitter-c/tree-sitter-c.wasm',
@@ -160,6 +166,8 @@ try {
   await fs.copyFile(tabIcon, path.join(extension, 'workbench/portal-tab.png'));
   await build({
     entryPoints: [path.join(root, 'workbench/map.js')],
+    format: 'esm',
+    external: ['./shell-bootstrap.js'],
     bundle: true,
     minify: true,
     outfile: path.join(extension, 'workbench/client.js'),

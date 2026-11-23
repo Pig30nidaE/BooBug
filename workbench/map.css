@@ -126,6 +126,16 @@ button:disabled {
   font-size: 11px;
   box-shadow: 0 1px 3px #110f1b;
 }
+.file-sigil {
+  margin-left: 5px;
+  border-left: 1px solid #665264;
+  padding-left: 4px;
+  font: 9px/1 Menlo, monospace;
+}
+#roomFile { width: 100%; margin-bottom: 3px; font: 11px Menlo, monospace; }
+.room-pin[data-location] .file-sigil { color: inherit !important; border-color: currentColor; }
+#scene.map-dragging, .map-dragging * { cursor: grabbing !important; }
+#world { cursor: grab; touch-action: none; }
 #roomCompass {
   position: absolute;
   pointer-events: none;

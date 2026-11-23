@@ -114,6 +114,7 @@ async function checkLeaks(source, file, revision, notify, signal, project, args 
     send('output', { text: report.slice(report.indexOf(summary[0])) });
     send('state', {
       phase: 'ended',
+      truncated,
       detail: summary[1] + ' confirmed leaks · at exit',
     });
   } catch (err) {

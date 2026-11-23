@@ -1,6 +1,6 @@
 // Drive the packaged Code-OSS window, its native debugger and its dungeon webview.
 const { chromium } = require('playwright-core');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 const fs = require('node:fs/promises');
 const path = require('node:path'),
   os = require('node:os'),
@@ -13,11 +13,29 @@ async function main() {
   const temp = await fs.mkdtemp(path.join(space, 'bb-test-'));
   const haunted = process.env.BOOBUG_TEST_GRAVEYARD === '1';
   const explorerTest = process.env.BOOBUG_TEST_EXPLORER === '1';
-  const sampleName = haunted ? 'haunted_dungeon' : 'get_next_line';
-  const sample = path.join(root, 'examples', sampleName);
-  const source = path.join(temp, sampleName);
-  if (process.env.BOOBUG_TEST_EMPTY === '1') await fs.mkdir(source);
+  const semantic = process.env.BOOBUG_TEST_SEMANTICS === '1';
+  const trail = process.env.BOOBUG_TEST_TRAIL === '1';
+  const sampleName = semantic ? 'stack_tower' : haunted ? 'haunted_dungeon' : 'get_next_line';
+  const mapProject = process.env.BOOBUG_TEST_MAP_PROJECT;
+  const sample = mapProject || path.join(root, 'examples', sampleName);
+  const source = path.join(temp, mapProject ? path.basename(path.resolve(mapProject)) : sampleName);
+  if (trail || process.env.BOOBUG_TEST_EMPTY === '1') await fs.mkdir(source);
   else await fs.cp(sample, source, { recursive: true });
+  const singleTest = process.env.BOOBUG_TEST_SINGLE === '1';
+  const singleName = '한 글.c';
+  const singleFolder = path.join(temp, 'linked sources');
+  const singleFile = path.join(singleFolder, singleName);
+  if (singleTest) {
+    const physicalFolder = path.join(temp, 'sources');
+    await fs.mkdir(physicalFolder);
+    await fs.symlink(physicalFolder, singleFolder, 'dir');
+    await fs.writeFile(path.join(physicalFolder, 'answer.h'), 'static int answer(void) { return 42; }\n');
+    await fs.writeFile(path.join(physicalFolder, singleName.normalize('NFD')), 'int main(void) { return 0; }\n');
+    await fs.mkdir(path.join(profile, 'User'), { recursive: true });
+    await fs.writeFile(path.join(profile, 'User/settings.json'), JSON.stringify({
+      'files.simpleDialog.enable': true,
+    }));
+  }
   if (explorerTest) {
     await fs.mkdir(path.join(profile, 'User'), {recursive: true});
     await fs.writeFile(path.join(profile, 'User/settings.json'), JSON.stringify({
@@ -53,17 +71,28 @@ async function main() {
       ),
     );
   }
-  const exe = path.join(
-    root,
-    'release/BooBug-darwin-arm64/BooBug.app/Contents/MacOS/VSCodium',
-  );
+  let app = path.join(root, 'release/BooBug-darwin-arm64/BooBug.app');
+  // Exercise checkout sources against a private copy of an existing macOS app.
+  if (process.env.BOOBUG_TEST_APP) {
+    app = path.join(temp, 'BooBug.app');
+    execFileSync('cp', ['-cR', path.resolve(process.env.BOOBUG_TEST_APP), app]);
+    const extension = path.join(app, 'Contents/Resources/app/extensions/boobug-studio');
+    for (const directory of ['src', 'workbench']) {
+      const dest = path.join(extension, directory);
+      for (const name of await fs.readdir(dest)) {
+        if (name.endsWith('.cjs')) await fs.copyFile(path.join(root, directory, name), path.join(dest, name));
+      }
+    }
+  }
+  const exe = path.join(app, 'Contents/MacOS/VSCodium');
   const workerTest = process.env.BOOBUG_TEST_WORKER === '1';
   const lantern = path.resolve(path.dirname(exe), '../Resources/app/extensions/boobug-studio/examples/lantern.c');
   const child = spawn(
     exe,
     [
-      workerTest ? lantern : source,
+      singleTest ? singleFile : workerTest ? lantern : source,
       '--disable-workspace-trust',
+      '--use-mock-keychain', // Disposable profile for this ad-hoc signed test bundle.
       '--skip-welcome',
       '--skip-release-notes',
       '--disable-gpu',
@@ -73,7 +102,7 @@ async function main() {
       '--remote-debugging-address=127.0.0.1',
       '--user-data-dir=' + profile,
       '--extensions-dir=' + path.join(temp, 'extensions'),
-      ...(process.env.BOOBUG_TEST_NESTED === '1' ? ['--no-sandbox'] : []),
+      ...(process.env.BOOBUG_TEST_NESTED === '1' ? ['--no-sandbox', '--password-store=basic', '--use-mock-keychain'] : []),
     ],
     { stdio: ['ignore', 'ignore', 'pipe'] },
   );
@@ -158,6 +187,202 @@ async function main() {
       assert.ok(viewport.save.right <= viewport.width + 1, label + ': save button is clipped');
       await evidence(page, label);
     }
+    if (trail) {
+      await f.locator('#chooseDungeon').click();
+      await f.locator('#openTrail').click();
+      f = await refreshedFrame('lantern_route');
+      await f.getByRole('tab', {name:'main.c', exact:true}).waitFor();
+      await f.locator('#findRoom').click();
+      await f.locator('#roomFile').selectOption({label:'lantern.c'});
+      assert.deepEqual((await f.locator('#functionResults button span').allTextContents()).sort(), ['light_lantern','put_out']);
+      await f.locator('#roomFile').press('Escape');
+      const pin = f.getByRole('button', {name:'main()',exact:true});
+      const center = async locator => {
+        const box = await locator.boundingBox();
+        return {x:box.x + box.width/2, y:box.y + box.height/2};
+      };
+      const at = await center(pin);
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+      await page.mouse.move(at.x+43, at.y+25, {steps:8});
+      await page.mouse.up();
+      await wait(140);
+      const moved = await center(pin);
+      assert.ok(Math.abs(moved.x-at.x-43)<4 && Math.abs(moved.y-at.y-25)<4, 'drag from a room pin pans the map');
+      const other = f.getByRole('button', {name:'descend()',exact:true});
+      const distance = point => Math.hypot(point.x-moved.x, point.y-moved.y);
+      const beforeZoom = distance(await center(other));
+      await page.mouse.move(moved.x,moved.y);
+      await page.mouse.wheel(0,-95);
+      await wait(160);
+      assert.ok(distance(await center(other)) > beforeZoom*1.15, 'wheel zoom enlarges the map');
+      assert.ok(distance(await center(pin)) < 5, 'room beneath the pointer stays in place');
+      await page.mouse.wheel(0,95);
+      await wait(160);
+      assert.ok(Math.abs(distance(await center(other))-beforeZoom)<5, 'inverse wheel restores scale');
+      await f.locator('#overview').click();
+      await f.locator('#flowRoute button').filter({hasText:'descend()'}).click();
+      await f.getByRole('tab', {name:'crypt.c', exact:true}).waitFor();
+      await f.locator('#run').click();
+      await f.waitForFunction(() => document.querySelector('#mode').textContent === 'Recorded session');
+      await f.locator('#yard').click();
+      await f.waitForFunction(() => parseInt(document.querySelector('#plots').textContent) === 1);
+      await f.locator('#memoryLedger').getByText('Unreleased at exit · 32 bytes', {exact:true}).waitFor();
+      assert.equal(await f.locator('.mem-list button[data-state="Freed"]').count(), 2);
+      assert.match(await f.locator('.mem-detail').innerText(), /lantern\.c:6/);
+      await wait(750); // Let the exiting ghosts ascend before taking the evidence frame.
+      console.log('Exit memory:', (await f.locator('#memoryLedger').innerText()).split('\n').join(' '));
+      await evidence(page, 'trail-heap');
+      await f.locator('#overview').click();
+      await f.locator('#time').evaluate(el => {
+        el.value = 0; el.dispatchEvent(new Event('input'));
+      });
+      await f.locator('#moveFilter').selectOption('files');
+      await f.locator('#moveNext').click();
+      await f.waitForFunction(() => document.querySelector('#flowKind').textContent.includes('cross-file'));
+      assert.deepEqual(await f.locator('#flowRoute strong').allTextContents(), ['main()', 'descend()']);
+      await f.locator('#flowRoute button').last().click();
+      await f.getByRole('tab', {name:'crypt.c', exact:true}).waitFor();
+      await f.locator('#overview').click();
+      await wait(650);
+      await evidence(page, 'trail-call');
+      await f.locator('#moveFilter').selectOption('recursive');
+      await f.locator('#moveNext').click();
+      await f.waitForFunction(() => document.querySelector('#flowKind').textContent === 'Recurse');
+      await f.locator('#flowMeta').click();
+      assert.equal(await f.locator('.stack-floor').filter({hasText:'descend'}).count(), 2);
+      console.log('Bundled sample opened; cross-file call, recursion, replay stack and outstanding allocation passed.');
+      return;
+    }
+    if (singleTest) {
+      await f.locator('#chooseDungeon').click();
+      const tab = f.getByRole('tab', {name: singleName, exact: true});
+      await tab.waitFor();
+      assert.equal(await f.getByRole('tab').count(), 1);
+      await f.getByRole('button', {name: 'main()', exact: true}).waitFor();
+      await f.locator('#codeEditor .view-lines').click();
+      await page.keyboard.press('Meta+a');
+      const edited = '#include "answer.h"\nint main(void) { return answer() != 42; }\n';
+      await page.keyboard.insertText(edited);
+      const room = f.getByRole('button', {name: 'answer()', exact: true});
+      await room.waitFor();
+      await f.locator('#saveSource').click();
+      await f.waitForFunction(() => document.querySelector('#sourceSync').textContent === 'Saved');
+      assert.equal(await fs.readFile(singleFile, 'utf8'), edited);
+      await f.locator('#files').click();
+      await f.locator('#buildProject').click();
+      await f.waitForFunction(() => document.querySelector('#debugOutput').textContent.includes('Build complete.'));
+      await f.getByRole('button', {name: 'main()', exact: true}).click({button: 'right'});
+      await f.locator('#bp').click();
+      await f.locator('#run').click();
+      await f.waitForFunction(() => document.querySelector('#where').textContent.includes('main:') &&
+        document.querySelector('#mode').textContent === 'Debugger paused');
+      await f.locator('#liveContinue').click();
+      await f.waitForFunction(() => document.querySelector('#mode').textContent === 'Recorded session');
+      await f.locator('.source-close').click();
+      await f.locator('#sourceEmpty').waitFor();
+      await f.locator('#emptyProject').waitFor();
+      assert.equal(await f.locator('.room-pin').count(), 0);
+      assert.equal(await f.locator('#breakpointCount').textContent(), '');
+      await f.locator('#files').click();
+      await f.locator('#pickFile').click();
+      const input = page.locator('.quick-input-widget input:visible').first();
+      await input.fill(singleFile);
+      await input.press('Enter');
+      await tab.waitFor();
+      await room.waitFor();
+      assert.equal(await f.getByRole('tab').count(), 1);
+      assert.equal(await f.locator('#breakpointCount').textContent(), '1');
+      assert.match(await f.locator('#codeEditor .view-lines').innerText(), /answer\.h/);
+      await f.locator('#layout').click();
+      await f.locator('#layoutMode').selectOption('code');
+      const native = page.locator('.part.editor .monaco-editor .view-lines:visible').first();
+      await native.click();
+      await page.keyboard.press('Meta+w');
+      await f.locator('#emptyProject').waitFor();
+      assert.equal(await f.locator('.room-pin').count(), 0);
+      console.log('Standalone Unicode file: edit, save, map, build, LLDB breakpoint, close and reopen passed.');
+      return;
+    }
+    if (semantic) {
+      await f.locator('#chooseDungeon').click();
+      await f.getByRole('tab', {name:'tower.c', exact:true}).waitFor();
+      await require('./semantic-acceptance.cjs')({page, f, evidence});
+      return;
+    }
+    if (mapProject) {
+      await f.locator('#chooseDungeon').click();
+      await f.waitForFunction(() => parseInt(document.getElementById('worldSummary').textContent) >= 80);
+      const count = parseInt(await f.locator('#worldSummary').innerText(), 10);
+      assert.ok(
+        count >= 80,
+        'Supply a real project with at least 80 functions',
+      );
+      await f.locator('#overview').click();
+      const districts = f.locator('.district-pin:visible');
+      await districts.first().waitFor();
+      await f.waitForFunction(() => {
+        const canvas = document.getElementById('world');
+        return document.body.dataset.layout === 'dungeon' &&
+          canvas.width === canvas.clientWidth &&
+          document.getElementById('sourcePane').clientWidth > 0 &&
+          canvas.getContext('2d').getImageData(2,2,1,1).data[3] === 255;
+      });
+      const boxes = await districts.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().toJSON()));
+      assert.ok(boxes.every((a,i) => boxes.slice(i+1).every(b =>
+        a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)));
+      await evidence(page, 'map-overview');
+
+      await f.locator('#findRoom').click();
+      const all = await f
+        .locator('#functionResults button')
+        .evaluateAll((nodes) =>
+          nodes.map((n) => ({
+            id: n.dataset.fn,
+            label: n.querySelector('span').textContent,
+          })),
+        );
+      const functions = all.filter((r) => !r.id.endsWith('::<file scope>'));
+      assert.equal(functions.length, count);
+      for (const room of functions) {
+        await f.locator('#functionQuery').fill(room.label);
+        assert.ok(
+          await f
+            .locator('#functionResults button')
+            .evaluateAll(
+              (nodes, id) => nodes.some((n) => n.dataset.fn === id),
+              room.id,
+            ),
+        );
+      }
+      const last = functions.at(-1);
+      const matches = f.locator('#functionResults button');
+      const match = await matches.evaluateAll(
+        (nodes, id) => nodes.findIndex((n) => n.dataset.fn === id),
+        last.id,
+      );
+      await matches.nth(match).click();
+      const file = last.id.slice(0, last.id.lastIndexOf('::'));
+      await f
+        .getByRole('tab', { name: path.basename(file), exact: true })
+        .waitFor();
+      await f.waitForFunction(
+        (name) =>
+          document
+            .querySelector('#codeEditor .view-lines')
+            ?.textContent.includes(name),
+        last.label,
+      );
+      await f
+        .getByRole('button', { name: last.label + '()', exact: true })
+        .dblclick();
+      await evidence(page, 'map-source');
+      console.log(
+        count + ' functions searchable; selected definition opened in Monaco:',
+        last.label,
+      );
+      return;
+    }
     if (workerTest) {
       await f.locator('#chooseDungeon').click();
       await f.getByRole('tab', {name: 'lantern.c', exact: true}).waitFor();
@@ -229,6 +454,25 @@ async function main() {
       await f.getByRole('button', {name:'main.c',exact:true}).click();
       await f.getByRole('tab', {name:'main.c',exact:true}).waitFor();
       await assertWorkspaceBounds(f, 'first-folder');
+      for (const name of ['main.c', 'get_next_line.c']) {
+        await open();
+        await f.locator('#fileTree').getByRole('button', {name, exact:true}).click();
+        await f.locator('#codeEditor .view-lines').click();
+        await page.keyboard.press('Meta+Home');
+        const comment = '/* ' + name + ' */';
+        await page.keyboard.insertText(comment);
+        await f.waitForFunction(() => document.querySelector('#sourceSync').textContent === 'Unsaved');
+        await f.locator('#saveSource').click();
+        await f.waitForFunction(() => document.querySelector('#sourceSync').textContent === 'Saved');
+        assert.ok((await fs.readFile(path.join(source, name), 'utf8')).includes(comment));
+      }
+      await f.getByRole('tab', {name:'main.c',exact:true}).click();
+      await open();
+      await f.locator('#buildProject').click();
+      await f.waitForFunction(() => document.querySelector('#debugOutput').textContent.includes('Build complete.'));
+      await f.getByRole('button', {name:'main()',exact:true}).click({button:'right'});
+      await f.locator('#bp').click();
+      await f.waitForFunction(() => document.querySelector('#breakpointCount').textContent === '1');
       await open();
       await f.locator('#fileTree summary', {hasText:'include'}).click();
       await f.getByRole('button', {name:'options.h',exact:true}).waitFor();
@@ -281,10 +525,12 @@ async function main() {
       assert.equal(await f.locator('.room-pin').count(), 2);
       assert.equal(await f.locator('#projectName').textContent(), 'lantern.c');
       assert.match(await f.locator('#worldSummary').innerText(), /lantern\.c/);
+      assert.equal(await f.locator('#breakpointCount').textContent(), '');
       await evidence(page, 'external-c-target');
       await f.getByRole('tab', {name:'main.c',exact:true}).click();
       await f.getByRole('button', {name:'get_next_line()',exact:true}).waitFor();
       assert.equal(await f.locator('.room-pin').count(), 11);
+      assert.equal(await f.locator('#breakpointCount').textContent(), '1');
       await f.getByRole('tab', {name:'lantern.c',exact:true}).click();
       await f.getByRole('button', {name:'worker()',exact:true}).waitFor();
       await open();
@@ -321,8 +567,11 @@ async function main() {
       console.log('Analysis target: external C file, tab changes, native editor, build and Debug passed.');
       await open();
       await choosePath('#pickFolder', path.join(temp, 'next-project'));
-      // Enter navigates into a directory. OK opens that directory as the project.
-      await page.locator('.quick-input-widget:visible').getByRole('button', {name:'OK', exact:true}).click();
+      const acceptFolder = async () => {
+        const confirm = page.locator('.quick-input-widget:visible').getByRole('button', {name:/^(OK|Open|Select Folder|Open Folder)$/i});
+        if (await confirm.isVisible()) await confirm.click();
+      };
+      await acceptFolder();
       const next = await refreshedFrame('next-project');
       await next.getByRole('tab', {name:'lantern.c',exact:true}).waitFor();
       await assertWorkspaceBounds(next, 'second-folder');
@@ -330,11 +579,32 @@ async function main() {
       for (const [target, name] of [[source, sampleName], [path.join(temp,'next-project'), 'next-project']]) {
         await open();
         await choosePath('#pickFolder', target);
-        await page.locator('.quick-input-widget:visible').getByRole('button', {name:'OK',exact:true}).click();
+        await acceptFolder();
         f = await refreshedFrame(name);
         await f.getByRole('tab').first().waitFor();
         await assertWorkspaceBounds(f, 'reopened-' + name);
       }
+      await fs.unlink(path.join(temp, 'next-project/lantern.c'));
+      await f.locator('#emptyProject').waitFor();
+      assert.equal(await f.locator('.room-pin').count(), 0);
+      const deleted = f.getByRole('button', {name: 'Close lantern.c', exact: true});
+      if (await deleted.count()) await deleted.click();
+      await f.locator('#sourceEmpty').waitFor();
+      await fs.writeFile(path.join(temp, 'next-project', singleName.normalize('NFD')), 'int main(void) { return 0; }\n');
+      await f.getByRole('button', {name:'main()', exact:true}).dblclick();
+      await f.getByRole('tab', {name:singleName, exact:true}).waitFor();
+      await open();
+      await f.locator('#fileTree').getByRole('button', {name:singleName, exact:true}).click();
+      await f.locator('#codeEditor :focus').waitFor({state: 'attached'});
+      assert.equal(await f.getByRole('tab').count(), 1);
+      await page.keyboard.press('F1');
+      const commands = page.locator('.quick-input-widget input:visible').first();
+      await commands.fill('>Close Workspace');
+      await page.locator('.quick-input-list .monaco-list-row').filter({hasText: 'Close Workspace'}).first().click();
+      f = await refreshedFrame('Files');
+      await f.locator('#emptyProject').waitFor();
+      assert.equal(await f.getByRole('tab').count(), 0);
+      assert.equal(await f.locator('#breakpointCount').textContent(), '');
       console.log('Tabs: close, reopen, inactive close, Cmd+W and unsaved save/cancel passed.');
       console.log('Explorer: nested and empty folders, typed icons, search, cancel, create, open external file and switch project passed.');
       return;
@@ -465,6 +735,8 @@ async function main() {
       await page.waitForFunction(() => [...document.querySelectorAll('.part.editor .view-lines')].some(e => /test\sedit/.test(e.textContent)));
       await changeMode('BooBug IDE');
       await f.waitForFunction(() => /test\sedit/.test(document.querySelector('#codeEditor').textContent));
+      for (const name of ['main.c', 'get_next_line.c'])
+        await f.getByRole('tab', {name, exact: true}).waitFor();
       await f.locator('#saveSource').click();
       await f.waitForFunction(() => document.querySelector('#sourceSync').textContent === 'Saved');
       assert.match(await fs.readFile(path.join(source,'get_next_line.c'),'utf8'),/test edit/);
@@ -523,8 +795,14 @@ async function main() {
       await f.locator('#liveOver').click();
       await f.waitForFunction(previous => document.querySelector('#mode').textContent === 'Debugger paused' &&
         document.querySelector('#where').textContent !== previous, stoppedAt);
+      const pauseLocation = await f.locator('#where').textContent();
+      await changeMode('VS Code Style');
+      await changeMode('BooBug IDE');
+      await f.waitForFunction(() => document.querySelector('#mode').textContent === 'Debugger paused');
+      assert.equal(await f.locator('#where').textContent(), pauseLocation);
       await f.locator('#liveStop').click();
       await f.waitForFunction(() => document.querySelector('#mode').textContent === 'Recorded session');
+      console.log('Paused debugger survived both layout switches.');
       console.log('Custom debugger: breakpoint, stack, step over and stop passed.');
       return;
     }
@@ -670,6 +948,16 @@ async function main() {
         el.dispatchEvent(new Event('input'));
       }, n);
     const at = async () => Number(await f.locator('#time').inputValue());
+    await seek(0);
+    await f.locator('#moveFilter').selectOption('files');
+    await f.locator('#moveNext').click();
+    await f.waitForFunction(() => document.getElementById('flowKind').textContent.includes('cross-file'));
+    const crossFileAt = await at();
+    assert.equal(trace[crossFileAt - 1].kind, 'enter');
+    const siteLabels = await f.locator('#flowRoute .flow-room small').allTextContents();
+    assert.notEqual(siteLabels[0].split(':')[0], siteLabels[1].split(':')[0]);
+    assert.ok(siteLabels[1].startsWith(path.basename(trace[crossFileAt - 1].file)));
+    await f.locator('#moveFilter').selectOption('all');
     for (const n of [
       trace.length,
       Math.floor(trace.length / 2),
@@ -845,6 +1133,8 @@ async function main() {
     await f.locator('#replay').click();
     assert.ok((await at()) > 40);
     await f.locator('#overview').click();
+    assert.ok(await f.locator('#optimize').isDisabled());
+    await seek(0);
     await f.locator('#optimize').click();
     console.log(
       'Replay',

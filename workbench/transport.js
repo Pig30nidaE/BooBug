@@ -1,4 +1,5 @@
 import { Recording } from './replay.js';
+import { planDistricts } from '../desktop/map-plan.js';
 import { arrange } from '../desktop/room-layout.js';
 const $ = (id) => document.getElementById(id);
 const commands = ['into', 'over', 'outStep', 'continueBp'];
@@ -16,11 +17,7 @@ export class Transport {
     $('prev').onclick = () => this.seek(this.cursor - 1, true);
     $('next').onclick = () => this.seek(this.cursor + 1, true);
     $('time').oninput = () => this.seek(Number($('time').value));
-    $('thread').onchange = () => {
-      this.thread = Number($('thread').value);
-      this.map.tracked = this.thread;
-      this.update();
-    };
+    $('thread').onchange = () => this.selectThread(Number($('thread').value));
     $('speed').onchange = () => {
       this.speed = parseFloat($('speed').value);
       map.playbackSpeed = this.speed;
@@ -120,7 +117,10 @@ export class Transport {
     $('next').disabled = !enabled || this.cursor >= count;
     const targets = enabled && !this.playing ? this.targets() : {};
     for (const k of commands) $(k).disabled = targets[k] == null;
-    $('optimize').disabled = !enabled || this.playing;
+    $('optimize').disabled = !enabled || this.layoutLocked;
+    $('optimize').title = this.layoutLocked
+      ? 'Optimize at the start or end of the recording'
+      : 'Optimize room positions using recorded calls';
     const e = this.record?.events[this.cursor - 1],
       first = this.record?.events[0];
     $('time').setAttribute(
@@ -144,7 +144,7 @@ export class Transport {
         : '';
     $('cursor').textContent = this.active
       ? this.cursor + ' / ' + count + elapsed
-      : '0 / ' + count;
+      : enabled ? 'Replay from start' : '0 / 0';
     if (enabled)
       $('count').textContent =
         this.rawCount +
@@ -245,13 +245,28 @@ export class Transport {
     if (this.active) this.update();
     else this.controls();
   }
+  seekRaw(cursor, thread) {
+    if (!this.record || !Number.isInteger(cursor) || cursor < 1) return;
+    // A later debugger stop can share the hook's index. Select the hook itself.
+    const index = this.rawIndex.indexOf(cursor - 1);
+    if (index < 0) return;
+    if (thread != null) this.selectThread(thread);
+    this.seek(index + 1, true);
+  }
+  get layoutLocked() {
+    return this.playing || (this.active && this.cursor > 0 && this.cursor < this.record?.events.length);
+  }
   optimize() {
+    if (!this.record || this.layoutLocked) return;
     const defs = [...this.map.rooms.values()],
       previous = defs.map((r) => r.name);
-    const plan = arrange(defs, this.record.edges, previous);
+    const districts =
+      this.map.plan &&
+      planDistricts(defs, 1, this.map.rooms, this.record.edges, this.map.plan);
+    const plan = districts || arrange(defs, this.record.edges, previous);
     const changed = plan.after < plan.before;
     if (changed) {
-      this.map.model(defs, plan.order);
+      this.map.model(defs, plan.order, districts);
       this.cache.clear();
       if (this.active) this.seek(this.cursor);
       else {

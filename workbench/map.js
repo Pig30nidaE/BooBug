@@ -1,11 +1,16 @@
+import { StackView, referencesTo } from './stack-view.js';
+import { CallFlow } from './call-flow.js';
+import { MemoryView } from './memory-view.js';
+import './call-flow.css';
+import { navigation } from './map-navigation.js';
 import { Transport } from './transport.js';
 import { workbench } from './shell.js';
 import { projectExplorer } from './explorer.js';
 import { Dungeon } from '../desktop/dungeon.js';
-const api = acquireVsCodeApi(),
-  $ = (id) => document.getElementById(id),
+import { host as api } from './shell-bootstrap.js';
+const $ = (id) => document.getElementById(id),
   send = (type, data = {}) => api.postMessage({ type, ...data });
-const shell = workbench(send);
+const shell = workbench(send, id => stack.inspectFrame(id));
 const explorer = projectExplorer(send, shell.source);
 let events = [],
   revision = '',
@@ -15,8 +20,28 @@ let events = [],
   recordingId = '',
   roomForMenu,
   mode = 'live';
+let traceLimited = false, programExited = false;
 const map = new Dungeon($('world'), {
+  manualCamera() { if (map.wasFollowing) setFollow(false); },
+  district(i) {
+    nav.district(i);
+  },
+  view(level, i) {
+    nav.update(level, i);
+  },
   pick(h) {
+    if (h.type === 'district') {
+      map.focusDistrict(h.district);
+      return nav.district(h.district);
+    }
+    if (
+      h.type === 'atlas-room' ||
+      (h.type === 'room' && map.level !== 'detail')
+    ) {
+      setFollow(false);
+      map.focusRoom(h.fn);
+      return map.actions.definition(h.fn);
+    }
     if (h.type === 'thread') {
       if (transport.record) return transport.selectThread(h.thread);
       return send('thread', { thread: h.thread });
@@ -72,6 +97,7 @@ const map = new Dungeon($('world'), {
       Math.max(0, Math.min(p.y, $('scene').clientHeight - 34)) + 'px';
   },
 });
+const nav = navigation(map, select, setFollow);
 map.wasFollowing = true;
 function icon(key) {
   const c = document.createElement('canvas');
@@ -122,6 +148,7 @@ function select(fn) {
   $('request').disabled = false;
   $('addRoom').disabled = $('removeRoom').disabled = $('addStatement').disabled = !!r.scope;
   members(r);
+  scheduleInsights();
 }
 function breaks(items) {
   map.fileBreakpoints.clear();
@@ -172,12 +199,78 @@ const transport = new Transport(map, (point, index, snapshot) => {
       playing: transport.playing,
     },
   });
+  stack.render();
   yardStatus();
 });
+let liveCapture;
+function stackPosition() {
+  const replay = transport.active;
+  return {replay, paused: !replay && state === 'paused',
+    capture: replay ? transport.captures.find(s => s.replayCursor === transport.cursor) : liveCapture,
+    cursor: replay ? (transport.rawIndex[transport.cursor - 1] ?? -1) + 1 : events.length,
+    thread: replay ? transport.thread : map.focusThread,
+    selectThread: id => transport.selectThread(id)};
+}
+const stack = new StackView(map, send, stackPosition, icon);
+$('thread').addEventListener('change', scheduleInsights);
+const flow = new CallFlow(map, icon, move => {
+  if (!move || !transport.record) return;
+  transport.seekRaw(move.at, move.thread);
+}, openAt, move => {
+  if (!move) return;
+  if (transport.record) flow.jump(move);
+  $('yardClose').click();
+  stack.thread = move.thread;
+  stack.open(true);
+});
+function openAt(fn, line) {
+  if (!map.rooms.has(fn)) return;
+  select(fn);
+  setFollow(false);
+  map.focusRoom(fn);
+  send('definition', {fn, line});
+}
+const memory = new MemoryView($('memoryLedger'), {
+  canSeek: () => !!transport.record,
+  seek: cursor => transport.seekRaw(cursor, events[cursor - 1]?.thread),
+  focus(row) {
+    const h = map.heap.get(row.ptr);
+    if (h?.number !== row.number) return;
+    map.inspectHeap(h.page);
+    setFollow(false);
+    showBubble({type: 'heap', fn: h.fn, event: h});
+    yardStatus();
+  },
+  source(file, line) {
+    const room = [...map.rooms.values()].find(r => r.file === file && !r.scope && r.start <= line && line <= r.end);
+    if (room) openAt(room.name, line);
+  },
+});
+let insightFrame;
+function scheduleInsights() {
+  if (insightFrame) return;
+  insightFrame = requestAnimationFrame(() => {
+    insightFrame = null;
+    const {cursor} = stackPosition();
+    const thread = transport.active ? transport.thread
+      : state === 'paused' ? (liveCapture?.thread ?? map.focusThread)
+      : transport.thread ?? map.tracked ?? map.location?.thread ?? map.focusThread;
+    flow.render(stack.calls, cursor, thread, !!transport.record, events.length > 0);
+    map.callRouteMoving = transport.active ? transport.playing : state === 'running';
+    const open = memory.summary(cursor);
+    $('yardTotal').textContent = open.count ? open.bytes + ' B' : '';
+    $('yard').title = open.count + ' recorded allocations open · ' + open.bytes + ' bytes';
+    const atEnd = state === 'ended' && (!transport.active || transport.cursor === transport.record.events.length);
+    map.atRecordedExit = atEnd && programExited && !traceLimited;
+    if (!$('memoryLedger').hidden) memory.render(cursor, atEnd && programExited,
+      traceLimited || (atEnd && !programExited));
+  });
+}
 function yardStatus() {
+  scheduleInsights();
   const pages = Math.max(1, Math.ceil(map.nextSlot / 8));
   $('plots').textContent =
-    map.heap.size + ' occupied · ' + (map.heapPage + 1) + ' / ' + pages;
+    map.heap.size + ' occupied · ' + (map.heapPage + 1) + ' / ' + pages + ' · scaled plots';
   $('yardPrev').disabled = map.heapPage <= 0;
   $('yardNext').disabled = map.heapPage + 1 >= pages;
 }
@@ -204,7 +297,8 @@ function bubbleFacts() {
     ':' +
     (variable?.line || event?.line || room.start);
   $('sourceRef').title = room.file + ' · ' + revision;
-  let facts = '';
+  let facts = '', observed;
+  $('objectMeta').textContent = '';
   if (event) {
     const current = map.heap.get(event.ptr);
     const allocated = current && current.number === event.number;
@@ -233,6 +327,10 @@ function bubbleFacts() {
               ? 'Released'
               : 'Outside this replay position');
   }
+  if (type === 'heap') {
+    const refs = map.heap.get(event.ptr)?.number === event.number ? referencesTo(event, stackPosition().capture) : [];
+    facts += ' · Pointer ' + (refs.join(', ') || 'unavailable');
+  }
   if (variable) {
     const reading =
       transport.active &&
@@ -242,21 +340,36 @@ function bubbleFacts() {
           s.thread === transport.thread &&
           s.fn === fn,
       );
-    const value = reading?.values?.[variable.name];
+    const stop = stackPosition().capture;
+    const frame = stop?.inspection.stack.find(f => (f.fn === fn || room.scope) &&
+      f.items?.some(v => v.name === variable.name && v.file === room.file && v.line === variable.line));
+    observed = frame?.items.find(v => v.name === variable.name && v.line === variable.line);
+    const value = observed?.value ?? reading?.values?.[variable.name];
     facts =
       value !== undefined
         ? variable.name + ' = ' + value
         : transport.active
           ? 'Value not recorded at this event'
           : variable.kind;
-    if (transport.active) linkPointer(fn, variable, value);
+    if (observed) $('objectMeta').textContent = (observed.type || 'Type unavailable') +
+      ' · ' + (observed.address || 'Address unavailable') + ' · ' +
+      (['static', 'shared'].includes(observed.scope) ? 'Program lifetime' : frame.name + ' · LLDB frame ' + frame.id);
+    if (observed || transport.active) linkPointer(fn, variable, value);
   }
   $('facts').textContent = facts;
   const cells = [];
   if (variable?.array) {
-    const bound = variable.array.count || Number(variable.array.bound),
+    const bound = observed?.count ?? (variable.array.count || Number(variable.array.bound)),
       n = Number.isInteger(bound) && bound > 0 ? Math.min(bound, 12) : 0;
-    for (let i = 0; i < n; i++) cells.push('[' + i + ']');
+    const values = new Map(Object.values(observed?.pages || {}).flat().map(cell => [cell.name, cell.value]));
+    for (let i = 0; i < n; i++) {
+      const index = '[' + i + ']';
+      cells.push(values.has(index) ? index + ' ' + values.get(index) : index);
+    }
+    const storage = ['static','global'].includes(variable.kind) || room.scope ? 'Static storage' : 'Stack buffer';
+    $('objectMeta').textContent = (observed ? storage : storage + ' declaration') +
+      (bound ? ' · ' + bound + ' contiguous cells' : '') +
+      ($('objectMeta').textContent ? ' · ' + $('objectMeta').textContent : '');
     if (variable.fields)
       $('facts').textContent += ' · ' + variable.fields.join(', ');
     if (!n || bound > n)
@@ -283,6 +396,7 @@ function linkPointer(fn, v, value) {
   if (heap) map.pointer = { fn, name: v.name, heap };
 }
 function showBubble(h) {
+  stack.open(false);
   if (
     selection?.fn !== h.fn ||
     selection?.variable?.name !== h.variable?.name ||
@@ -290,6 +404,7 @@ function showBubble(h) {
   )
     $('instruction').value = '';
   selection = h;
+  if (h.type === 'heap') memory.select(h.event.number);
   map.pointer = null;
   $('bubble').hidden = false;
   bubbleFacts();
@@ -316,11 +431,19 @@ $('closeBubble').onclick = () => {
 };
 $('sendInstruction').onclick = () => send('request',{instruction:$('instruction').value});
 $('yard').onclick = () => {
+  stack.open(false);
   map.inspectHeap();
   setFollow(false);
   $('yardNav').hidden = false;
+  $('memoryLedger').hidden = false;
   yardStatus();
 };
+$('yardClose').onclick = () => {
+  $('memoryLedger').hidden = $('yardNav').hidden = true;
+};
+$('stackToggle').addEventListener('click', () => {
+  if (!$('stackTower').hidden) $('yardClose').click();
+});
 $('yardPrev').onclick = () => {
   map.inspectHeap(map.heapPage - 1);
   yardStatus();
@@ -359,6 +482,7 @@ function phase() {
   ].includes(state);
 }
 function mark(point) {
+  scheduleInsights();
   shell.source.mark(point);
   map.location = point;
   if (!point) {
@@ -380,11 +504,24 @@ $('follow').onclick = () => setFollow(!map.following);
 $('overview').onclick = () => {
   setFollow(false);
   map.userCamera = false;
-  map.fit();
-  $('yardNav').hidden = true;
+  map.fit(true);
+  $('yardClose').click();
 };
-$('in').onclick = () => map.zoom(1.25);
-$('out').onclick = () => map.zoom(0.8);
+$('in').onclick = () => {
+  setFollow(false);
+  map.zoom(1.25);
+};
+$('out').onclick = () => {
+  setFollow(false);
+  map.zoom(0.8);
+};
+$('world').addEventListener(
+  'wheel',
+  () => {
+    if (map.wasFollowing) setFollow(false);
+  },
+  { passive: true },
+);
 $('programArgs').oninput = (e) => send('programArgs', { text: e.target.value });
 $('run').onclick = () => shell.source.settled(() => send('debug'));
 $('request').onclick = () => showBubble({ type: 'room', fn: map.selected });
@@ -404,6 +541,8 @@ $('bp').onclick = () => {
 };
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    $('yardClose').click();
+    stack.open(false);
     $('closeBubble').click();
     if (!$('browser').hidden) explorer.close();
     $('context').hidden = true;
@@ -415,6 +554,8 @@ document.addEventListener('pointerdown', (e) => {
 });
 const legend = {
   'thread-idle0': 'Thread',
+  interlock0: 'Synchronization',
+  stackLit: 'Stack frame',
   'ghost-idle0': 'Heap',
   book: 'Local',
   crystal: 'Pointer',
@@ -448,8 +589,13 @@ window.addEventListener('message', async ({ data: m }) => {
     if (m.value !== 'dungeon') explorer.close(false);
     return;
   }
-  if (m.type === 'capture') {
-    captures.push(m.capture);
+  if (m.type === 'capture' || m.type === 'captureUpdate') {
+    const i = captures.findIndex(s => s.stopId === m.capture.stopId);
+    if (i < 0) captures.push(m.capture);
+    else captures[i] = m.capture;
+    if (state === 'paused' && m.focused !== false) liveCapture = m.capture;
+    stack.render();
+    if (selection?.type === 'heap') bubbleFacts();
     for (const name of m.capture.changed)
       map.effects.set('value:' + m.capture.fn + ':' + name, performance.now());
     return;
@@ -457,6 +603,8 @@ window.addEventListener('message', async ({ data: m }) => {
   if (m.type === 'atlas') {
     map.atlas = m.atlas;
     await map.image.decode();
+    flow.key = null;
+    scheduleInsights();
     $('legend').replaceChildren();
     for (const [key, title] of Object.entries(legend)) {
       const span = document.createElement('span');
@@ -468,18 +616,25 @@ window.addEventListener('message', async ({ data: m }) => {
     return;
   }
   if (m.type === 'model') {
+    programExited = m.programExited === true;
+    traceLimited = m.traceLimited === true;
     transport.reset();
     captures = m.captures || [];
+    if (recordingId !== m.run || revision !== m.revision) $('yardClose').click();
     recordingId = m.run;
     mode = 'live';
     selection = null;
     $('bubble').hidden = true;
     $('notice').hidden = true;
     map.reset();
+    nav.close();
     if (revision !== m.revision || !map.rooms.size) map.model(m.rooms);
     breaks(m.breakpoints);
     select(m.selected);
     events = m.events;
+    memory.reset(events);
+    liveCapture = m.state === 'paused' ? captures.find(s => s.stopId === m.liveStop) : null;
+    stack.reset(events);
     for (const e of events) map.observe(e, { seek: true });
     revision = m.revision;
     state = m.state;
@@ -489,7 +644,7 @@ window.addEventListener('message', async ({ data: m }) => {
         local: true,
         name: m.location.fn,
         line: m.location.line,
-      });
+      }, { seek: true });
     mark(m.location);
     if (['ended', 'error'].includes(state)) {
       transport.load(events, captures);
@@ -504,10 +659,15 @@ window.addEventListener('message', async ({ data: m }) => {
         if (saved.playing) transport.play();
       }
     }
+    stack.render();
     phase();
   }
   if (m.type === 'state') {
+    programExited = m.programExited === true;
+    traceLimited = m.traceLimited === true;
     state = m.state;
+    liveCapture = null;
+    stack.render();
     if (state !== 'paused' && $('notice').dataset.kind === 'value') {
       $('notice').hidden = true;
       map.pointer = null;
@@ -522,6 +682,9 @@ window.addEventListener('message', async ({ data: m }) => {
   }
   if (m.type === 'trace') {
     events.push(...m.events);
+    memory.append(m.events);
+    stack.calls.append(m.events);
+    stack.render();
     for (const e of m.events) map.observe(e);
     if (selection?.event) bubbleFacts();
     phase();
@@ -544,12 +707,10 @@ window.addEventListener('message', async ({ data: m }) => {
     $('notice').textContent = m.text || m.name + ' = ' + m.value;
     if (m.type === 'notice' && m.text.startsWith('Edit request'))
       $('paste').hidden = false;
-    if (
-      m.type === 'value' &&
-      selection?.fn === m.fn &&
-      selection?.variable?.name === m.name
-    )
-      $('facts').textContent = m.name + ' = ' + m.value;
+    if (m.type === 'value' && selection?.fn === m.fn && selection?.variable?.name === m.name) {
+      if (stackPosition().capture) bubbleFacts();
+      else $('facts').textContent = m.name + ' = ' + m.value;
+    }
     if (
       m.pointer &&
       selection?.fn === m.fn &&

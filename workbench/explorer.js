@@ -124,9 +124,13 @@ export function projectExplorer(send, source) {
   $('closeFiles').onclick = () => close();
   search.oninput = filter;
   for (const id of ['newFile', 'pickFile', 'pickFolder'])
-    $(id).onclick = () => source.settled(() => send('action', {
-      id: id === 'pickFolder' ? 'openProject' : id, folder: currentFolder,
-    }));
+    $(id).onclick = () => {
+      const pick = () => send('action', {
+        id: id === 'pickFolder' ? 'openProject' : id, folder: currentFolder,
+      });
+      if (id === 'pickFolder') source.settled(pick);
+      else pick();
+    };
   return {
     close,
     receive(m) {
