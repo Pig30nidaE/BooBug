@@ -4,6 +4,7 @@ import { Editor } from './editor.tsx';
 import { EXAMPLE_SOURCE } from './example-program.ts';
 import { peekNextLine } from './interp/interpreter.ts';
 import type { SourceError } from './interp/types.ts';
+import { roomLinks } from './map-model.ts';
 import type { MapScene } from './map-scene.ts';
 import { MapView } from './map-view.tsx';
 import { createController, type Session } from './session.ts';
@@ -34,6 +35,7 @@ export function App() {
   const lastStep = session.log.length - 1;
   const running = current.status === 'running';
   const rooms = useMemo(() => session.program.functions.map((fn) => fn.name), [session.program]);
+  const links = useMemo(() => roomLinks(session.program), [session.program]);
   const next = peekNextLine(current, session.program);
   const highlightLine =
     current.status === 'error' && current.error !== null
@@ -157,7 +159,13 @@ export function App() {
 
       <main className="panes">
         <section className="pane">
-          <MapView rooms={rooms} snapshot={current} onDrawn={onDrawn} onScene={onScene} />
+          <MapView
+            rooms={rooms}
+            links={links}
+            snapshot={current}
+            onDrawn={onDrawn}
+            onScene={onScene}
+          />
           <ul className="frames" data-testid="frames">
             {current.frames.map((frame, i) => (
               <li key={`${frame.fn}-${i}`}>

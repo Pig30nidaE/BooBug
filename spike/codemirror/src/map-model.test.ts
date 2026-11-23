@@ -5,7 +5,7 @@ import { EXAMPLE_SOURCE } from './example-program.ts';
 import { runLog } from './interp/interpreter.ts';
 import { parseProgram } from './interp/parser.ts';
 import type { Program } from './interp/types.ts';
-import { buildMapModel } from './map-model.ts';
+import { buildMapModel, roomLinks } from './map-model.ts';
 import { sourceArb } from './test-support/mutate-source.ts';
 
 function parseOk(source: string): Program {
@@ -43,6 +43,13 @@ test('resident moves to the called room and freed blocks disappear', () => {
     [[1, 'fill', false]],
   );
   assert.deepEqual(afterFree.items, []);
+});
+
+test('roomLinks lists caller-callee pairs once, without malloc or free', () => {
+  assert.deepEqual(roomLinks(program), [
+    ['fill', 'square'],
+    ['main', 'fill'],
+  ]);
 });
 
 // Feature: codemirror-spike, Property 12: map model invariants

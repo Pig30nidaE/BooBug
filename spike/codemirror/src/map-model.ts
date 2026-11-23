@@ -1,7 +1,7 @@
 // Pure mapping from one Snapshot to what the map should draw.
-import type { Snapshot } from './interp/types.ts';
+import type { CallExpr, Expr, Program, Snapshot, Stmt } from './interp/types.ts';
 
-export const MAP_COLUMNS = 3;
+export const MAP_COLUMNS = 2;
 
 export interface MapRoom {
   name: string;
@@ -22,6 +22,41 @@ export interface MapModel {
   rooms: MapRoom[];
   resident: { room: string } | null;
   items: MapItem[];
+}
+
+function userCalls(stmts: Stmt[], out: string[]): string[] {
+  for (const stmt of stmts) {
+    const rhs: (Expr | CallExpr)[] = [];
+    if (stmt.kind === 'call') rhs.push(stmt.call);
+    if (stmt.kind === 'decl') rhs.push(stmt.init);
+    if (stmt.kind === 'assign' || stmt.kind === 'return') rhs.push(stmt.value);
+    for (const value of rhs) {
+      if (value.kind === 'call' && value.callee !== 'malloc' && value.callee !== 'free') {
+        out.push(value.callee);
+      }
+    }
+    if (stmt.kind === 'if') {
+      userCalls(stmt.thenBlock, out);
+      userCalls(stmt.elseBlock, out);
+    }
+    if (stmt.kind === 'while') userCalls(stmt.body, out);
+  }
+  return out;
+}
+
+// Caller-callee pairs between rooms, for drawing corridors. Static layout, not state.
+export function roomLinks(program: Program): [string, string][] {
+  const seen = new Set<string>();
+  const links: [string, string][] = [];
+  for (const fn of program.functions) {
+    for (const callee of userCalls(fn.body, [])) {
+      const key = [fn.name, callee].sort().join('\u0000');
+      if (callee === fn.name || seen.has(key)) continue;
+      seen.add(key);
+      links.push([fn.name, callee]);
+    }
+  }
+  return links;
 }
 
 export function buildMapModel(s: Snapshot, roomNames: readonly string[]): MapModel {

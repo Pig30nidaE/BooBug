@@ -5,6 +5,7 @@ import { MAP_HEIGHT, MAP_WIDTH, MapScene } from './map-scene.ts';
 
 export interface MapViewProps {
   rooms: readonly string[];
+  links: readonly [string, string][];
   snapshot: Snapshot;
   // Called after the scene has been asked to draw, for rewind timing.
   onDrawn?: () => void;
@@ -12,7 +13,7 @@ export interface MapViewProps {
   onScene?: (scene: MapScene | null) => void;
 }
 
-export function MapView({ rooms, snapshot, onDrawn, onScene }: MapViewProps) {
+export function MapView({ rooms, links, snapshot, onDrawn, onScene }: MapViewProps) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<MapScene | null>(null);
   const [failed, setFailed] = useState(false);
@@ -27,7 +28,8 @@ export function MapView({ rooms, snapshot, onDrawn, onScene }: MapViewProps) {
         parent: host.current,
         width: MAP_WIDTH,
         height: MAP_HEIGHT,
-        backgroundColor: '#161922',
+        backgroundColor: '#120f1a',
+        pixelArt: true,
         scene: created,
       });
       scene.current = created;
@@ -45,8 +47,8 @@ export function MapView({ rooms, snapshot, onDrawn, onScene }: MapViewProps) {
   }, []);
 
   useEffect(() => {
-    scene.current?.setRooms(rooms);
-  }, [rooms]);
+    scene.current?.setRooms(rooms, links);
+  }, [rooms, links]);
 
   useEffect(() => {
     scene.current?.showSnapshot(snapshot);
