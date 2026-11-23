@@ -234,20 +234,20 @@
     - `map-view.tsx`는 `useEffect`에서 `new Phaser.Game({ type: Phaser.AUTO, ... })`를 만들고 정리 함수에서 `game.destroy(true)`를 부른다. 초기화에 실패하면 `Map failed to start` 한 줄만 보인다.
     - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 6.1, 6.3, 6.4_
 
-- [ ] 8. 앱 조립 (예산 1.5시간)
-  - [ ] 8.1 `app.tsx`: Session 상태, 버튼, 시간 막대
+- [x] 8. 앱 조립 (예산 1.5시간)
+  - [x] 8.1 `app.tsx`: Session 상태, 버튼, 시간 막대
     - `useState<Session>` 하나가 상태를 소유한다. 버튼 `Step`, `Run to end`, `Reset`을 `advance`, `runToEnd`, `reset`에 연결한다. 선택된 Snapshot의 `status`가 `running`이 아니면 `Step`과 `Run to end`를 비활성으로 둔다.
     - 시간 막대는 `min 0`, `max log.length - 1`로 `select`에 연결한다. 선택된 Snapshot을 Editor(`peekNextLine`이 돌려준 줄을 강조)와 Map(`showSnapshot`)에 내려 준다. `setRooms`는 소스가 바뀔 때만 부른다.
     - 상태 줄(`Step 12 / 30 · running`)과 오류 띠(`Line 9: Division by zero`), 마지막 되감기 시간(`Last rewind: 0.2 ms`, `performance.now()` 측정)을 보인다. 화면 문구는 모두 영어다.
     - `main.tsx`가 `app.tsx`를 띄우고 Editor, Map, 컨트롤이 한 화면에 보이게 한다.
     - _Requirements: 2.1, 2.4, 3.2, 3.3, 7.1, 7.2, 7.3, 7.4, 7.5, 8.1, 8.2, 8.5_
 
-  - [ ] 8.2 `bench.ts`와 `Run 100 rewinds` 버튼
+  - [x] 8.2 `bench.ts`와 `Run 100 rewinds` 버튼
     - `runRewindBench(ctrl, full, show, count)`를 쓴다: 끝까지 실행한 Session에서 `i % log.length`번을 `count`번 선택하고 `select`부터 `show` 호출까지를 `performance.now()`로 잰다. `median/min/max/total`을 돌려준다.
     - `app.tsx`에 `Run 100 rewinds` 버튼과 결과 표시를 더한다. 자르는 순서 2번에 해당하면 버튼 대신 Node 스크립트로 대체하고 이유를 `results.md`에 적는다.
     - _Requirements: 8.5, 8.6, 12.3_
 
-  - [ ] 8.3 `Resume with edits`와 알림
+  - [x] 8.3 `Resume with edits`와 알림
     - Editor 텍스트가 `Session.source`와 다르면 `Editor has unapplied edits` 표시를 띄운다.
     - `Resume with edits` 버튼이 `resume`을 불러 성공하면 새 Session을 저장하고 알림 한 줄(`Kept 12 snapshots, dropped 18 (first changed line 13).` 등)을 보인다. 파싱 실패면 Session을 바꾸지 않고 오류 띠만 보인다. 변화가 없으면 `No changes`를 보인다.
     - 작업 8을 커밋한다 (`feat(spike): wire app controls and resume`).

@@ -8,9 +8,11 @@ export interface MapViewProps {
   snapshot: Snapshot;
   // Called after the scene has been asked to draw, for rewind timing.
   onDrawn?: () => void;
+  // Gives the scene to the parent for the rewind benchmark.
+  onScene?: (scene: MapScene | null) => void;
 }
 
-export function MapView({ rooms, snapshot, onDrawn }: MapViewProps) {
+export function MapView({ rooms, snapshot, onDrawn, onScene }: MapViewProps) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<MapScene | null>(null);
   const [failed, setFailed] = useState(false);
@@ -29,14 +31,17 @@ export function MapView({ rooms, snapshot, onDrawn }: MapViewProps) {
         scene: created,
       });
       scene.current = created;
+      onScene?.(created);
     } catch (err) {
       console.error(err);
       setFailed(true);
     }
     return () => {
       scene.current = null;
+      onScene?.(null);
       game?.destroy(true);
     };
+    // The game is created once; onScene is read at mount time.
   }, []);
 
   useEffect(() => {

@@ -1,0 +1,67 @@
+body {
+  margin: 0;
+  background: #0f1117;
+  color: #e8ecf3;
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  height: 100vh;
+  box-sizing: border-box;
+}
+
+.toolbar,
+.timeline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.timeline input {
+  flex: 1;
+}
+
+.status {
+  margin-left: auto;
+  font-family: ui-monospace, Menlo, monospace;
+}
+
+.error {
+  background: #5a1f24;
+  padding: 4px 8px;
+}
+
+.notice,
+.dirty,
+.bench {
+  background: #1f2a3d;
+  padding: 4px 8px;
+}
+
+.panes {
+  display: grid;
+  grid-template-columns: 1fr 660px;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+}
+
+.pane {
+  min-height: 0;
+  overflow: auto;
+}
+
+.editor {
+  height: 100%;
+  background: #fff;
+  color: #111;
+}
+
+.frames {
+  font-family: ui-monospace, Menlo, monospace;
+}
