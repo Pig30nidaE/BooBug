@@ -94,50 +94,50 @@
     - 이 도우미가 `any`를 쓰지 않고 `mulberry32`가 같은 시드에서 같은 열을 내는지 작은 테스트 하나로 단언한다.
     - _Requirements: 11.3, 11.2_
 
-- [ ] 3. 해석기 (예산 3.0시간)
-  - [ ] 3.1 `initialSnapshot`, `step`, 동결
+- [x] 3. 해석기 (예산 3.0시간)
+  - [x] 3.1 `initialSnapshot`, `step`, 동결
     - `src/interp/interpreter.ts`에 `MAX_STEPS = 10_000`, `MAX_CALL_DEPTH = 100`, `initialSnapshot(program)`, `step(prev, program)`을 쓴다.
     - design.md의 Step 알고리즘 1–7번을 따른다: `structuredClone` 후 변경, `takeNext`(`seq`/`loop`), 문장별 동작 표, `returnFrom`(같은 Step 안에서 `pending` 처리), 오류 시 직전 상태 복제 + `status: 'error'`, 끝에서 재귀 `deepFreeze`.
     - 런타임 오류(0으로 나누기, 없는 변수, 이중 선언, 잘못된·이중 `free`, `malloc` 크기 ≤ 0, 호출 깊이 초과, Step 10,000 초과)는 줄 번호와 영어 메시지를 가진 오류 Snapshot이 된다. 내부 불변식 위반은 일반 `Error`로 던진다.
     - `main`의 `return`에서 `terminated`와 `returnValue`를 채운다.
     - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.6, 4.7, 4.8, 4.9, 8.7_
 
-  - [ ] 3.2 `peekNextLine`과 `validateSnapshot`
+  - [x] 3.2 `peekNextLine`과 `validateSnapshot`
     - `peekNextLine(s, program)`: `terminated`면 `null`, 아니면 맨 위 프레임 `cont`를 pop하지 않고 `takeNext`와 같은 순서로 훑어 다음 문장의 줄을 돌려준다. 함수나 칸을 못 찾으면 `'unresolvable'`.
     - `validateSnapshot(s, program)`: 모든 프레임의 함수가 프로그램에 있고 모든 `cont` 항목이 풀리는지 검사해 문제가 있으면 영어 사유(예: `Function "square" no longer exists`)를 돌려준다.
     - _Requirements: 3.3, 9.2, 9.7_
 
-  - [ ] 3.3 예제 실행과 누수 테스트 (필수)
+  - [x] 3.3 예제 실행과 누수 테스트 (필수)
     - `src/interpreter.test.ts`에 예제를 끝까지 실행하는 테스트를 쓴다: 로그 길이 31(Step 30), 마지막 `status === 'terminated'`, `returnValue === 4`를 단언한다. Step 수가 30이 아니면 design.md의 계산을 고쳐 실제 값으로 맞추고 이유를 `results.md`에 메모한다.
     - 종료 Snapshot의 `heap`에서 `freed === false`인 블록이 정확히 하나이고 그 블록의 `size === 32`, `allocLine === 22`임을 단언한다.
     - _Requirements: 4.8, 6.5, 11.4, 11.2_
 
-  - [ ]* 3.4 속성 테스트: Property 1 결정적 실행
+  - [x]* 3.4 속성 테스트: Property 1 결정적 실행
     - **Property 1: 결정적 실행**
     - 파싱된 소스와 Step 번호 n마다 처음부터 `step`을 n번 실행한 Snapshot이 로그의 `log[n]`과 `deepStrictEqual`로 같다.
     - **Validates: Requirements 4.4, 4.9**
 
-  - [ ]* 3.5 속성 테스트: Property 2 로그 모양
+  - [x]* 3.5 속성 테스트: Property 2 로그 모양
     - **Property 2: 로그 모양**
     - 모든 k에서 `log[k].step === k`, 로그 길이 ≤ 10,001, 마지막 외에는 `running`, 10,000 Step 초과 소스의 마지막은 `error`이고 메시지에 `Step limit exceeded`가 있다.
     - **Validates: Requirements 4.3, 4.7**
 
-  - [ ]* 3.6 속성 테스트: Property 3 힙 블록 불변식과 누수 목록
+  - [x]* 3.6 속성 테스트: Property 3 힙 블록 불변식과 누수 목록
     - **Property 3: 힙 블록 불변식과 누수 목록**
     - 블록 id는 서로 다르고 1부터 순서대로 늘며, `freed`는 `false`에서 `true`로만 바뀌고, 종료 Snapshot의 누수 목록은 해제되지 않은 블록과 같다. 예제의 누수는 정확히 하나다.
     - **Validates: Requirements 4.2, 4.8, 6.5**
 
-  - [ ]* 3.7 속성 테스트: Property 4 Snapshot 불변성
+  - [x]* 3.7 속성 테스트: Property 4 Snapshot 불변성
     - **Property 4: Snapshot 불변성**
     - `step(p)` 호출 뒤에도 `p`가 호출 전에 `JSON`으로 떠 둔 값과 같고, `p`와 `step(p)`의 결과는 깊은 `Object.isFrozen`이다.
     - **Validates: Requirements 8.7, 4.3**
 
-  - [ ]* 3.8 속성 테스트: Property 5 오류는 값으로 돌려준다
+  - [x]* 3.8 속성 테스트: Property 5 오류는 값으로 돌려준다
     - **Property 5: 오류는 값으로 돌려준다**
     - 변형 소스와 무작위 조각에서 `parseProgram`이 예외 없이 `ok`이거나 `line ≥ 1`과 비어 있지 않은 영어 메시지를 가진 오류다. `ok`인 프로그램을 끝까지 실행해도 예외가 없고 마지막 `status`는 `terminated` 또는 `error`다.
     - **Validates: Requirements 4.5, 4.6**
 
-  - [ ]* 3.9 해석기 단위 테스트 (오류, 순수성)
+  - [x]* 3.9 해석기 단위 테스트 (오류, 순수성)
     - 0으로 나누기, 이중 `free`, 없는 변수, `while (1)` 한도 초과 각각의 오류 줄 번호와 메시지를 단언한다.
     - `src/interp/*.ts` 소스 텍스트에서 `react`, `phaser`, `codemirror`, `node:` import가 없음을 단언한다.
     - Snapshot 크기 진단: `JSON.stringify(s).length`의 평균과 최댓값을 `t.diagnostic`으로 출력한다 (작업 9.2에서 쓴다).
