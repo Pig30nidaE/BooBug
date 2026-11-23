@@ -70,25 +70,25 @@
     - 이 작업까지의 시간을 Hour_Log에 더하고 작업 1을 커밋한다 (`chore(spike): scaffold vite react project`).
     - _Requirements: 2.5, 14.1, 17.1, 17.5, 18.4_
 
-- [ ] 2. 타입과 파서 (예산 1.5시간)
-  - [ ] 2.1 `interp/types.ts`와 `interp/parser.ts` 구현
+- [x] 2. 타입과 파서 (예산 1.5시간)
+  - [x] 2.1 `interp/types.ts`와 `interp/parser.ts` 구현
     - design.md의 `Expr`, `CallExpr`, `Stmt`, `FunctionDef`, `Program`, `SourceError`, `Result` 타입을 `src/interp/types.ts`에 쓴다. `Snapshot`, `Frame`, `HeapBlock`, `BlockRef`, `ContItem`, `PendingTarget`, `Status`도 같은 파일에 둔다.
     - `src/interp/parser.ts`에 토큰화(`//` 주석 버림, 토큰마다 줄 번호)와 재귀 하강 파서(비교 < 덧셈 < 곱셈)를 쓴다. `parseProgram(source): Result<Program>`을 내보낸다.
     - 파싱 뒤 검사: `main` 존재, 호출 대상(`malloc`/`free`/정의된 함수)과 인수 개수, `malloc`은 오른쪽 변만, `free`는 문장만, 함수 이름 중복 없음, 함수 본문의 마지막 문장은 `return`, 한 줄에 문장 시작은 하나.
     - 예외는 `parseProgram` 안에서 잡아 `{ ok: false, error: { line, message } }`로 바꾼다. 메시지는 영어다. AST를 소스로 되돌리는 출력기는 만들지 않는다.
     - _Requirements: 4.1, 4.2, 4.5, 4.8, 4.10, 10.1_
 
-  - [ ] 2.2 `example-program.ts`의 `EXAMPLE_SOURCE`
+  - [x] 2.2 `example-program.ts`의 `EXAMPLE_SOURCE`
     - design.md의 예제 C 소스를 `EXAMPLE_SOURCE` 상수로 쓴다 (`square`, `fill`, `main`, `while` 하나, `if` 하나, `malloc` 둘, `free` 하나, 해제되지 않는 `malloc` 하나).
     - `parseProgram(EXAMPLE_SOURCE)`가 `ok`인지 확인하고 그 확인을 작업 2.3의 테스트로 옮길 수 있게 메모한다.
     - _Requirements: 2.4, 3.4, 6.5_
 
-  - [ ]* 2.3 `parser.test.ts` 단위 테스트
+  - [x]* 2.3 `parser.test.ts` 단위 테스트
     - 예제가 파싱되고 AST가 호출, `if`, `while`, `malloc` 둘, `free` 하나를 가진다는 것을 구체 값으로 단언한다.
     - 지원 밖 문법마다(`for`, 포인터, 한 줄 두 문장, 마지막 문장이 `return`이 아님, 호출이 식 한가운데, `else if`) 오류 줄 번호와 메시지를 단언한다.
     - _Requirements: 3.4, 4.5, 11.1, 11.2_
 
-  - [ ]* 2.4 변형 소스 생성기 `src/test-support/mutate-source.ts`
+  - [x]* 2.4 변형 소스 생성기 `src/test-support/mutate-source.ts`
     - 시드 고정 `mulberry32`로 `EXAMPLE_SOURCE`를 변형한다: 숫자 리터럴 바꾸기, 연산자 바꾸기, 한 줄 지우기, 한 줄 복제, 지원 문법의 줄 끼워 넣기, 무작위 문자열 섞기, `while (1)` 무한 반복.
     - 파싱에 성공한 변형을 100개 이상 모을 때까지 시드를 올리는 도우미 `collectParsable(count)`를 둔다. `fast-check`가 승인되면 같은 변형을 `fc.Arbitrary`로 감싼다.
     - 이 도우미가 `any`를 쓰지 않고 `mulberry32`가 같은 시드에서 같은 열을 내는지 작은 테스트 하나로 단언한다.
