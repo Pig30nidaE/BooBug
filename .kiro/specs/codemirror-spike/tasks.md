@@ -143,61 +143,61 @@
     - Snapshot 크기 진단: `JSON.stringify(s).length`의 평균과 최댓값을 `t.diagnostic`으로 출력한다 (작업 9.2에서 쓴다).
     - _Requirements: 4.6, 4.7, 12.2, 11.1, 11.2_
 
-- [ ] 4. 세션: 한 걸음, 되감기, 이어서 실행 (예산 2.0시간)
-  - [ ] 4.1 `session.ts` 기본 동작
+- [x] 4. 세션: 한 걸음, 되감기, 이어서 실행 (예산 2.0시간)
+  - [x] 4.1 `session.ts` 기본 동작
     - `src/session.ts`에 `Session`, `Controller`, `createController(stepFn = step)`을 쓴다. `createSession`, `advance`, `runToEnd`, `reset`, `select`를 구현한다.
     - `select`는 `[0, log.length - 1]`로 제한하고 `stepFn`을 부르지 않으며 같은 `log` 참조를 유지한다. 되감은 뒤 `advance`는 `log.slice(0, selected + 1)`에 `step` 하나를 붙인다.
     - 모든 함수는 인수 `Session`을 바꾸지 않고 새 `Session`을 돌려준다. `reset`의 파싱 실패는 `ok: false`다.
     - _Requirements: 7.1, 7.2, 7.4, 8.1, 8.2, 8.4_
 
-  - [ ] 4.2 `firstChangedLine`과 `resume`
+  - [x] 4.2 `firstChangedLine`과 `resume`
     - `firstChangedLine(oldSource, newSource)`를 줄 단위 비교로 구현한다. 같으면 `null`, 한쪽이 먼저 끝나면 짧은 쪽 길이 + 1.
     - `resume`은 design.md의 알고리즘 1–6을 따른다: 변화 없음 알림, 새 소스 파싱 실패 시 `ok: false`와 Session 불변, 분기 지점 s(`peekNextLine` 비교와 호출 매개변수 목록 비교로 가장 작은 k), `s = 없음`/`s = 0`/`validateSnapshot` 실패/그 밖의 네 경우, 이어서 `runToEnd`, `ResumeReport`로 만든 영어 알림 한 줄.
     - 이 작업은 위 "확인 대기 중인 사항"의 Req 9.2 넓은 해석을 쓴다.
     - _Requirements: 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, 9.8, 9.9, 9.10_
 
-  - [ ] 4.3 되감기가 `step`을 부르지 않는지 테스트 (필수)
+  - [x] 4.3 되감기가 `step`을 부르지 않는지 테스트 (필수)
     - `src/session.test.ts`에서 `createController(countingStep)`로 호출 횟수를 세는 `stepFn`을 주입한다. 예제를 끝까지 실행한 뒤 `select`를 여러 번 호출해도 호출 횟수가 늘지 않고, 선택된 Snapshot이 `log[n]`과 같은 참조임을 단언한다.
     - 테스트 이름을 `results.md` 기준 1에 인용할 수 있게 메모한다.
     - _Requirements: 8.2, 8.3, 11.5, 11.2_
 
-  - [ ] 4.4 Resume 다섯 경우 테스트 (필수)
+  - [x] 4.4 Resume 다섯 경우 테스트 (필수)
     - `src/session.test.ts`에 각각 별도 테스트로 쓴다. 유지한 수, 버린 수, 재시작 여부, 알림 문자열을 구체 값으로 단언한다.
     - 이미 실행한 줄 수정 → 그 앞까지 유지(9.3). 한 번도 실행되지 않은 함수 수정 → 전체 유지(9.4). 첫 문장 수정 → `s = 0` 재시작(9.5). 파싱 실패 → Session 불변과 오류 줄(9.6). 호출 스택의 `square` 삭제 → 재시작(9.7).
     - 블록 끝에 줄을 끼워 넣는 경우가 처음부터 실행한 결과와 같은지 한 개를 더 단언한다. 현재 지점 뒤 줄 수정도 한 개 더 단언해 `results.md` 기준 2의 사례 표를 채울 수 있게 한다.
     - _Requirements: 9.3, 9.4, 9.5, 9.6, 9.7, 11.6, 13.1, 11.2_
 
-  - [ ]* 4.5 속성 테스트: Property 6 되감기 왕복, Step 호출 없음
+  - [x]* 4.5 속성 테스트: Property 6 되감기 왕복, Step 호출 없음
     - **Property 6: 되감기 왕복, Step 호출 없음**
     - 임의의 인덱스 열을 `select`했을 때 `log[selected]`가 `log[ni]`와 같은 참조이고 `stepFn` 호출 횟수가 늘지 않는다. `select(n)` 뒤 `select(m)`의 Snapshot은 `log[m]`이다 (Req 8.8).
     - **Validates: Requirements 8.2, 8.3, 8.8**
 
-  - [ ]* 4.6 속성 테스트: Property 7 되감은 뒤 한 걸음은 로그를 자른다
+  - [x]* 4.6 속성 테스트: Property 7 되감은 뒤 한 걸음은 로그를 자른다
     - **Property 7: 되감은 뒤 한 걸음은 로그를 자른다**
     - `n < log.length - 1`인 `n`에 대해 `advance(select(session, n))`의 로그가 이전 `log[0..n+1]`과 같고 길이 `n + 2`, `selected === n + 1`이다.
     - **Validates: Requirements 8.4, 7.1**
 
-  - [ ]* 4.7 속성 테스트: Property 8 처음 바뀐 줄
+  - [x]* 4.7 속성 테스트: Property 8 처음 바뀐 줄
     - **Property 8: 처음 바뀐 줄**
     - 두 소스 `A`, `B`에서 `firstChangedLine`은 `A === B`일 때만 `null`이고, 아니면 앞 `L - 1`줄이 같고 `L`번째 줄은 다르거나 한쪽에만 있다.
     - **Validates: Requirements 9.1**
 
-  - [ ]* 4.8 속성 테스트: Property 9 Resume이 유지하는 접두사
+  - [x]* 4.8 속성 테스트: Property 9 Resume이 유지하는 접두사
     - **Property 9: Resume이 유지하는 접두사**
     - `kept + dropped === 이전 로그 길이`, 재시작이 아니면 새 로그의 앞 `kept`개가 이전과 깊은 비교로 같고 `peekNextLine`이 `L`보다 작거나 `null`이다. 재시작이면 시작이 `initialSnapshot(newProgram)`이고 `reason`이 비어 있지 않다.
     - **Validates: Requirements 9.2, 9.3, 9.4, 9.5, 9.7, 9.8, 9.9**
 
-  - [ ]* 4.9 속성 테스트: Property 10 Resume 결과는 처음부터 실행과 같다
+  - [x]* 4.9 속성 테스트: Property 10 Resume 결과는 처음부터 실행과 같다
     - **Property 10: Resume 결과는 처음부터 실행과 같다**
     - 소스 `T`의 전체 로그를 `T'`로 `resume`한 결과가 `T'`를 처음부터 끝까지 실행한 로그와 전체가 같다. 오류 종료와 한도 초과 종료도 포함한다.
     - **Validates: Requirements 9.11, 9.3, 9.4**
 
-  - [ ]* 4.10 속성 테스트: Property 11 파싱 실패는 Session을 바꾸지 않는다
+  - [x]* 4.10 속성 테스트: Property 11 파싱 실패는 Session을 바꾸지 않는다
     - **Property 11: 파싱 실패는 Session을 바꾸지 않는다**
     - 파싱 실패하는 새 소스에서 `resume`과 `reset`이 `ok: false`와 `line ≥ 1`을 돌려주고 인수 `Session`이 같은 참조·같은 값이다.
     - **Validates: Requirements 9.6, 4.5**
 
-- [ ] 5. Day 1 체크포인트: 순수 로직 완료 (예산 0시간, 작업 4 커밋에 포함)
+- [x] 5. Day 1 체크포인트: 순수 로직 완료 (예산 0시간, 작업 4 커밋에 포함)
   - `pnpm test`와 `pnpm exec tsc --noEmit`을 한 번 실행해 통과를 확인한다. 실패하면 원인을 고치고, 해석기가 계획의 2배를 넘겼으면 "자르는 순서"를 적용한다.
   - 여기까지의 Hour_Log를 확인한다. 질문이 있으면 사람에게 묻는다.
   - _Requirements: 11.7, 18.3, 18.4_

@@ -158,6 +158,8 @@ export function validateSnapshot(s: Snapshot, program: Program): string | null {
     if (findFunction(program, frame.fn) === undefined) {
       return `Function "${frame.fn}" no longer exists`;
     }
+  }
+  for (const frame of s.frames) {
     for (const item of frame.cont) {
       const ok =
         item.kind === 'loop'
