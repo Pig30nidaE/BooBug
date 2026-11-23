@@ -228,6 +228,11 @@ async function analyze(source, file) {
         end: def.endPosition.row + 1,
         endColumn: def.endPosition.column,
         startColumn: def.startPosition.column,
+        // Braces of the body: 1-based lines, byte columns (used by map edits).
+        bodyStart: body.startPosition.row + 1,
+        bodyStartColumn: body.startPosition.column,
+        bodyEnd: body.endPosition.row + 1,
+        bodyEndColumn: body.endPosition.column,
         file,
         variables,
         internal: def.namedChildren.some(
@@ -269,4 +274,4 @@ async function analyze(source, file) {
     tree.delete();
   }
 }
-module.exports = { analyze };
+module.exports = { analyze, getParser };

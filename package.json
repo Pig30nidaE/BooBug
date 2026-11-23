@@ -12,7 +12,8 @@
     "package:mac": "node workbench/package.mjs",
     "verify:startup": "node scripts/startup-acceptance.cjs",
     "verify:open": "node scripts/open-acceptance.cjs",
-    "verify:desktop": "node scripts/workbench-acceptance.cjs"
+    "verify:desktop": "node scripts/workbench-acceptance.cjs",
+    "test": "node --test \"src/**/*.test.cjs\""
   },
   "dependencies": {
     "tree-sitter-c": "0.24.1",

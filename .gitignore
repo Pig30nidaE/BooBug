@@ -1,9 +1,13 @@
+# Never add .kiro here. It must be committed (submission requirement).
+.claude/
 node_modules/
-.DS_Store
-
+dist/
 desktop/dist/
 release/
-
+coverage/
+.env
+.env.*
+.DS_Store
 # Local C build output
 /examples/lantern
 *.dSYM/

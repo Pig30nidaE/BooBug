@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Biome check on saved file (S2-S6, S8, S10, A1, A3)",
+      "description": "저장한 제품 코드 파일에 Biome 검사를 건다. biome.json이 아직 없어서 지금은 실행되지 않는다. A1·A3는 biome.json에 import 제한 설정을 넣어야 잡힌다.",
+      "trigger": "PostFileSave",
+      "matcher": "^(.*/)?(workbench|desktop|src|scripts|art)/.*\\.(js|cjs|mjs|ts|d\\.ts)$",
+      "action": {
+        "type": "command",
+        "command": "node .kiro/hooks/scripts/biome-saved-file.mjs"
+      },
+      "timeout": 60
+    }
+  ]
+}

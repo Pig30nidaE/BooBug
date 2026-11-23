@@ -146,6 +146,7 @@ function select(fn) {
   $('selected').textContent = r.scope ? r.label : r.label + '()';
   $('selected').title = r.file;
   $('request').disabled = false;
+  $('addRoom').disabled = $('removeRoom').disabled = $('addStatement').disabled = !!r.scope;
   members(r);
   scheduleInsights();
 }
@@ -525,6 +526,15 @@ $('programArgs').oninput = (e) => send('programArgs', { text: e.target.value });
 $('run').onclick = () => shell.source.settled(() => send('debug'));
 $('request').onclick = () => showBubble({ type: 'room', fn: map.selected });
 $('paste').onclick = () => send('paste');
+// Temporary map actions (contracts/map-edit.d.ts). The map will send the same message.
+$('addRoom').onclick = () =>
+  send('mapEdit', { revision, edit: { kind: 'addRoom', after: map.selected } });
+$('removeRoom').onclick = () =>
+  send('mapEdit', { revision, edit: { kind: 'removeRoom', room: map.selected } });
+$('addStatement').onclick = () =>
+  send('mapEdit', { revision, edit: { kind: 'addStatement', room: map.selected } });
+$('addFile').onclick = () =>
+  send('mapEdit', { revision, edit: { kind: 'addFile', near: map.selected } });
 $('bp').onclick = () => {
   send('breakpoint', { fn: roomForMenu });
   $('context').hidden = true;
