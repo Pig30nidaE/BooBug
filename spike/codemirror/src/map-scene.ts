@@ -16,11 +16,11 @@ const ROOM_TILES = 4;
 const ROOM_GAP_TILES = 2;
 const GROUND_MARGIN_TILES = 1;
 const WALK_MS_PER_TILE = 55;
-const ACTIVE_TINT = 0xa8c8ff;
+const ACTIVE_TINT = 0x9effd0;
 const LABEL_STYLE = {
-  fontFamily: 'ui-monospace, Menlo, monospace',
-  fontSize: '13px',
-  color: '#efe6ff',
+  fontFamily: "'JetBrains Mono', ui-monospace, Menlo, monospace",
+  fontSize: '12px',
+  color: '#e0e6f5',
 };
 
 interface Point {
@@ -56,12 +56,13 @@ export class MapScene extends Phaser.Scene {
   private links: readonly [string, string][] = [];
   private snapshot: Snapshot | null = null;
   private ready = false;
+  private zoom = 1;
   private origin: Point = { x: 0, y: 0 };
   private drawn: Phaser.GameObjects.GameObject[] = [];
   private resident: Phaser.GameObjects.Sprite | null = null;
   private residentShadow: Phaser.GameObjects.Ellipse | null = null;
   private residentRoom: string | null = null;
-  private tooltip: Phaser.GameObjects.Text | null = null;
+  onHover: ((text: string | null) => void) | null = null;
 
   constructor() {
     super('map');
@@ -85,8 +86,8 @@ export class MapScene extends Phaser.Scene {
     this.residentShadow = this.add.ellipse(0, 0, 22, 9, 0x000000, 0.4).setVisible(false);
     this.resident = this.add.sprite(0, 0, ATLAS, 'thread-idle0').setOrigin(0.5, 1);
     this.resident.setScale(ZOOM).setVisible(false).play('thread-idle');
-    this.tooltip = this.add.text(12, MAP_HEIGHT - 26, '', LABEL_STYLE).setDepth(10_000);
     this.ready = true;
+    this.cameras.main.setZoom(this.zoom);
     this.redraw();
   }
 
@@ -94,6 +95,15 @@ export class MapScene extends Phaser.Scene {
     this.roomNames = names;
     this.links = links;
     this.redraw();
+  }
+
+  private hover(text: string | null): void {
+    this.onHover?.(text);
+  }
+
+  setZoom(zoom: number): void {
+    this.zoom = zoom;
+    if (this.ready) this.cameras.main.setZoom(zoom);
   }
 
   showSnapshot(s: Snapshot): void {
@@ -183,7 +193,7 @@ export class MapScene extends Phaser.Scene {
     this.layout(model);
     for (const obj of this.drawn) obj.destroy();
     this.drawn = [];
-    this.tooltip?.setText('');
+    this.hover(null);
     this.drawGround(model);
     for (const room of model.rooms) this.drawRoom(room);
     this.drawItems(model);
@@ -247,7 +257,8 @@ export class MapScene extends Phaser.Scene {
       .text(top.x, top.y - 26 * ZOOM, `${room.name}()`, LABEL_STYLE)
       .setOrigin(0.5, 1)
       .setPadding(5, 2, 5, 2)
-      .setBackgroundColor(room.active ? '#3b4f8f' : '#2a2238')
+      .setBackgroundColor(room.active ? '#00d26e' : '#131824')
+      .setColor(room.active ? '#070a10' : '#e0e6f5')
       .setDepth(9000);
     this.drawn.push(label);
   }
@@ -264,16 +275,16 @@ export class MapScene extends Phaser.Scene {
       this.sprite('graveSoil', c.x, c.y + 8 * ZOOM, depth - 0.2);
       const grave = this.sprite('grave', c.x, c.y - 4 * ZOOM + 8 * ZOOM, depth);
       grave.setInteractive();
-      grave.on('pointerover', () => this.tooltip?.setText(item.tooltip));
-      grave.on('pointerout', () => this.tooltip?.setText(''));
+      grave.on('pointerover', () => this.hover(item.tooltip));
+      grave.on('pointerout', () => this.hover(null));
       if (item.leak) {
         // Unreleased at exit: a ghost rises over the grave, as in the existing graveyard.
         const ghost = this.animated('ghost-idle', c.x + 8 * ZOOM, c.y - 6 * ZOOM, depth + 0.1);
         ghost.setInteractive();
-        ghost.on('pointerover', () => this.tooltip?.setText(item.tooltip));
-        ghost.on('pointerout', () => this.tooltip?.setText(''));
+        ghost.on('pointerover', () => this.hover(item.tooltip));
+        ghost.on('pointerout', () => this.hover(null));
         const tag = this.add
-          .text(c.x + 8 * ZOOM, c.y - 40 * ZOOM, 'LEAK', { ...LABEL_STYLE, color: '#ff9a9a' })
+          .text(c.x + 8 * ZOOM, c.y - 40 * ZOOM, 'LEAK', { ...LABEL_STYLE, color: '#f97316' })
           .setOrigin(0.5, 1)
           .setDepth(9000);
         this.drawn.push(tag);
