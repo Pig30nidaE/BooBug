@@ -70,27 +70,47 @@ async function probeReach({ build, points, cwd, stdinFile, args = [], env = {}, 
     return { fn: frame.name, vars };
   }
 
-  async function onStopped(body) {
-    stops++;
-    if (body.reason !== 'breakpoint') {
-      status = 'crashed';
-      reason = body.description || body.text || body.reason;
-      await a.request('disconnect', { terminateDebuggee: true }).catch(() => {});
-      return finished();
+  // Threads can hit breakpoints at nearly the same time; lldb-dap then sends one `stopped`
+  // per thread. Handle stops one at a time and send a single `continue` per batch.
+  const stopQueue = [];
+  let draining = false;
+  function onStopped(body) {
+    stopQueue.push(body);
+    if (!draining) return drain();
+  }
+  async function drain() {
+    draining = true;
+    try {
+      while (stopQueue.length) {
+        const batch = stopQueue.splice(0);
+        const files = new Set();
+        for (const body of batch) {
+          stops++;
+          if (body.reason !== 'breakpoint') {
+            status = 'crashed';
+            reason = body.description || body.text || body.reason;
+            await a.request('disconnect', { terminateDebuggee: true }).catch(() => {});
+            return finished();
+          }
+          for (const p of (body.hitBreakpointIds || []).map((id) => byId.get(id)).filter(Boolean)) {
+            const r = results.get(p.id);
+            if (r.reached) continue;
+            Object.assign(r, { reached: true, at: Date.now() - started, thread: body.threadId });
+            if (p.capture) Object.assign(r, await capture(body.threadId));
+            // Temporary: take the point out so it never stops again.
+            armed.set(p.file, armed.get(p.file).filter((q) => q !== p));
+            files.add(p.file);
+          }
+        }
+        for (const file of files) await arm(file);
+        if (stopQueue.length) continue; // more stops arrived meanwhile: handle them before resuming
+        await a.request('continue', { threadId: batch.at(-1).threadId }).catch((e) => {
+          if (!/running|not stopped|invalid thread/i.test(e.message)) throw e;
+        });
+      }
+    } finally {
+      draining = false;
     }
-    const hit = (body.hitBreakpointIds || []).map((id) => byId.get(id)).filter(Boolean);
-    const files = new Set();
-    for (const p of hit) {
-      const r = results.get(p.id);
-      if (r.reached) continue;
-      Object.assign(r, { reached: true, at: Date.now() - started, thread: body.threadId });
-      if (p.capture) Object.assign(r, await capture(body.threadId));
-      // Temporary: take the point out so it never stops again.
-      armed.set(p.file, armed.get(p.file).filter((q) => q !== p));
-      files.add(p.file);
-    }
-    for (const file of files) await arm(file);
-    await a.request('continue', { threadId: body.threadId });
   }
 
   a.on('event', (name, body) => {

@@ -110,3 +110,43 @@ test('a crash ends the probe and says why', { skip }, async () => {
   assert.ok(r.reason);
   assert.equal(r.points[0].reached, false);
 });
+
+test('many threads hitting breakpoints at once stop once per point and run to the end', { skip }, async () => {
+  const src = `#include <pthread.h>
+#include <stdio.h>
+static int shared;
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static void *work(void *arg)
+{
+\tint id = *(int *)arg;
+\tpthread_mutex_lock(&lock);
+\tshared += id;
+\tpthread_mutex_unlock(&lock);
+\treturn NULL;
+}
+int main(void)
+{
+\tpthread_t t[8];
+\tint ids[8];
+\tfor (int i = 0; i < 8; i++)
+\t{
+\t\tids[i] = i;
+\t\tpthread_create(&t[i], NULL, work, &ids[i]);
+\t}
+\tfor (int i = 0; i < 8; i++)
+\t\tpthread_join(t[i], NULL);
+\tprintf("shared %d\\n", shared);
+\treturn 0;
+}
+`;
+  for (let round = 0; round < 3; round++) {
+    const r = await run(src, '', (file, s) => [
+      { id: 'work', file, line: lineOf(s, 'int id = *(int *)arg;') },
+      { id: 'add-5th', file, line: lineOf(s, 'shared += id;'), hitCondition: 5 },
+      { id: 'end', file, line: lineOf(s, 'printf("shared') },
+    ]);
+    assert.equal(r.status, 'exited', `round ${round}: ${r.reason || ''}`);
+    assert.ok(r.points.every((p) => p.reached), `round ${round}`);
+    assert.match(r.output, /shared 28/);
+  }
+});
