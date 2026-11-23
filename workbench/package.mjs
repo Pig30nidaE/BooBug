@@ -148,6 +148,7 @@ try {
     'src/analyze.cjs',
     'src/project.cjs',
     'src/build.cjs',
+    'src/store-observations.cjs',
     'src/leaks.cjs',
     'src/map-edit.cjs',
     'media/lantern-crypt.png',

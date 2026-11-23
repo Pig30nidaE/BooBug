@@ -32,7 +32,7 @@ def trace_program(debugger):
     thread_ids = {}
     def drain(stream):
         for row in stream:
-            kind, tid, pc, pointer, size = row.split()
+            kind, tid, pc, pointer, size = row.split()[:5]
             if kind == "limit":
                 emit({"type":"notice","text":"Trace limit reached (20,000 events)."})
                 continue

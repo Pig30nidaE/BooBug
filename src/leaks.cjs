@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { compile } = require('./build.cjs');
+const { observation } = require('./store-observations.cjs');
 function scanner(args, options) {
   return new Promise((resolve, reject) => {
     options.signal.throwIfAborted();
@@ -83,13 +84,13 @@ async function checkLeaks(source, file, revision, notify, signal, project, args 
       .trim()
       .split('\n')) {
       if (!row) continue;
-      const [kind, id, pc, ptr, length, stamp] = row.split(' ');
+      const [kind, id, pc, ptr, length, stamp, value, from] = row.split(' ');
       if (kind === 'limit') {
         truncated = true;
         continue;
       }
       const event = {
-        kind,
+        ...observation(kind,length,value,from,build.sites),
         returnTo:
           kind === 'exit' && parseInt(ptr, 16)
             ? build.location(parseInt(ptr, 16))

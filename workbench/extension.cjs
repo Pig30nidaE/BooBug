@@ -226,7 +226,7 @@ function activate(context) {
         : null;
     paint();
     post({ type: 'location', location });
-    if (!location || !autoFollow || mode === 'last') return;
+    if (!location || mode === 'last' || (!autoFollow && mode === 'live')) return;
     if (layout.custom()) {
       source.open(Uri.file(room.file), { line: event.line, column: 1 }).catch(fail);
       return;
@@ -267,6 +267,7 @@ function activate(context) {
       .map((b) => ({
         file: sourcePath(b.location.uri.fsPath),
         line: b.location.range.start.line + 1,
+        verified: active?.verified.get(sourcePath(b.location.uri.fsPath))?.get(b.location.range.start.line+1),
       }));
   }
   function sync() {
@@ -777,7 +778,7 @@ function activate(context) {
       stack: reply.stackFrames.map(frameSummary),
     };
     post({ type: 'inspection', ...inspection });
-    const frame = frameId !== undefined ? reply.stackFrames.find(f => f.id === frameId) : reply.stackFrames.find(
+    const frame = reply.stackFrames.find(
       (f) => f.source?.path && getRoom(symbolKey(f.source.path, f.name)),
     );
     if (!frame?.source?.path || !getRoom(symbolKey(frame.source.path, frame.name))) {
@@ -785,13 +786,15 @@ function activate(context) {
       return;
     }
     active.frame = frame;
+    active.browsedFrame = reply.stackFrames.find(f=>f.id===frameId && f.source?.path) || frame;
     const id = symbolKey(frame.source.path, frame.name);
     selected = id;
     mark(
       { fn: id, file: sourcePath(frame.source.path), line: frame.line, thread },
       'paused',
     );
-    post({ type: 'stopped', thread, fn: id, line: frame.line });
+    post({ type: 'stopped', thread, fn: id, line: frame.line,
+      stopId: [run, active.stopSerial, thread].join('/') });
     await captureStop(session, thread, reply.stackFrames, inspection);
   }
   async function openExplorerFile(uri, picked = false) {
@@ -931,6 +934,30 @@ function activate(context) {
       if (Object.hasOwn(actions,m.id)) return commands.executeCommand(actions[m.id]);
       return;
     }
+    if (m.type === 'workshopReport') {
+      const files = await window.showOpenDialog({canSelectMany:true, canSelectFolders:false,
+        title:'Open ASan report and optional evidence JSON', filters:{Reports:['txt','log','json']}});
+      if (!files?.length) return;
+      let text, probe, reportPath;
+      for (const uri of files) {
+        if ((await fs.stat(uri.fsPath)).size > 2000000) throw Error('Report exceeds 2 MB');
+        const content = await fs.readFile(uri.fsPath,'utf8');
+        if (uri.fsPath.endsWith('.json')) probe=JSON.parse(content).failureProbe;
+        else {text=content; reportPath=uri.fsPath;}
+      }
+      if (!text?.includes('AddressSanitizer: attempting double-free'))
+        throw Error('Select the text report containing the double-free diagnostic.');
+      if (!probe && reportPath) {
+        try {
+          const companion = path.join(path.dirname(reportPath), 'evidence.json');
+          if ((await fs.stat(companion)).size <= 2000000)
+            probe = JSON.parse(await fs.readFile(companion,'utf8')).failureProbe;
+        } catch { /* Plain ASan reports can be opened on their own. */ }
+      }
+      const matches = probe && [probe.firstFree,probe.secondFree].every(s =>
+        typeof s === 'string' && text.includes(s.split(',')[0]));
+      return post({type:'workshopReport',text,probe:matches ? probe : undefined});
+    }
     if (m.type === 'files') return listExplorer(m);
     if (m.type === 'openFile' && rootFolder() === browsingRoot && browsing.has(m.file))
       return openExplorerFile(browsing.get(m.file));
@@ -956,17 +983,11 @@ function activate(context) {
       if (active || scan || m.revision !== revision || m.run !== run) return;
       const stop =
         m.stop &&
-        captures.findLast(
-          (s) =>
-            s.thread === m.thread &&
-            s.cursor === m.cursor &&
-            s.line === m.stopLine &&
-            s.fn === m.stopFn,
-        );
+        captures.find(s => s.stopId === m.stopId && s.thread === m.thread);
       const event = events[m.index];
       mark(
         stop ||
-          (event?.returnTo?.file ? { ...event, ...event.returnTo } : event),
+          (m.sourcePoint ? (event?.returnTo?.file ? { ...event, ...event.returnTo } : event) : null),
         'replay',
       );
       return;
@@ -991,7 +1012,9 @@ function activate(context) {
     selected = r.name;
     if (m.type === 'breakpoint') {
       if (r.scope) return;
-      const line = r.entry - 1;
+      const requested = m.line ?? r.entry;
+      if (!Number.isInteger(requested) || requested < r.start || requested > r.end) return;
+      const line = requested - 1;
       const existing = debug.breakpoints.filter(
         (b) =>
           sourcePath(b.location?.uri.fsPath) === r.file &&
@@ -1006,9 +1029,10 @@ function activate(context) {
         ]);
       return;
     }
-    await locate(r, m.line || r.start, m.type === 'definition');
+    const currentLine = location?.fn === r.name && location.mode === 'paused' ? location.line : null;
+    await locate(r, m.line || currentLine || r.start, m.type === 'definition');
     if (m.variable && active?.frame && state === 'paused') {
-      const f = active.frame;
+      const f = active.browsedFrame;
       if (sourcePath(f.source.path) !== r.file || f.name !== r.label) return;
       const scopes = await active.session.customRequest('scopes', {
         frameId: f.id,
@@ -1018,7 +1042,7 @@ function activate(context) {
           variablesReference: scope.variablesReference,
         });
         const v = rows.variables.find((v) => v.name === m.variable);
-        if (v && state === 'paused' && active?.frame === f) {
+        if (v && state === 'paused' && active?.browsedFrame === f) {
           post({
             type: 'value',
             fn: r.name,
@@ -1084,7 +1108,7 @@ function activate(context) {
           disableASLR: false,
           stopOnEntry: cfg.stopOnEntry ?? false,
           initCommands: [
-            'settings set target.process.thread.step-avoid-regexp ^(__sanitizer|__asan|__cyg_profile|bb_)',
+            'settings set target.process.thread.step-avoid-regexp ^(__sanitizer|__asan|__cyg_profile|__boobug_|bb_)',
             ...(cfg.initCommands || []),
           ],
         };
@@ -1118,7 +1142,7 @@ function activate(context) {
           verified: new Map(),
           stopSerial: 0, memories: new Map(),
         };
-        const breakpointRequests = new Map();
+        const breakpointRequests = new Map(), resumeRequests = new Map();
         prepared = null;
         active = record;
         consoleText = '';
@@ -1150,6 +1174,7 @@ function activate(context) {
           onWillReceiveMessage(m) {
             if (m.type === 'request' && ['terminate','disconnect'].includes(m.command)) record.stopping = true;
             if (m.type === 'request' && ['stepOut', 'next', 'stepIn', 'continue'].includes(m.command)) {
+              resumeRequests.set(m.seq,record.stopSerial);
               const f = record.frame;
               record.stepOut = m.command === 'stepOut' && f?.source?.path
                 ? {thread: m.arguments.threadId, fn: symbolKey(f.source.path, f.name), cursor: events.length}
@@ -1160,6 +1185,11 @@ function activate(context) {
           },
           onDidSendMessage(m) {
             if (!valid()) return;
+            if (m.type === 'response' && resumeRequests.has(m.request_seq)) {
+              const serial = resumeRequests.get(m.request_seq);
+              resumeRequests.delete(m.request_seq);
+              if (serial !== record.stopSerial) return;
+            }
             if (m.type === 'event' && m.event === 'exited' && Number.isInteger(m.body?.exitCode) && !record.stopping)
               programExited = true;
             if (m.type === 'event' && m.event === 'output' && typeof m.body?.output === 'string') output(m.body.output);
@@ -1173,6 +1203,7 @@ function activate(context) {
                     verified.set(request.breakpoints[i].line, bp.line);
                 });
                 record.verified.set(sourcePath(request.source.path), verified);
+                post({type:'breaks',breakpoints:breakpoints()});
                 paint();
               }
             }
@@ -1206,6 +1237,7 @@ function activate(context) {
             ) {
               stopEpoch++;
               record.frame = null;
+              record.browsedFrame = null;
               setState('running');
               mark(lastObserved, 'live');
             }

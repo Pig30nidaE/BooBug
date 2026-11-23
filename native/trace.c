@@ -8,6 +8,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <time.h>
+#include <errno.h>
 #ifdef __linux__
 #include <sys/syscall.h>
 #endif
@@ -27,9 +28,11 @@ static void setup(void) {
     const char *file = getenv("BOOBUG_TRACE");
     if (file) trace_fd = open(file, O_WRONLY | O_APPEND | O_CLOEXEC);
 }
-static void record(const char *kind, uintptr_t pc, uintptr_t ptr, size_t bytes) {
+static void record_detail(const char *kind, uintptr_t pc, uintptr_t ptr, size_t bytes,
+                          uintptr_t value, uintptr_t from) {
+    int saved_errno = errno;
     pthread_once(&initialized, setup);
-    if (trace_fd < 0) return;
+    if (trace_fd < 0) { errno = saved_errno; return; }
     uint64_t thread = 0;
 #ifdef __APPLE__
     pthread_threadid_np(NULL, &thread);
@@ -42,13 +45,18 @@ static void record(const char *kind, uintptr_t pc, uintptr_t ptr, size_t bytes) 
         struct timespec stamp;
         clock_gettime(CLOCK_MONOTONIC, &stamp);
         unsigned long long us = (unsigned long long)stamp.tv_sec * 1000000 + stamp.tv_nsec / 1000;
-        int length = snprintf(row, sizeof row, "%s %llx %llx %llx %zu %llu\n",
+        int length = snprintf(row, sizeof row, "%s %llx %llx %llx %zu %llu %llx %llx\n",
             count == 20000 ? "limit" : kind, (unsigned long long)thread,
-            (unsigned long long)(pc - image_base), (unsigned long long)ptr, bytes, us);
+            (unsigned long long)(pc - image_base), (unsigned long long)ptr, bytes, us,
+            (unsigned long long)value, (unsigned long long)from);
         (void)write(trace_fd, row, (size_t)length);
         ++count;
     }
     pthread_mutex_unlock(&trace_lock);
+    errno = saved_errno;
+}
+static void record(const char *kind, uintptr_t pc, uintptr_t ptr, size_t bytes) {
+    record_detail(kind, pc, ptr, bytes, 0, 0);
 }
 void __cyg_profile_func_enter(void *fn, void *caller) { record("enter", (uintptr_t)fn, 0, 0); }
 void __cyg_profile_func_exit(void *fn, void *caller) {
@@ -59,23 +67,27 @@ void __sanitizer_cov_trace_pc_guard_init(uint32_t *begin, uint32_t *end) {
     while (begin < end) *begin++ = 1;
 }
 #define CALL_SITE ((uintptr_t)__builtin_extract_return_addr(__builtin_return_address(0)) - 1)
+void __boobug_store(void *dst, uint64_t value, void *from, unsigned site) {
+    record_detail("store", CALL_SITE, (uintptr_t)dst, site, value, (uintptr_t)from);
+}
 void __sanitizer_cov_trace_pc_guard(uint32_t *guard) { record("execute", CALL_SITE, 0, 0); }
 void *bb_allocate(size_t bytes) {
     pthread_mutex_lock(&heap_lock);
     void *ptr = malloc(bytes);
-    if (ptr) record("alloc", CALL_SITE, (uintptr_t)ptr, bytes);
+    record(ptr ? "alloc" : "alloc-failed", CALL_SITE, (uintptr_t)ptr, bytes);
     pthread_mutex_unlock(&heap_lock);
     return ptr;
 }
 void *bb_allocate_zeroed(size_t count, size_t size) {
     pthread_mutex_lock(&heap_lock);
     void *ptr = calloc(count, size);
-    if (ptr) record("alloc", CALL_SITE, (uintptr_t)ptr, count * size);
+    record(ptr ? "alloc" : "alloc-failed", CALL_SITE, (uintptr_t)ptr, count * size);
     pthread_mutex_unlock(&heap_lock);
     return ptr;
 }
 void bb_release(void *ptr) {
     uintptr_t address = (uintptr_t)ptr;
+    if (address) record("free-attempt", CALL_SITE, address, 0);
     pthread_mutex_lock(&heap_lock);
     free(ptr);
     if (address) record("free", CALL_SITE, address, 0);

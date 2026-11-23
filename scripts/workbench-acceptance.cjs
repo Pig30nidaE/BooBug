@@ -15,12 +15,20 @@ async function main() {
   const explorerTest = process.env.BOOBUG_TEST_EXPLORER === '1';
   const semantic = process.env.BOOBUG_TEST_SEMANTICS === '1';
   const trail = process.env.BOOBUG_TEST_TRAIL === '1';
-  const sampleName = semantic ? 'stack_tower' : haunted ? 'haunted_dungeon' : 'get_next_line';
+  const sampleName = semantic || process.env.BOOBUG_TEST_WORKSHOP==='recursive'
+    ? 'stack_tower' : haunted ? 'haunted_dungeon' : 'get_next_line';
   const mapProject = process.env.BOOBUG_TEST_MAP_PROJECT;
   const sample = mapProject || path.join(root, 'examples', sampleName);
   const source = path.join(temp, mapProject ? path.basename(path.resolve(mapProject)) : sampleName);
   if (trail || process.env.BOOBUG_TEST_EMPTY === '1') await fs.mkdir(source);
   else await fs.cp(sample, source, { recursive: true });
+  const workshop = process.env.BOOBUG_TEST_WORKSHOP;
+  if (workshop) {
+    await fs.mkdir(path.join(profile, 'User'), {recursive:true});
+    await fs.writeFile(path.join(profile, 'User/settings.json'), JSON.stringify({'files.simpleDialog.enable':true}));
+    if (workshop === 'alternate') await fs.writeFile(path.join(source,'main.c'),
+      '#include "get_next_line.c"\n#include "get_next_line_utils.c"\nint main(void) { char *p=ft_substr("ZX!mno",2,3); free(p); return 0; }\n');
+  }
   const singleTest = process.env.BOOBUG_TEST_SINGLE === '1';
   const singleName = '한 글.c';
   const singleFolder = path.join(temp, 'linked sources');
@@ -186,6 +194,11 @@ async function main() {
       assert.ok(viewport.source.bottom <= viewport.height + 1, label + ': code editor bottom is clipped');
       assert.ok(viewport.save.right <= viewport.width + 1, label + ': save button is clipped');
       await evidence(page, label);
+    }
+    if (workshop) {
+      await f.locator('#chooseDungeon').click();
+      await require('./workshop-acceptance.cjs')({f,page,evidence,root,workshop});
+      return;
     }
     if (trail) {
       await f.locator('#chooseDungeon').click();

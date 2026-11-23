@@ -157,14 +157,14 @@ export class Transport {
     const snapshot = at?.kind === 'debug-stop' ? at : null;
     const p = this.record.points[index];
     const point =
-      snapshot || (p ? { ...this.record.events[index], ...p.site } : null);
+      snapshot || (p?.source ? { ...this.record.events[index], ...p.site } : null);
     this.publish(point, this.rawIndex[index] ?? -1, snapshot);
     this.controls();
   }
   pause(update = true) {
     cancelAnimationFrame(this.frame);
     this.playing = false;
-    if (this.active) this.map.freezeMotion = true;
+    if (this.active) this.map.settle();
     if (update && this.active) this.update();
     else if (update) this.controls();
   }
@@ -187,7 +187,6 @@ export class Transport {
   }
   seek(n, animate = false) {
     if (!this.record) return;
-    const previous = animate && this.active ? this.map.actors : null;
     this.pause(false);
     this.active = true;
     this.cursor = Math.max(0, Math.min(n, this.record.events.length));
@@ -202,9 +201,8 @@ export class Transport {
     this.map.restore(this.cache.get(at));
     this.map.tracked = this.thread;
     for (let i = at; i < this.cursor; i++)
-      this.apply(i, !animate || i !== this.cursor - 1);
-    if (previous) this.map.resumeFrom(previous);
-    if (animate) this.map.freezeMotion = false;
+      this.apply(i, true);
+    this.map.settle();
     this.update();
   }
   play() {
@@ -230,7 +228,6 @@ export class Transport {
       if (this.cursor !== before) this.update();
       if (this.cursor >= this.record.events.length) {
         this.pause();
-        this.map.freezeMotion = false; // Let the last observed arrival finish.
         return;
       }
       this.frame = requestAnimationFrame(tick);

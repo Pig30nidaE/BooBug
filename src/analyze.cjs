@@ -97,6 +97,7 @@ function variable(decl, part, records, constants) {
       : undefined,
     fields: fields?.length ? fields : undefined,
     name: id.text,
+    type,
     line: id.startPosition.row + 1,
     pointer,
     kind,
@@ -110,6 +111,7 @@ function variable(decl, part, records, constants) {
   };
 }
 async function analyze(source, file) {
+  const lines = source.split('\n');
   const parser = await getParser();
   const tree = parser.parse(source);
   try {
@@ -215,6 +217,24 @@ async function analyze(source, file) {
         }));
       rooms.push({
         name,
+        sourceLines: lines.slice(def.startPosition.row, def.endPosition.row + 1),
+        copies: body.descendantsOfType('assignment_expression').flatMap(a => {
+          const dst = a.childForFieldName('left'), src = a.childForFieldName('right');
+          if (dst?.type !== 'subscript_expression' || src?.type !== 'subscript_expression' ||
+              a.children[1]?.text !== '=') return [];
+          const index = dst.childForFieldName('index')?.text;
+          const offset = src.childForFieldName('index');
+          let loop = a.parent;
+          while (loop && !['while_statement', 'for_statement'].includes(loop.type)) loop = loop.parent;
+          const bound = loop?.childForFieldName('condition')?.descendantsOfType('binary_expression')
+            .find(b => b.children[1]?.text === '<' && b.childForFieldName('left')?.text === index);
+          const parts = offset?.type === 'binary_expression' && offset.children[1]?.text === '+'
+            ? [offset.childForFieldName('left')?.text, offset.childForFieldName('right')?.text] : [];
+          return [{line: a.startPosition.row + 1, dst: dst.childForFieldName('argument')?.text,
+            src: src.childForFieldName('argument')?.text, index,
+            offset: parts.includes(index) ? parts.find(p => p !== index) : offset?.text === index ? '0' : null,
+            bound: bound?.childForFieldName('right')?.text}];
+        }),
         start: def.startPosition.row + 1,
         entry:
           (body.namedChildren.find(

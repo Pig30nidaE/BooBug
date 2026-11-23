@@ -67,6 +67,7 @@
       <section class="world-pane" aria-label="Dungeon world">
         <div class="world-heading">
           <strong>Dungeon</strong><span id="worldSummary"></span>
+          <button id="foldCode" aria-pressed="false">Hide code</button>
           <div class="worldtools" aria-label="Camera controls">
             <button id="overview" data-icon="overview" data-tip="Fit all rooms">
               Overview</button
@@ -105,6 +106,29 @@
             data-sheet="{{PNG}}"
             aria-label="Interactive C dungeon"
           ></canvas>
+          <section id="workshop" aria-label="Function workshop" hidden>
+            <div class="shop-interior">
+              <canvas class="shop-floor" aria-hidden="true"></canvas>
+              <header class="shop-header">
+                <button id="shopBack">↖ Map</button>
+                <h2 id="shopTitle"></h2><span id="shopPosition"></span>
+                <span id="shopSteps" hidden>
+                  <button data-command="liveInto" aria-label="Workshop Step Into">↓ Into</button>
+                  <button data-command="liveOver" aria-label="Workshop Step Over">↷ Over</button>
+                  <button data-command="liveOut" aria-label="Workshop Step Out">↑ Out</button>
+                </span>
+                <button id="shopCurrent" title="Return to the current instruction">◎ Current</button>
+              </header>
+              <div class="shop-stations">
+                <section class="shop-entry" aria-label="Call and inputs"></section>
+                <section class="shop-shelf" aria-label="Local slots"></section>
+                <section class="shop-bench" aria-label="Current operation"></section>
+                <section class="shop-exit" aria-label="Return path"></section>
+                <section class="shop-yard" aria-label="Referenced objects"></section>
+              </div>
+              <canvas class="shop-links" aria-hidden="true"></canvas>
+            </div>
+          </section>
           <nav id="mapNav" aria-label="Dungeon navigation" hidden>
             <button id="mapHome" title="Show the whole dungeon">Map</button>
             <button id="districtCrumb" hidden></button>
@@ -112,6 +136,7 @@
               Focus
             </button>
             <button id="findRoom" aria-expanded="false">Find function</button>
+            <button id="shopReport" title="Inspect a saved AddressSanitizer report">ASan report…</button>
             <section id="roomPicker" hidden>
               <select id="roomFile" aria-label="Filter functions by source file" hidden></select>
               <input

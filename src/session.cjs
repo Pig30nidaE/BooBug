@@ -3,6 +3,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { Adapter } = require('./dap.cjs');
 const { compile } = require('./build.cjs');
+const { observation } = require('./store-observations.cjs');
 
 class DebugSession {
   constructor(source, filename, revision, notify) {
@@ -133,7 +134,7 @@ class DebugSession {
     this.tail = rows.pop();
     const events = [];
     for (const row of rows) {
-      const [kind, tid, pc, ptr, length] = row.split(' ');
+      const [kind, tid, pc, ptr, length, stamp, value, from] = row.split(' ');
       if (kind === 'limit') {
         this.send('output', {
           text: 'Trace recording reached 20,000 events.\n',
@@ -141,7 +142,8 @@ class DebugSession {
         continue;
       }
       const event = {
-        kind,
+        ...observation(kind,length,value,from,this.build.sites),
+        timeUs: stamp ? Number(stamp) : undefined,
         thread: parseInt(tid, 16),
         ...this.build.location(parseInt(pc, 16)),
         ptr: '0x' + ptr,

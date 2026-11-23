@@ -4,6 +4,7 @@ import { MemoryView } from './memory-view.js';
 import './call-flow.css';
 import { navigation } from './map-navigation.js';
 import { Transport } from './transport.js';
+import { Workshop } from './workshop.js';
 import { workbench } from './shell.js';
 import { projectExplorer } from './explorer.js';
 import { Dungeon } from '../desktop/dungeon.js';
@@ -30,6 +31,12 @@ const map = new Dungeon($('world'), {
     nav.update(level, i);
   },
   pick(h) {
+    if (document.body.dataset.layout === 'dungeon' && ['room', 'atlas-room'].includes(h.type) && !map.rooms.get(h.fn)?.scope) {
+      shop.open(h.fn);
+      select(h.fn);
+      send('select', {fn:h.fn});
+      return;
+    }
     if (h.type === 'district') {
       map.focusDistrict(h.district);
       return nav.district(h.district);
@@ -74,6 +81,7 @@ const map = new Dungeon($('world'), {
       : room.design.title + ' · ' + source + ':' + point.line;
   },
   definition(fn) {
+    if (document.body.dataset.layout === 'dungeon' && !map.rooms.get(fn)?.scope) shop.open(fn);
     select(fn);
     if (document.body.dataset.layout === 'dungeon') {
       setFollow(false);
@@ -97,7 +105,7 @@ const map = new Dungeon($('world'), {
       Math.max(0, Math.min(p.y, $('scene').clientHeight - 34)) + 'px';
   },
 });
-const nav = navigation(map, select, setFollow);
+const nav = navigation(map, select, setFollow, fn => shop.open(fn));
 map.wasFollowing = true;
 function icon(key) {
   const c = document.createElement('canvas');
@@ -151,6 +159,7 @@ function select(fn) {
   scheduleInsights();
 }
 function breaks(items) {
+  bound=items;
   map.fileBreakpoints.clear();
   for (const item of items) {
     const set = map.fileBreakpoints.get(item.file) || new Set();
@@ -175,6 +184,7 @@ const transport = new Transport(map, (point, index, snapshot) => {
   }
   $('mode').textContent = 'Recorded replay';
   mark(point ? { ...point, mode: 'replay' } : null);
+  if (point && (!transport.playing || shop.fn) && !shop.report) shop.open(point.fn);
   send('replay', {
     revision,
     run: recordingId,
@@ -183,6 +193,8 @@ const transport = new Transport(map, (point, index, snapshot) => {
     thread: transport.thread,
     stopLine: snapshot?.line,
     stopFn: snapshot?.fn,
+    stopId: snapshot?.stopId,
+    sourcePoint: !!point,
     stop: !!snapshot,
   });
   if (selection) bubbleFacts();
@@ -202,11 +214,11 @@ const transport = new Transport(map, (point, index, snapshot) => {
   stack.render();
   yardStatus();
 });
-let liveCapture;
+let liveCapture, liveStopId, bound = [];
 function stackPosition() {
   const replay = transport.active;
   return {replay, paused: !replay && state === 'paused',
-    capture: replay ? transport.captures.find(s => s.replayCursor === transport.cursor) : liveCapture,
+    capture: replay ? transport.captures.find(s => s.replayCursor === transport.cursor && s.thread === transport.thread) : liveCapture,
     cursor: replay ? (transport.rawIndex[transport.cursor - 1] ?? -1) + 1 : events.length,
     thread: replay ? transport.thread : map.focusThread,
     selectThread: id => transport.selectThread(id)};
@@ -247,10 +259,48 @@ const memory = new MemoryView($('memoryLedger'), {
   },
 });
 let insightFrame;
+const shop = new Workshop(map,icon,{
+  select, send,
+  object(fn,kind,fields){send('object',{fn,kind,...fields,revision});},
+  notice(text){$('notice').hidden=false;$('notice').textContent=text;},
+  restoreFollow(value) {
+    map.wasFollowing=value;
+    $('follow').setAttribute('aria-pressed',String(value));
+    send('follow',{value});
+  },
+  position() {
+    const p=stackPosition();
+    const recorded=p.replay && transport.record.events[transport.record.last(transport.cursor,transport.thread)];
+    return {...p, events, state, playing:transport.playing, point:map.location, capture:p.replay
+      ? recorded?.kind === 'debug-stop' ? recorded : null : liveCapture};
+  },
+  current() {
+    shop.report=null;
+    delete document.body.dataset.diagnostic;
+    const p=map.location;
+    if (p) { shop.open(p.fn); send('definition',{fn:p.fn,line:p.line}); }
+  },
+  canSeek:()=>!!transport.record,
+  seek(at){transport.seekRaw(at,events[at-1]?.thread);},
+  source(fn,line){send('definition',{fn,line});},
+  reportLocation(room,line) {
+    if(transport.playing) transport.pause(false);
+    shell.source.mark(null);
+    send('definition',{fn:room.name,line});
+    select(room.name);
+  },
+  leaveReport() {
+    const p=map.location;
+    shell.source.mark(p);
+    if(p) send('definition',{fn:p.fn,line:p.line});
+  },
+  verified:(file,line)=>bound.some(b=>b.file===file && b.line===line && b.verified===line),
+});
 function scheduleInsights() {
   if (insightFrame) return;
   insightFrame = requestAnimationFrame(() => {
     insightFrame = null;
+    shop.render();
     const {cursor} = stackPosition();
     const thread = transport.active ? transport.thread
       : state === 'paused' ? (liveCapture?.thread ?? map.focusThread)
@@ -431,6 +481,7 @@ $('closeBubble').onclick = () => {
 };
 $('sendInstruction').onclick = () => send('request',{instruction:$('instruction').value});
 $('yard').onclick = () => {
+  shop.close();
   stack.open(false);
   map.inspectHeap();
   setFollow(false);
@@ -502,6 +553,7 @@ $('world').addEventListener('pointermove', () => {
 });
 $('follow').onclick = () => setFollow(!map.following);
 $('overview').onclick = () => {
+  if (shop.close()) return;
   setFollow(false);
   map.userCamera = false;
   map.fit(true);
@@ -584,16 +636,20 @@ window.addEventListener('message', async ({ data: m }) => {
   }
   shell.receive(m);
   explorer.receive(m);
+  if (m.type === 'workshopReport') { shop.inspectReport(m.text,m.probe); return; }
+  if (m.type === 'output' && m.text?.includes('SUMMARY: AddressSanitizer: double-free') && !shop.report)
+    shop.inspectReport(m.text);
   if (m.type === 'layout') {
     $('files').hidden = m.value !== 'dungeon';
-    if (m.value !== 'dungeon') explorer.close(false);
+    if (m.value !== 'dungeon') { explorer.close(false); shop.close(); }
     return;
   }
   if (m.type === 'capture' || m.type === 'captureUpdate') {
     const i = captures.findIndex(s => s.stopId === m.capture.stopId);
     if (i < 0) captures.push(m.capture);
     else captures[i] = m.capture;
-    if (state === 'paused' && m.focused !== false) liveCapture = m.capture;
+    if (state === 'paused' && m.focused !== false && m.capture.stopId === liveStopId) liveCapture = m.capture;
+    scheduleInsights();
     stack.render();
     if (selection?.type === 'heap') bubbleFacts();
     for (const name of m.capture.changed)
@@ -616,6 +672,8 @@ window.addEventListener('message', async ({ data: m }) => {
     return;
   }
   if (m.type === 'model') {
+    shop.reset();
+    liveStopId=m.liveStop;
     programExited = m.programExited === true;
     traceLimited = m.traceLimited === true;
     transport.reset();
@@ -639,6 +697,7 @@ window.addEventListener('message', async ({ data: m }) => {
     revision = m.revision;
     state = m.state;
     map.paused = state === 'paused';
+    if (state === 'running') map.freezeMotion = false;
     if (map.paused && m.location)
       map.stopped(m.location.thread, {
         local: true,
@@ -646,6 +705,7 @@ window.addEventListener('message', async ({ data: m }) => {
         line: m.location.line,
       }, { seek: true });
     mark(m.location);
+    if (map.paused && m.location) shop.open(m.location.fn);
     if (['ended', 'error'].includes(state)) {
       transport.load(events, captures);
       const saved = api.getState()?.replay;
@@ -666,7 +726,7 @@ window.addEventListener('message', async ({ data: m }) => {
     programExited = m.programExited === true;
     traceLimited = m.traceLimited === true;
     state = m.state;
-    liveCapture = null;
+    if (state !== 'paused') { liveCapture = null; liveStopId = null; }
     stack.render();
     if (state !== 'paused' && $('notice').dataset.kind === 'value') {
       $('notice').hidden = true;
@@ -674,6 +734,7 @@ window.addEventListener('message', async ({ data: m }) => {
     }
     map.paused = state === 'paused';
     if (!map.paused) map.pc = null;
+    if (state === 'running') map.freezeMotion = false;
     if (['ended', 'error'].includes(state)) {
       for (const a of map.actors.values()) a.exiting = true;
       transport.load(events, captures);
@@ -693,8 +754,12 @@ window.addEventListener('message', async ({ data: m }) => {
   if (m.type === 'location' && !transport.active) mark(m.location);
   if (m.type === 'selection') select(m.fn);
   if (m.type === 'stopped') {
-    map.stopped(m.thread, { local: true, name: m.fn, line: m.line });
+    liveStopId=m.stopId;
+    liveCapture=captures.find(c=>c.stopId===liveStopId);
+    if (!shop.report) shop.open(m.fn);
+    map.stopped(m.thread, { local: true, name: m.fn, line: m.line }, {seek:true});
     select(m.fn);
+    scheduleInsights();
   }
   if (m.type === 'breaks') {
     breaks(m.breakpoints);

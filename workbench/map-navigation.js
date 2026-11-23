@@ -1,4 +1,4 @@
-export function navigation(map, select, setFollow) {
+export function navigation(map, select, setFollow, openRoom) {
   const $ = (id) => document.getElementById(id);
   let districtFilter = null;
   const sourceFile = $('roomFile');
@@ -7,6 +7,7 @@ export function navigation(map, select, setFollow) {
     $('findRoom').setAttribute('aria-expanded', 'false');
   }
   function focus(id) {
+    openRoom(id);
     select(id);
     setFollow(false);
     map.focusRoom(id);

@@ -4,6 +4,7 @@ const os = require('node:os');
 const { execFile } = require('node:child_process');
 const exec = require('node:util').promisify(execFile);
 const native = path.resolve(__dirname, '../native');
+const {instrumentStores} = require('./store-observations.cjs');
 async function compile(source, filename, { sanitize = true, project } = {}) {
   const work = await fs.mkdtemp(
     path.join(process.env.KIROCREW_SCRATCH || os.tmpdir(), 'boobug-ide-'),
@@ -43,7 +44,7 @@ async function compile(source, filename, { sanitize = true, project } = {}) {
       }
       units = units.filter((file) => !included.has(file));
     }
-    const objects = [];
+    const objects = [], sites = [];
     for (const [index, unit] of units.entries()) {
       const object = 'document-' + index + '.o';
       objects.push(object);
@@ -61,13 +62,17 @@ async function compile(source, filename, { sanitize = true, project } = {}) {
           root,
           '-include',
           path.join(native, 'hooks.h'),
-          '-c',
+          '-S', '-emit-llvm', '-Xclang', '-disable-llvm-passes',
           unit,
           '-o',
-          object,
+          object + '.ll',
         ],
         opts,
       );
+      const ir = path.join(work, object + '.ll');
+      await fs.writeFile(ir, instrumentStores(await fs.readFile(ir, 'utf8'), sites));
+      await exec('clang', ['-O0', '-g', ...asan, '-fsanitize-coverage=trace-pc-guard',
+        '-finstrument-functions', '-c', ir, '-o', object], opts);
     }
     await exec(
       'clang',
@@ -131,6 +136,7 @@ async function compile(source, filename, { sanitize = true, project } = {}) {
       log,
       adapter,
       location,
+      sites,
       clean,
       units,
       sources: [...sources],

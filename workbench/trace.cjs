@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const { symbolKey } = require('../src/project.cjs');
+const { observation } = require('../src/store-observations.cjs');
 class Trace {
   constructor(build, emit) {
     this.build = build;
@@ -20,7 +21,7 @@ class Trace {
     this.tail = rows.pop();
     const events = [];
     for (const row of rows) {
-      const [kind, tid, pc, ptr, size, stamp] = row.split(' ');
+      const [kind, tid, pc, ptr, size, stamp, value, from] = row.split(' ');
       if (kind === 'limit') {
         this.emit({ type: 'limit' });
         continue;
@@ -28,7 +29,7 @@ class Trace {
       const loc = this.build.location(parseInt(pc, 16));
       if (!loc.file) continue;
       events.push({
-        kind,
+        ...observation(kind,size,value,from,this.build.sites),
         returnTo: kind === 'exit' ? returnSite(this.build, ptr) : undefined,
         thread: parseInt(tid, 16),
         fn: symbolKey(loc.file, loc.fn),

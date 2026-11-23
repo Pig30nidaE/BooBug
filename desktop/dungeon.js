@@ -899,6 +899,16 @@ export class Dungeon {
     this.recording = true;
     this.freezeMotion = true;
   }
+  settle() {
+    this.freezeMotion = true;
+    this.effects.clear();
+    this.traceEffects.active.clear();
+    for (const a of this.actors.values()) {
+      if (a.destination) Object.assign(a, a.destination);
+      a.path.length = 0;
+      a.settling = false;
+    }
+  }
   stopped(thread, frame, { seek = false } = {}) {
     this.paused = true;
     this.focusThread = thread;
@@ -920,6 +930,7 @@ export class Dungeon {
     delete a.dead;
     delete a.exiting;
     this.pc = { ...dest, fn: r.name, line: frame.line };
+    if (seek) this.settle();
     this.pulse = { ...dest, time: now };
     this.selected = r.name;
   }
@@ -1613,7 +1624,8 @@ export class Dungeon {
         mid.y > H + 100 * z
       )
         continue;
-      r.variables.slice(0, r.propTiles.length).forEach((v, i) => {
+      const visibleProps = document.body.dataset.layout === 'dungeon' ? 0 : r.propTiles.length;
+      r.variables.slice(0, visibleProps).forEach((v, i) => {
         const [u, row] = r.propTiles[i];
         const pos = { u: r.u + u, v: r.v + row },
           p = worldPoint(pos);
