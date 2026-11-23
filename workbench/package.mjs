@@ -145,6 +145,7 @@ try {
     'src/project.cjs',
     'src/build.cjs',
     'src/leaks.cjs',
+    'src/map-edit.cjs',
     'media/lantern-crypt.png',
     'media/lantern-crypt.atlas.json',
     'examples/lantern.c',
