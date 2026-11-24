@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
-import type { Snapshot } from './interp/types.ts';
-import type { RewindBench } from './bench.ts';
-import { type TimelineEvent, liveHeapBytes } from './timeline-events.ts';
+import type { Snapshot } from '../../interp/types.ts';
+import type { RewindBench } from '../../state/bench.ts';
+import { type TimelineEvent, liveHeapBytes } from '../../state/timeline-events.ts';
 
 // Rows rendered around the selected step; keeps long runs (up to 10,000 steps) cheap.
 const LOG_WINDOW = 120;

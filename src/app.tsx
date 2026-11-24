@@ -1,34 +1,41 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
-import { type RewindBench, runRewindBench } from './bench.ts';
-import { Editor } from './editor.tsx';
-import { EXAMPLE_SOURCE } from './example-program.ts';
-import { Inspector } from './inspector.tsx';
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { RewindBench } from './state/bench.ts';
+import { Editor } from './panels/editor/editor.tsx';
+import { Notebook } from './panels/notebook/notebook.tsx';
 import { peekNextLine } from './interp/interpreter.ts';
-import type { SourceError } from './interp/types.ts';
-import { roomLinks } from './map-model.ts';
-import type { MapScene } from './map-scene.ts';
-import { MapView } from './map-view.tsx';
-import { createController, type Session } from './session.ts';
-import { Timeline } from './timeline.tsx';
-import { buildEvents, liveHeapBytes } from './timeline-events.ts';
+import { roomLinks } from './game/map-model.ts';
+import type { MapScene } from './game/map-scene.ts';
+import { MapView } from './game/map-view.tsx';
+import type { Session } from './state/session.ts';
+import { actions, openFile } from './state/session-actions.ts';
+import { store } from './state/store.ts';
+import type { WorkspaceFile, WorkspaceState } from './state/types.ts';
+import { Timeline } from './panels/timeline/timeline.tsx';
+import { buildEvents, liveHeapBytes } from './state/timeline-events.ts';
 
-const CTRL = createController();
 const BENCH_COUNT = 100;
-const FILE_NAME = 'lantern_crypt.c';
 const ZOOM_STEPS = [0.6, 0.75, 0.9, 1, 1.15, 1.3, 1.5];
 
 type Panel = 'code' | 'inspector' | 'timeline';
 
-function initialSession(): Session {
-  const result = CTRL.createSession(EXAMPLE_SOURCE);
-  if (!result.ok) throw new Error(`Example does not parse: ${result.error.message}`);
-  return result.value;
+export function App() {
+  const state = useSyncExternalStore(store.subscribe, store.getState);
+  const file = openFile(state);
+  if (state.session === null || file === null) {
+    return <p className="toast error">No file is open.</p>;
+  }
+  return <Workbench state={state} session={state.session} file={file} />;
 }
 
-export function App() {
-  const [session, setSession] = useState(initialSession);
-  const [editorText, setEditorText] = useState(EXAMPLE_SOURCE);
-  const [sourceError, setSourceError] = useState<SourceError | null>(null);
+interface WorkbenchProps {
+  state: WorkspaceState;
+  session: Session;
+  file: WorkspaceFile;
+}
+
+function Workbench({ state, session, file }: WorkbenchProps) {
+  const editorText = file.text;
+  const sourceError = state.sourceError;
   const [lastRewindMs, setLastRewindMs] = useState<number | null>(null);
   const [bench, setBench] = useState<RewindBench | null>(null);
   const [zoomIndex, setZoomIndex] = useState(ZOOM_STEPS.indexOf(1));
@@ -42,7 +49,6 @@ export function App() {
   const scene = useRef<MapScene | null>(null);
 
   const current = session.log[session.selected];
-  const lastStep = session.log.length - 1;
   const running = current.status === 'running';
   const rooms = useMemo(() => session.program.functions.map((fn) => fn.name), [session.program]);
   const links = useMemo(() => roomLinks(session.program), [session.program]);
@@ -74,36 +80,23 @@ export function App() {
 
   function rewindTo(step: number): void {
     rewindStart.current = performance.now();
-    setSession((s) => CTRL.select(s, step));
+    actions.select(step);
   }
 
   function onReset(): void {
-    const result = CTRL.reset(session, editorText);
-    if (!result.ok) {
-      setSourceError(result.error);
-      return;
-    }
-    setSourceError(null);
-    setSession(result.value);
+    actions.reset();
   }
 
   function onResume(): void {
-    const result = CTRL.resume(session, editorText);
-    if (!result.ok) {
-      setSourceError(result.error);
-      return;
-    }
-    setSourceError(null);
-    setSession(result.value.session);
+    actions.resumeWithEdits();
   }
 
   function onBench(): void {
     const target = scene.current;
     if (target === null) return;
-    const full = CTRL.runToEnd(CTRL.select(session, lastStep));
-    setBench(runRewindBench(CTRL, full, (s) => target.showSnapshot(s), BENCH_COUNT));
-    setSession(full);
-    target.showSnapshot(full.log[full.selected]);
+    setBench(actions.benchmarkRewinds((s) => target.showSnapshot(s), BENCH_COUNT));
+    const after = store.getState().session;
+    if (after !== null) target.showSnapshot(after.log[after.selected]);
   }
 
   return (
@@ -121,7 +114,7 @@ export function App() {
           <div className="divider" />
           <div className="file-pill">
             <span className="level">Level 1:</span>
-            <span>{FILE_NAME}</span>
+            <span>{file.name}</span>
           </div>
         </div>
 
@@ -130,7 +123,7 @@ export function App() {
             <button
               type="button"
               className="btn-run"
-              onClick={() => setSession(CTRL.runToEnd(session))}
+              onClick={actions.runToEnd}
               disabled={!running}
               title="Run to end"
             >
@@ -139,7 +132,7 @@ export function App() {
             <button
               type="button"
               className="btn-text gold"
-              onClick={() => setSession(CTRL.advance(session))}
+              onClick={actions.stepOver}
               disabled={!running}
               title="Run one statement"
             >
@@ -290,7 +283,7 @@ export function App() {
                 </div>
 
                 {panels.inspector && (
-                  <Inspector
+                  <Notebook
                     snapshot={current}
                     nextLine={nextLine}
                     hover={hover}
@@ -305,7 +298,7 @@ export function App() {
                 <div className="splitter" />
                 <aside className="dock">
                   <div className="dock-head">
-                    <span className="tab">{FILE_NAME}</span>
+                    <span className="tab">{file.name}</span>
                     <div className="group">
                       <span className="badge green">C subset</span>
                       {shownError !== null && <span className="badge orange">⚠ 1</span>}
@@ -321,10 +314,10 @@ export function App() {
                   </div>
                   <div className="editor-wrap">
                     <Editor
-                      initialText={EXAMPLE_SOURCE}
+                      initialText={file.text}
                       highlightLine={highlightLine}
                       highlightKind={runtimeError !== null ? 'error' : 'next'}
-                      onChange={setEditorText}
+                      onChange={actions.editOpenFile}
                     />
                   </div>
                   <div className="regs">

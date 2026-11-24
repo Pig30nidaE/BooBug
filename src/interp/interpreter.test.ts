@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import fc from 'fast-check';
-import { EXAMPLE_SOURCE } from './example-program.ts';
+import { EXAMPLE_SOURCE } from '../example-program.ts';
 import {
   initialSnapshot,
   leakedBlocks,
@@ -10,10 +10,10 @@ import {
   peekNextLine,
   runLog,
   step,
-} from './interp/interpreter.ts';
-import { parseProgram } from './interp/parser.ts';
-import type { Program, Snapshot } from './interp/types.ts';
-import { applyMutation, sourceArb } from './test-support/mutate-source.ts';
+} from './interpreter.ts';
+import { parseProgram } from './parser.ts';
+import type { Program, Snapshot } from './types.ts';
+import { applyMutation, sourceArb } from '../test-support/mutate-source.ts';
 
 const RUNS = { numRuns: 100 };
 
@@ -84,8 +84,10 @@ for (const [label, source, line, message] of RUNTIME_ERRORS) {
 }
 
 test('interpreter modules import no UI or Node code', () => {
-  const dir = new URL('./interp/', import.meta.url);
-  const files = readdirSync(dir).filter((name) => name.endsWith('.ts'));
+  const dir = new URL('./', import.meta.url);
+  const files = readdirSync(dir).filter(
+    (name) => name.endsWith('.ts') && !name.endsWith('.test.ts'),
+  );
   assert.deepEqual(files.sort(), ['interpreter.ts', 'parser.ts', 'types.ts']);
   for (const name of files) {
     const text = readFileSync(new URL(name, dir), 'utf8');

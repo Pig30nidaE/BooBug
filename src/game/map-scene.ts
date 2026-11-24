@@ -3,7 +3,7 @@
 // interpreter state. Tile math follows desktop/dungeon.js: a tile is a 32x16 diamond and
 // worldPoint(u, v) = ((u - v) * 16, (u + v) * 8) is its top corner.
 import Phaser from 'phaser';
-import type { Snapshot } from './interp/types.ts';
+import type { Snapshot } from '../interp/types.ts';
 import { buildMapModel, type MapModel, type MapRoom } from './map-model.ts';
 
 export const MAP_WIDTH = 760;

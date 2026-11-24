@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fc from 'fast-check';
-import { EXAMPLE_SOURCE } from './example-program.ts';
-import { initialSnapshot, runLog, step, validateSnapshot } from './interp/interpreter.ts';
-import { parseProgram } from './interp/parser.ts';
-import type { Program, Snapshot } from './interp/types.ts';
+import { EXAMPLE_SOURCE } from '../example-program.ts';
+import { initialSnapshot, runLog, step, validateSnapshot } from '../interp/interpreter.ts';
+import { parseProgram } from '../interp/parser.ts';
+import type { Program, Snapshot } from '../interp/types.ts';
 import { createController, firstChangedLine, type Session } from './session.ts';
-import { editPairArb, sourceArb } from './test-support/mutate-source.ts';
+import { editPairArb, sourceArb } from '../test-support/mutate-source.ts';
 
 const RUNS = { numRuns: 100 };
 const ctrl = createController();

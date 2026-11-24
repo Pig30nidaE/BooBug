@@ -5,9 +5,9 @@ import {
   peekNextStmt,
   step,
   validateSnapshot,
-} from './interp/interpreter.ts';
-import { findFunction, parseProgram } from './interp/parser.ts';
-import type { CallExpr, Program, Result, Snapshot, Stmt } from './interp/types.ts';
+} from '../interp/interpreter.ts';
+import { findFunction, parseProgram } from '../interp/parser.ts';
+import type { CallExpr, Program, Result, Snapshot, Stmt } from '../interp/types.ts';
 
 export interface Session {
   readonly source: string;

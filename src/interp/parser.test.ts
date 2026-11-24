@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { EXAMPLE_SOURCE } from './example-program.ts';
-import { parseProgram } from './interp/parser.ts';
-import type { CallExpr, Program, Stmt } from './interp/types.ts';
+import { EXAMPLE_SOURCE } from '../example-program.ts';
+import { parseProgram } from './parser.ts';
+import type { CallExpr, Program, Stmt } from './types.ts';
 
 function parseOk(source: string): Program {
   const result = parseProgram(source);

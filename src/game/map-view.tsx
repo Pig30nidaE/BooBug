@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { useEffect, useRef, useState } from 'react';
-import type { Snapshot } from './interp/types.ts';
+import type { Snapshot } from '../interp/types.ts';
 import { MAP_HEIGHT, MAP_WIDTH, MapScene } from './map-scene.ts';
 
 export interface MapViewProps {

@@ -1,6 +1,6 @@
 // Pure: turns consecutive snapshots into one readable event per step for the timeline log.
-import { leakedBlocks, peekNextLine } from './interp/interpreter.ts';
-import type { Program, Snapshot } from './interp/types.ts';
+import { leakedBlocks, peekNextLine } from '../interp/interpreter.ts';
+import type { Program, Snapshot } from '../interp/types.ts';
 
 export type EventKind = 'start' | 'line' | 'call' | 'return' | 'alloc' | 'free' | 'exit' | 'error';
 

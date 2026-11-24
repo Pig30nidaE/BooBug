@@ -1,5 +1,5 @@
 // Times rewinds: select a snapshot and ask the map to draw it.
-import type { Snapshot } from './interp/types.ts';
+import type { Snapshot } from '../interp/types.ts';
 import type { Controller, Session } from './session.ts';
 
 export interface RewindBench {

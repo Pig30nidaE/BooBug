@@ -28,42 +28,42 @@
 
 ## Tasks
 
-- [ ] 1. `src/`를 `interp`, `state`, `panels`, `game`으로 나누고 공통 상태 뼈대를 만든다
-  - [ ] 1.1 `src/interp/` 테스트 이동
+- [x] 1. `src/`를 `interp`, `state`, `panels`, `game`으로 나누고 공통 상태 뼈대를 만든다
+  - [x] 1.1 `src/interp/` 테스트 이동
     - `src/interpreter.test.ts`와 `src/parser.test.ts`를 `src/interp/`로 옮기고 import 경로만 고친다. 단언은 바꾸지 않는다.
     - `smart_relocate`로 옮겨 import가 같이 바뀌게 한다.
     - 확인: `pnpm test`에서 55개 모두 통과. `pnpm typecheck`.
     - _Requirements: 11.1, 11.4_
 
-  - [ ] 1.2 `src/state/`로 세션, 벤치, 타임라인 이벤트 이동
+  - [x] 1.2 `src/state/`로 세션, 벤치, 타임라인 이벤트 이동
     - `session.ts`, `bench.ts`, `timeline-events.ts`와 그 테스트(`session.test.ts`, `timeline-events.test.ts`)를 `src/state/`로 옮긴다. 내용은 바꾸지 않는다.
     - 확인: `pnpm test` 55개 통과, `pnpm typecheck`, `pnpm build`.
     - _Requirements: 11.1, 11.4, 11.5_
 
-  - [ ] 1.3 `src/game/`으로 맵 파일 이동
+  - [x] 1.3 `src/game/`으로 맵 파일 이동
     - `map-model.ts`, `map-scene.ts`, `map-view.tsx`, `map-model.test.ts`를 `src/game/`으로 옮긴다. `phaser`는 `src/game/`에서만 import한다.
     - 확인: `pnpm test` 55개 통과, `pnpm build`. `pnpm dev`에서 맵이 이전처럼 그려진다.
     - _Requirements: 11.1, 11.2, 11.4_
 
-  - [ ] 1.4 `src/panels/`로 에디터, 수첩, 타임라인 이동
+  - [x] 1.4 `src/panels/`로 에디터, 수첩, 타임라인 이동
     - `editor.tsx`를 `src/panels/editor/editor.tsx`로, `inspector.tsx`를 `src/panels/notebook/notebook.tsx`로, `timeline.tsx`를 `src/panels/timeline/timeline.tsx`로 옮기고 컴포넌트 이름을 `Notebook`으로 맞춘다. 줄 강조 같은 에디터 장식은 이번 작업에서 분리하지 않는다.
     - `@codemirror/*`는 `src/panels/editor/`에서만 import한다.
     - 확인: `pnpm test`, `pnpm typecheck`, `pnpm build`. `pnpm dev`에서 Step, Run to end, Reset, Resume with edits, 되감기가 이전처럼 동작.
     - _Requirements: 11.1, 11.2, 11.4, 11.5, 11.6_
 
-  - [ ] 1.5 공통 스토어와 세션 액션 만들기
+  - [x] 1.5 공통 스토어와 세션 액션 만들기
     - `src/state/types.ts`에 `WorkspaceFile`, `WorkspaceState`, `SelectionTarget`, `LineChange`를 둔다. 열린 파일은 지금 예제 하나로 시작하고 `readOnly: false`, `savedText`는 초기 텍스트로 둔다.
     - `src/state/store.ts`에 `createStore`, 모듈 스코프 `store`, 액션 함수(`stepOver`는 지금 `advance`로 연결, `runToEnd`, `reset`, `resumeWithEdits`, `select`, `editOpenFile`)를 만든다. `editOpenFile`은 같은 텍스트면 조기 반환한다.
     - `src/state/session-actions.ts`가 `createController()`를 한 번 만들고 `app.tsx`의 `CTRL`, `rewindTo`, `onReset`, `onResume` 로직을 옮겨 받는다. 패널은 `useSyncExternalStore(store.subscribe, store.getState)`로 읽는다. `app.tsx`는 조립만 한다.
     - 확인: `pnpm test` 55개 통과, `pnpm typecheck`, `pnpm build`. `pnpm dev`에서 이전과 같은 동작(README `## 사용법`의 실행, 되감기, Resume 알림 문구 "Kept N snapshots, dropped M ...").
     - _Requirements: 10.1, 10.2, 10.7, 11.3, 11.6_
 
-  - [ ] 1.6 경계 규칙 정적 검사 테스트
+  - [x] 1.6 경계 규칙 정적 검사 테스트
     - `src/state/boundaries.test.ts`에 `src/interp/`와 `src/state/`가 `react`, `phaser`, `@codemirror/*`, DOM을 import하지 않는지, `src/game/`과 `src/panels/`가 서로 import하지 않는지, `phaser`와 `@codemirror/*` import 위치(A1–A3)를 파일을 읽어 확인하는 테스트를 쓴다. 기존 "interpreter modules import no UI or Node code" 테스트 방식을 따른다.
     - 확인: `pnpm test`에서 새 테스트 통과. 일부러 `src/game/`에서 `../panels/...`를 import해 보면 실패한다.
     - _Requirements: 10.7, 10.8, 11.2, 11.3_
 
-  - [ ] 1.7 커밋
+  - [x] 1.7 커밋
     - 이 작업의 체크박스를 `[x]`로 바꾸고 `refactor(workspace-tools): split src into interp, state, panels, game` 형식으로 커밋한다. PR 제목은 `[계약]`으로 시작한다.
     - 확인: `pnpm test && pnpm typecheck && pnpm build`. `git status`에 `dist/`나 다른 lockfile이 없다(G8).
     - _Requirements: 11.4, 11.5, 11.7_
