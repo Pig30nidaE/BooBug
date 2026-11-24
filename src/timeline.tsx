@@ -1,0 +1,175 @@
+import { useEffect, useRef } from 'react';
+import type { Snapshot } from './interp/types.ts';
+import type { RewindBench } from './bench.ts';
+import { type TimelineEvent, liveHeapBytes } from './timeline-events.ts';
+
+// Rows rendered around the selected step; keeps long runs (up to 10,000 steps) cheap.
+const LOG_WINDOW = 120;
+
+export interface TimelineProps {
+  events: readonly TimelineEvent[];
+  log: readonly Snapshot[];
+  selected: number;
+  // Line the next step will run (or the error line); falls back to the last event's line.
+  pcLine: number | null;
+  lastRewindMs: number | null;
+  bench: RewindBench | null;
+  onSelect: (step: number) => void;
+  onBench: () => void;
+}
+
+function pct(step: number, last: number): string {
+  return `${last === 0 ? 0 : (step / last) * 100}%`;
+}
+
+function markerKind(e: TimelineEvent, log: readonly Snapshot[]): string | null {
+  if (e.kind === 'exit') return log[e.step].heap.some((b) => !b.freed) ? 'leak' : null;
+  if (e.kind === 'alloc' || e.kind === 'free' || e.kind === 'error' || e.kind === 'call') {
+    return e.kind;
+  }
+  return null;
+}
+
+export function Timeline(props: TimelineProps) {
+  const { events, log, selected, pcLine, lastRewindMs, bench, onSelect, onBench } = props;
+  const last = log.length - 1;
+  const current = log[selected];
+  const listRef = useRef<HTMLDivElement>(null);
+  const status =
+    current.status === 'running'
+      ? selected < last
+        ? 'REWOUND'
+        : 'PAUSED'
+      : current.status === 'terminated'
+        ? 'EXITED'
+        : 'ERROR';
+  const from = Math.max(0, selected - LOG_WINDOW / 2);
+  const rows = events.slice(from, from + LOG_WINDOW);
+  const firstAlloc = events.find((e) => e.kind === 'alloc');
+  const hot = events.find((e) => e.kind === 'error' || markerKind(e, log) === 'leak');
+
+  useEffect(() => {
+    listRef.current
+      ?.querySelector('.log-row.on')
+      ?.scrollIntoView({ block: 'nearest' });
+  }, [selected]);
+
+  return (
+    <section className="timeline">
+      <div className="tl-head">
+        <div className="group">
+          <span className="pixel">Execution timeline</span>
+          <span className="step-count" data-testid="status">
+            Step {selected} / {last} · {current.status}
+            {current.status === 'terminated' ? ` · returned ${current.returnValue}` : ''}
+          </span>
+          <div className="divider" />
+          <button type="button" className="btn-rewind" onClick={() => onSelect(0)}>
+            ⏪ Rewind
+          </button>
+          <button
+            type="button"
+            className="btn-icon"
+            title="Step back"
+            disabled={selected === 0}
+            onClick={() => onSelect(selected - 1)}
+          >
+            ⏮
+          </button>
+          <button
+            type="button"
+            className="btn-icon"
+            title="Step forward in history"
+            disabled={selected === last}
+            onClick={() => onSelect(selected + 1)}
+          >
+            ⏭
+          </button>
+        </div>
+        <div className="group">
+          <span className="chip plain" data-testid="rewind">
+            Last rewind: {lastRewindMs === null ? '-' : `${lastRewindMs.toFixed(3)} ms`}
+          </span>
+          <button type="button" className="chip plain" onClick={onBench}>
+            Run 100 rewinds
+          </button>
+          {bench !== null && (
+            <span className="chip" data-testid="bench">
+              {bench.count} rewinds: median {bench.medianMs.toFixed(3)} ms, max{' '}
+              {bench.maxMs.toFixed(3)} ms, total {bench.totalMs.toFixed(3)} ms
+            </span>
+          )}
+          <span className="chip plain">Heap: {liveHeapBytes(current)} B live</span>
+          <span
+            className={`badge ${status === 'ERROR' || status === 'EXITED' ? 'orange' : 'gold'}`}
+          >
+            {status} (line {pcLine ?? events[selected]?.line ?? '—'})
+          </span>
+        </div>
+      </div>
+
+      <div className="scrub">
+        <div className="track">
+          <div className="rail" />
+          <div className="fill" style={{ width: pct(selected, last) }} />
+          {events.map((e) => {
+            const kind = markerKind(e, log);
+            if (kind === null) return null;
+            return (
+              <button
+                key={`m${e.step}`}
+                type="button"
+                className={`marker ${kind}`}
+                style={{ left: pct(e.step, last) }}
+                title={`Step ${e.step}: ${e.text}`}
+                onClick={() => onSelect(e.step)}
+              >
+                {kind === 'leak' || kind === 'error' ? '!' : ''}
+              </button>
+            );
+          })}
+          <input
+            id="timeline"
+            type="range"
+            min={0}
+            max={last}
+            value={selected}
+            onChange={(ev) => onSelect(Number(ev.target.value))}
+          />
+          <div className="thumb" style={{ left: pct(selected, last) }} />
+        </div>
+        <div className="tl-legend">
+          <span>Step 0 (main)</span>
+          {firstAlloc !== undefined && <span>Step {firstAlloc.step} [first malloc]</span>}
+          <span className="now">Step {selected} [current]</span>
+          {hot !== undefined && (
+            <span className="hot">
+              Step {hot.step} [{hot.kind === 'error' ? 'error' : 'leak at exit'}]
+            </span>
+          )}
+          <span>
+            Step {last} ({current.status === 'running' && selected === last ? 'now' : 'end'})
+          </span>
+        </div>
+      </div>
+
+      <div className="log" ref={listRef}>
+        {rows.map((e) => (
+          <button
+            key={e.step}
+            type="button"
+            className={`log-row ${e.step === selected ? 'on' : ''}`}
+            onClick={() => onSelect(e.step)}
+          >
+            <span className="t">#{String(e.step).padStart(4, '0')}</span>
+            <span className={`k ${e.kind}`}>[{e.kind.toUpperCase()}]</span>
+            <span className="msg">
+              {e.line === null ? '' : `L${e.line} `}
+              {e.text}
+            </span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
