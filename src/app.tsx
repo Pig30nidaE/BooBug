@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
+import manorTour from '../examples/interp/manor-asset-tour.c?raw';
 import { type RewindBench, runRewindBench } from './bench.ts';
 import { Editor } from './editor.tsx';
 import { EXAMPLE_SOURCE } from './example-program.ts';
@@ -14,20 +15,23 @@ import { buildEvents, liveHeapBytes } from './timeline-events.ts';
 
 const CTRL = createController();
 const BENCH_COUNT = 100;
-const FILE_NAME = 'lantern_crypt.c';
+const IS_MANOR_TOUR = new URLSearchParams(window.location.search).get('example') === 'manor';
+const FILE_NAME = IS_MANOR_TOUR ? 'manor-asset-tour.c' : 'lantern_crypt.c';
+const START_SOURCE = IS_MANOR_TOUR ? manorTour : EXAMPLE_SOURCE;
+const GALLERY_URL = `${import.meta.env.BASE_URL}manor-assets.html`;
 const ZOOM_STEPS = [0.6, 0.75, 0.9, 1, 1.15, 1.3, 1.5];
 
 type Panel = 'code' | 'inspector' | 'timeline';
 
 function initialSession(): Session {
-  const result = CTRL.createSession(EXAMPLE_SOURCE);
+  const result = CTRL.createSession(START_SOURCE);
   if (!result.ok) throw new Error(`Example does not parse: ${result.error.message}`);
   return result.value;
 }
 
 export function App() {
   const [session, setSession] = useState(initialSession);
-  const [editorText, setEditorText] = useState(EXAMPLE_SOURCE);
+  const [editorText, setEditorText] = useState(START_SOURCE);
   const [sourceError, setSourceError] = useState<SourceError | null>(null);
   const [lastRewindMs, setLastRewindMs] = useState<number | null>(null);
   const [bench, setBench] = useState<RewindBench | null>(null);
@@ -239,6 +243,8 @@ export function App() {
                   </span>
                 </div>
                 <div className="group">
+                  <a className="asset-gallery-link" href={GALLERY_URL} target="_blank"
+                    rel="noopener">Asset gallery</a>
                   <span className="chip plain">{manorMode === 'day' ? 'Day' : 'Night'}</span>
                   <div className="zoom" aria-label="Map rooms">
                     <button
@@ -376,7 +382,7 @@ export function App() {
                   </div>
                   <div className="editor-wrap">
                     <Editor
-                      initialText={EXAMPLE_SOURCE}
+                      initialText={editorText}
                       highlightLine={highlightLine}
                       highlightKind={runtimeError !== null ? 'error' : 'next'}
                       onChange={setEditorText}

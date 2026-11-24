@@ -369,6 +369,12 @@ button:disabled {
   color: var(--muted);
 }
 
+.asset-gallery-link {
+  color: var(--text);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
 .zoom {
   display: flex;
   align-items: center;
