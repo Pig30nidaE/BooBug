@@ -1,0 +1,7 @@
+{
+  "status": "terminated",
+  "exitValue": 7,
+  "leakCount": 1,
+  "steps": 4,
+  "error": null
+}

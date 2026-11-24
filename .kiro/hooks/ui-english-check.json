@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "UI text must be English (S9)",
+      "description": "On saving a UI component, checks that user-visible text is English and reports any that is not. Report only, never edits.",
+      "trigger": "PostFileSave",
+      "matcher": "^src/.*\\.tsx$",
+      "action": {
+        "type": "prompt",
+        "prompt": "Read the file that was just saved. List every user-visible string (JSX text, title/aria-label/placeholder/alt attributes, button and label text, messages shown on screen) that is not English, with line number and the string. Ignore code comments, identifiers and test files. If all visible text is English, reply with one line saying so. Do not modify any file."
+      }
+    }
+  ]
+}

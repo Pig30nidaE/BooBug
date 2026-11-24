@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Verify after task: typecheck, test, build",
+      "description": "After a spec task finishes, runs pnpm typecheck, pnpm test, pnpm build in order and reports the step that failed (S11, Q1).",
+      "trigger": "PostTaskExecution",
+      "action": {
+        "type": "command",
+        "command": "node .kiro/hooks/scripts/post-task-verify.mjs"
+      },
+      "timeout": 300
+    }
+  ]
+}

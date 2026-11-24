@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Examples regression (interpreter + examples/interp)",
+      "description": "On saving interpreter code or an example, runs every examples/interp/*.c headless and compares exit value, status, leak count and error to <name>.expected.json. Creates a missing expected file and says so. Output text is not compared yet: the interpreter has no printf.",
+      "trigger": "PostFileSave",
+      "matcher": "^(.*/)?(src/interp/.*\\.ts|examples/interp/.*\\.c)$",
+      "action": {
+        "type": "command",
+        "command": "node scripts/examples-regression.ts"
+      },
+      "timeout": 60
+    }
+  ]
+}
