@@ -1,0 +1,14 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Append Kiro usage log",
+      "description": "After each task, appends one row to docs/kiro-usage.md: task number, requirement ids, changed files, result of post-task-verify. Existing rows are kept.",
+      "trigger": "PostTaskExecution",
+      "action": {
+        "type": "prompt",
+        "prompt": "Append exactly one row to docs/kiro-usage.md for the task that just finished. If the file does not exist, create it with the header row '| Date | Task | Requirements | Changed files | post-task-verify |' and its separator row first. Columns: today's date; the task number from the .kiro/specs/*/tasks.md; the requirement numbers that task references (or '-'); the changed files from `git status --short` (comma separated, repo-relative); the result of the post-task-verify hook (PASS, or FAILED at <step>, or 'not run'). Never edit, reorder or delete existing rows. Write in English."
+      }
+    }
+  ]
+}

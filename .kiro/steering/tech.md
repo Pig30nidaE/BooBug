@@ -10,33 +10,34 @@ inclusion: always
 
 | 도구 | 버전 |
 |---|---|
-| macOS | Apple Silicon (arm64) |
 | Node | 24 LTS |
-| VSCodium | 1.143.17232 (darwin-arm64, 고정) |
-| VS Code 엔진 | `^1.99.0` |
-| Electron | 45.4.1 |
-| monaco-editor | 0.52.2 |
-| `web-tree-sitter` / `tree-sitter-c` | 0.26.3 / 0.24.1 |
-| esbuild | 0.28.2 |
+| pnpm | 12.23.0 (corepack, `package.json`의 `packageManager`) |
+| TypeScript | 7.0.2 (strict) |
+| Vite | 8.3.8 (`@vitejs/plugin-react` 6.3.0) |
+| React / react-dom | 19.3.1 |
+| Phaser | 4.2.1 |
+| CodeMirror | `codemirror` 6.0.2, `@codemirror/view` 6.43.15, `@codemirror/state` 6.7.6, `@codemirror/language` 6.13.1, `@codemirror/lang-cpp` 6.0.3 |
+| fast-check | 4.11.0 (속성 테스트) |
 | Biome | 2.6.8 |
-| Xcode Command Line Tools | `clang`, `lldb`, `lldb-dap` |
+
+clang, LLDB, Xcode Command Line Tools, Electron, VSCodium은 쓰지 않는다.
 
 ## 도구 검사 현황
 
 | 도구 | 상태 |
 |---|---|
-| Biome | `biome.json` 아직 없음. 2칸 들여쓰기·작은따옴표·`noConsole`·파일 이름 규칙을 적어야 동작 |
-| tsc | tsconfig 아직 없음. `allowJs` + `checkJs`, webview·확장 호스트 tsconfig 분리 필요 |
-| PRoof 모델 | A2, A4, S1, S2(JSDoc any), S3(모듈 상수), S7, S9, Q1–Q4, C1–C3, G1–G8, K1–K4 담당 |
+| Biome | `biome.json` 아직 없음. 2칸 들여쓰기·작은따옴표·`noConsole`·파일 이름 규칙·A1–A3 import 제한을 적어야 동작 |
+| tsc | `tsconfig.json` (strict, `noEmit`). `pnpm exec tsc --noEmit` |
+| PRoof 모델 | 도구로 안 되는 규칙 담당 (README.ko.md `### 도구 검사`) |
 
 ## 빌드
 
 ```sh
-npm ci
-npm run package:mac
-npm start
+corepack enable pnpm
+pnpm install --frozen-lockfile
+pnpm dev          # http://127.0.0.1:5173/
+pnpm test         # node --test, 감시 모드 없음
+pnpm exec tsc --noEmit
+pnpm build        # dist/
 ```
-
-- `npm run verify:desktop` — A: 묶인 앱에서 이동, 브레이크포인트, LLDB 변수, 한 걸음, 종료, 리플레이 확인
-- `npm run art` — 픽셀 프로젝트를 로컬 Pixelbolt MCP로 보내 PNG와 프레임 아틀라스 생성
 

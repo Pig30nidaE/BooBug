@@ -1,3 +1,7 @@
+---
+inclusion: manual
+---
+
 # Desktop toolchain
 
 The packaged app runs on Apple Silicon macOS. Use Node.js 24, npm and Xcode Command Line Tools with Clang, LLDB and lldb-dap. The workbench bundles the BooBug extension into VSCodium and uses Monaco in its custom editor.

@@ -4,29 +4,28 @@ README.ko.md의 협업 규칙을 따른다. 규칙은 README.ko.md `## 협업 �
 
 ## 부품이 사는 폴더
 
-A(지금 제품)만 적는다. B, C는 README.ko.md `## 확인 중`을 본다.
+목표 구조다. 지금 `src/`는 시제품 그대로 평평하고, workspace-tools 작업에서 이 구조로 나눈다.
 
 | 부품 | 폴더 |
 |---|---|
-| BooBug 확장 (배치 전환, 문서·디버그 연결, 수정 요청, `applyRoomEdit`) | `workbench/extension.cjs`, `layout.cjs`, `source-host.cjs` |
-| 맵 모델, 기록 읽기 | `workbench/model.cjs`, `trace.cjs` |
-| webview (맵, Monaco, 파일 트리, 리플레이, 메시지) | `workbench/map.js`, `shell.js`, `source-editor.js`, `explorer.js`, `replay.js`, `transport.js` |
-| 던전 렌더러 (webview 쪽으로 옮길 예정) | `desktop/dungeon.js`, `room-layout.js`, `room-design.js`, `graveyard.js`, `night-backdrop.js` |
-| 코어: 분석, 프로젝트, 빌드, 누수 검사 | `src/analyze.cjs`, `project.cjs`, `build.cjs`, `leaks.cjs` |
-| 추적 코드 | `native/trace.c`, `hooks.h`, `line_table.py` |
-| 스프라이트, 픽셀 그림 만들기 | `media/lantern-crypt.*`, `art/` |
-| 앱 묶기, 실행 | `workbench/package.mjs`, `start.mjs`, `mac-main.mjs` |
-| 확인 테스트 | `scripts/workbench-acceptance.cjs` |
-| 예제 | `examples/lantern.c`, `get_next_line/`, `haunted_dungeon/` |
-| 계약 | `contracts/` (제안, 아직 없음) |
+| 해석기 (파서, 한 단계 실행, 상태 타입) | `src/interp/` |
+| 공통 상태 (소스, 실행 기록, 되감기, 이어서 실행, 브레이크포인트, 출력, 게임 연결 지점) | `src/state/` |
+| 에디터 (CodeMirror 6) | `src/panels/editor/` |
+| 그 밖의 패널 (툴바, 콘솔, 수첩, 타임라인, 도움말) | `src/panels/` |
+| 맵 (Phaser 4, 맵 모델) | `src/game/` |
+| 화면 조립 | `src/app.tsx`, `src/main.tsx` |
+| C 예제 | `examples/` |
+| 스프라이트 | `public/assets/` |
+| 테스트 | `src/**/*.test.ts` |
+| 계약 | `src/state/`, `src/interp/types.ts` |
 
 ## 담당 영역
 
-| 영역 | 폴더 | 담당 |
-|---|---|---|
-| Task 1 코드 에디터 | `workbench/` | (정해야 함) |
-| Task 2.1 게임 움직임, 디버깅 | 던전 렌더러, `src/`, `native/`, `workbench/replay.js` | (정해야 함) |
-| Task 2.2 게임 ↔ 에디터 반영 | `workbench/extension.cjs`의 수정 요청·적용, `contracts/` | (정해야 함) |
+| 영역 | spec | 폴더 | 담당 |
+|---|---|---|---|
+| 작업 도구 (패널, 파일, 에디터, 툴바, 콘솔, 수첩, 타임라인, 단축키, 도움말) | `workspace-tools` | `src/panels/`, `src/state/` | (정해야 함) |
+| 해석기 확장 (포인터, 배열, `printf`, 오류 감지) | `interpreter-pointers` | `src/interp/` | (정해야 함) |
+| 게임 (맵) | (아직 없음) | `src/game/` | (정해야 함) |
 
 ## 로컬 환경
 

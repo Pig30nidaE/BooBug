@@ -1,31 +1,33 @@
 {
-  "name": "boobug",
-  "displayName": "BooBug",
-  "description": "Local C dungeon debugger",
-  "version": "0.2.0",
-  "main": "desktop/main.cjs",
+  "name": "boobug-codemirror-spike",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "packageManager": "pnpm@12.23.0",
   "scripts": {
-    "start": "node workbench/start.mjs",
-    "art": "node art/render.mjs",
-    "build": "node workbench/package.mjs",
-    "build:dev": "CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder",
-    "package:mac": "node workbench/package.mjs",
-    "verify:startup": "node scripts/startup-acceptance.cjs",
-    "verify:open": "node scripts/open-acceptance.cjs",
-    "verify:desktop": "node scripts/workbench-acceptance.cjs",
-    "test": "node --test \"src/**/*.test.cjs\""
+    "dev": "vite",
+    "build": "vite build",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "tree-sitter-c": "0.24.1",
-    "web-tree-sitter": "0.26.3"
+    "@codemirror/lang-cpp": "6.0.3",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.43.15",
+    "@lezer/highlight": "1.2.5",
+    "codemirror": "6.0.2",
+    "phaser": "4.2.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@electron/packager": "20.3.0",
-    "electron": "45.4.1",
-    "esbuild": "0.28.2",
-    "monaco-editor": "0.52.2",
-    "pixelbolt": "0.18.0",
-    "playwright-core": "1.65.1"
-  },
-  "productName": "BooBug"
+    "@types/node": "26.6.6",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "fast-check": "4.11.0",
+    "typescript": "7.0.2",
+    "vite": "8.3.8"
+  }
 }

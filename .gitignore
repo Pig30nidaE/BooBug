@@ -11,3 +11,6 @@ coverage/
 # Local C build output
 /examples/lantern
 *.dSYM/
+
+# Local assistant notes
+Claude outputs/

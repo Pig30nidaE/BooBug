@@ -2,159 +2,148 @@
 
 A game that moves through code. First language: **C**.
 
-- Code is the game map. Functions become **rooms**, processes and threads become **inhabitants**.
-- Running code makes inhabitants travel between rooms; `malloc`, `fork`, and `lock` trigger visible events.
-- The code editor and the game map stay **in sync**, both ways.
-
-BooBug runs in two forms.
-
-| Form | Description |
-|---|---|
-| **A — VSCodium extension** | A `boobug-studio` extension that runs inside VSCodium (Code-OSS). Uses the editor, file tree, and debug panel as-is. |
-| **B — standalone Electron app** | A standalone app driven by `desktop/main.cjs`. Runs with Electron alone, no VSCodium required. |
-
-Both forms share the `src/` core (analysis, build, debug) and the dungeon renderer (`desktop/`).
+- Code is the game map. Functions become **rooms**, and the execution point is an **inhabitant**.
+- Stepping through the code moves the inhabitant between rooms. `malloc` and `free` make objects appear and disappear.
+- A **C interpreter** runs in the browser. It saves the state at every step, so you can rewind and resume after an edit.
 
 > **Requirements**
-> - macOS Apple Silicon (arm64) only.
-> - Xcode Command Line Tools required: `clang`, `lldb`, `lldb-dap`.
-> - Project code runs locally under your user account.
+> - Development needs Node.js 24 and pnpm (via corepack). The app runs in a current web browser.
+> - No clang, LLDB, Xcode Command Line Tools or Electron. Works on any OS.
+> - The interpreter supports a subset of C. See [Language](#language).
 
-## Bidirectional sync
+## Editor and game
 
-| Direction | Action | A | B |
-|---|---|---|---|
-| Editor → Game | Edit C source | Same VS Code document updates; map rebuilt from source. Active debug session stops and recording is invalidated → rebuild. | Map rebuilt from source. Active debug session stops and recording is invalidated → rebuild. |
-| Run → Game | Build then debug | Both layouts share one LLDB session. Paused frame is gold, recorded execution is purple. Replay available after exit. | Same LLDB session. Paused frame is gold, recorded execution is purple. Replay available after exit. |
-| Game → Editor | Select a room, write an instruction, apply | `applyRoomEdit` — patches the VS Code document (only when file and version match). | In progress (task 2.2). |
-| Game → Run | In-map action that changes only current state | Not yet. Applying to a live LLDB session is under review (2.2). | Not yet. Under review (2.2). |
-
-### A — VSCodium extension
-
-The single source of truth is the **VS Code document** (TextDocument) held by the extension host. BooBug IDE's Monaco editor and VS Code Style's native editor both read and write this document, so edits from either layout always touch the same code.
-
-Two layouts are available, switched by `workbench/layout.cjs` via the `boobug.layout` setting (`dungeon` / `code`):
-
-| Layout | Appearance |
-|---|---|
-| BooBug IDE | 2.5D dungeon and Monaco source editor in one webview |
-| VS Code Style | Standard VS Code workbench with dungeon in a separate panel |
-
-Both layouts share the same VS Code document, the same LLDB debug session, and the same recording.
-
-### B — standalone Electron app
-
-The source of truth is the C file read directly by `desktop/main.cjs` via `fs.readFile`, stored as `doc = { file, text }`. Editing, saving, and debugging are handled through Electron IPC (`ipcMain.handle('ide', ...)`). Monaco and the dungeon are fixed in one window with no layout switching.
-
-## What you learn
-
-Bugs like zombie processes, memory leaks, and deadlocks become visible inside the game — and you fix them there.
-
-| Bug | How it looks in the game | How to fix |
+| Direction | Action | What happens |
 |---|---|---|
-| Zombie process | An inhabitant that stays in the room after finishing | Attach a `waitpid` scroll |
-| Memory leak | Objects piling up with no owner | Clean up now (`free`) or attach a `free(p);` scroll |
-| Deadlock | Inhabitants frozen waiting for each other | Reorder the locks |
-
-## Architecture
+| Editor → Run | Edit code, then **Resume with edits** | The history up to the first changed statement is kept and the new code continues from there. If it cannot continue, it restarts from the beginning |
+| Run → Game | **Step**, **Run to end**, timeline | The editor (next-line highlight), inspector, timeline and map (inhabitant, graves, ghosts) all read the same run history |
+| Game → Editor | Pick a room and confirm a patch | Planned |
+| Game → Run | An in-map action that changes only the current state | Planned |
 
 ```mermaid
 flowchart LR
-  subgraph A[A — VSCodium extension]
-    WV[webview<br/>dungeon + Monaco] <-- messages --> EXT[boobug-studio<br/>extension host]
-  end
-  subgraph B[B — standalone Electron app]
-    UI2[BrowserWindow<br/>dungeon + Monaco] <-- IPC --> EMAIN[desktop/main.cjs]
-  end
-  EXT --> CORE[core src/<br/>analyze · build · debug]
-  EMAIN --> CORE
-  CORE --> CLANG[clang · leaks]
-  CORE --> DAP[lldb-dap]
-  CORE --> NATIVE[native/<br/>trace code]
+  ED[panels/<br/>CodeMirror 6 editor<br/>console · notebook · timeline] <-- read · request --> ST[(state/<br/>shared state<br/>source · run history · selection)]
+  GM[game/<br/>Phaser 4 map] <-- read · request --> ST
+  ST -- parse · run one step --> IN[interp/<br/>TS C interpreter]
+  IN -- state per step --> ST
 ```
 
-| Part | Role | Files |
+## What you learn
+
+See bugs such as memory leaks, and fix them inside the game.
+
+| Bug | How it looks | How to fix | Status |
+|---|---|---|---|
+| Memory leak | A ghost over a grave left in a room at exit | A `free(p);` scroll | Visible now. Scroll planned |
+| NULL or use after free | A trap | Show the line to fix | Planned (interpreter-pointers) |
+| Zombie process | An inhabitant left in a room after finishing | A `waitpid` scroll | Out of scope (needs `fork`) |
+| Deadlock | Inhabitants frozen waiting for each other | Reorder the locks | Out of scope (needs threads) |
+
+## Architecture
+
+| Part | Role | Folder |
 |---|---|---|
-| webview (A) | Render dungeon, Monaco editor, file tree, replay | `workbench/map.js` (entry) + dungeon renderer |
-| A extension host | Layout switching, VS Code document, breakpoints, edit requests | `workbench/extension.cjs`, `layout.cjs`, `source-host.cjs`, `model.cjs`, `trace.cjs` |
-| B Electron main | File open/save, build/debug, memory check | `desktop/main.cjs`, `desktop/preload.cjs` |
-| B renderer | Dungeon rendering, Monaco editor | `desktop/ui.js`, `desktop/index.html` |
-| Core | tree-sitter analysis, project discovery, clang build, LLDB session, macOS `leaks` | `src/analyze.cjs`, `project.cjs`, `build.cjs`, `session.cjs`, `dap.cjs`, `leaks.cjs` |
-| Dungeon renderer | 2.5D map drawing (shared by A and B) | `desktop/dungeon.js`, `room-layout.js`, `room-design.js`, `graveyard.js`, `night-backdrop.js` |
-| Trace code | Linked into the executable; records call, pthread, and heap events | `native/trace.c`, `hooks.h`, `line_table.py` |
+| Interpreter | Parses a subset of C and runs one statement at a time. Produces an immutable state per step (call stack, variables, heap) | `src/interp/` |
+| Shared state | Holds the source, run history, selected step, breakpoints and output. Does rewind and resume. The game attaches here | `src/state/` |
+| Panels | Editor (CodeMirror 6), toolbar, inspector (notebook), timeline, console (planned), help (planned) | `src/panels/` |
+| Game | 2.5D map with rooms, inhabitant, graves and ghosts | `src/game/` |
+| Examples | C example files | `examples/` |
+| Sprites | Pixelbolt atlas (`lantern-crypt.png`, `.atlas.json`) | `public/assets/` |
+
+### Two kinds of game action
+
+| Action | Example | Source code | Run state |
+|---|---|---|---|
+| **Patch** | Attach a scroll | Preview, then changes on confirm | Kept up to the changed statement, then resumed |
+| **Runtime action** | free, kill, reap, close | Unchanged | Only the current state changes. Planned |
+
+## Core principles
+
+1. **One source of truth.** The source text and run history live in the shared state (`src/state/`). The editor, panels and game read it and send requests to change it.
+2. **Patches and runtime actions are separate.** Changing code and changing only the current state take different paths.
+3. **Snapshot-based rewind.** The interpreter saves the state at every step. Rewind only reads saved state and never re-runs. After an edit, history is kept up to the changed statement and the run continues.
+4. **Stable IDs.** The same function or statement keeps its ID across edits so the view does not flicker. Line numbers are used today; an edit that shifts lines restarts the run. Stable IDs are planned.
+5. **The interpreter and state know nothing about the screen.** `interp/` and `state/` are tested in Node without React, Phaser, CodeMirror or the DOM (A1).
 
 ## Tech stack
 
 | Area | Choice | Notes |
 |---|---|---|
-| A app | VSCodium 1.143.17232 (darwin-arm64, pinned) | `workbench/package.mjs` downloads the zip and builds BooBug.app |
-| B app | Electron 45.4.1 | `desktop/main.cjs` opens a BrowserWindow; IPC calls into the core |
-| Game | 2.5D dungeon renderer (Pixelbolt sprites) | `desktop/dungeon.js` etc.; shared by A and B |
-| Editor | monaco-editor 0.52.2 | A: embedded in webview. B: embedded in BrowserWindow |
-| Parser | web-tree-sitter 0.26.3 + tree-sitter-c 0.24.1 | `src/analyze.cjs` — extracts rooms, variables, and branches from source |
-| Build/run | clang (`execFile`, no shell) + lldb-dap | `src/build.cjs`, `src/session.cjs`, `src/dap.cjs` |
-| Recording/replay | Events from `native/trace.c` (up to 20,000) | Replayable after the run ends |
-| Memory check | macOS `leaks` | `src/leaks.cjs` — matches leak addresses to the recording |
-| Bundler | esbuild 0.28.2 | A: `workbench/map.js` + Monaco worker. B: `desktop/ui.js` + Monaco worker |
-| Test (A) | Playwright (CDP) against the packaged app | `scripts/workbench-acceptance.cjs` (`npm run verify:desktop`) |
-| Test (B) | Playwright `_electron` against the standalone app | `scripts/acceptance.cjs` (under review) |
-| Format/lint | Biome 2.6.8 | `biome.json` not yet written — currently inactive |
-| Type check | tsc (`allowJs` + `checkJs`) | tsconfig not yet written |
-| Package | npm | `package-lock.json` |
+| App | React 19 + Vite 8 in the browser | Repository root. `pnpm build` produces static files in `dist/` |
+| Game | Phaser 4.2.1 (2.5D isometric, `pixelArt: true`) | `src/game/`. Uses the existing Pixelbolt sprites |
+| Editor | CodeMirror 6 (`@codemirror/lang-cpp`) | `src/panels/editor/`. Syntax colors, line numbers, current-line highlight |
+| Execution | Hand-written TypeScript C interpreter (recursive-descent parser, explicit call stack) | `src/interp/`. Frozen state per step |
+| Rewind and resume | Snapshot history | `src/state/`. Up to 10,000 steps |
+| Language | TypeScript 7 strict | `tsconfig.json` |
+| Tests | Node `node:test` + fast-check properties | `src/**/*.test.ts`, `pnpm test` |
+| Format/lint | Biome 2.6.8 | `biome.json` not written yet |
+| Package | pnpm 12.23.0 (corepack) | `pnpm-lock.yaml` |
 
-Execution uses a real clang build and real LLDB debugging — no interpreter.
-Replay replays the recorded execution; it does not re-run the program.
-Code is JavaScript. New files and contracts are written in TypeScript or `.d.ts` (S1).
-One package, no monorepo. Folder boundaries are enforced by collaboration rules A1–A4.
+One package at the repository root, no monorepo. Folder boundaries are enforced by collaboration rules A1–A4.
 
 ### Versions
 
 | Tool | Version |
 |---|---|
-| macOS | Apple Silicon (arm64) |
 | Node | 24 LTS |
-| Electron | 45.4.1 |
-| VSCodium | 1.143.17232 (darwin-arm64, pinned) |
-| VS Code engine | `^1.99.0` |
-| monaco-editor | 0.52.2 |
-| web-tree-sitter / tree-sitter-c | 0.26.3 / 0.24.1 |
+| pnpm | 12.23.0 |
+| TypeScript | 7.0.2 |
+| Vite | 8.3.8 (`@vitejs/plugin-react` 6.3.0) |
+| React / react-dom | 19.3.1 |
+| Phaser | 4.2.1 |
+| CodeMirror | `codemirror` 6.0.2, `@codemirror/view` 6.43.15, `@codemirror/state` 6.7.6, `@codemirror/language` 6.13.1, `@codemirror/lang-cpp` 6.0.3 |
+| fast-check | 4.11.0 |
 | Biome | 2.6.8 |
-| esbuild | 0.28.2 |
-| playwright-core | 1.65.1 |
-| Xcode Command Line Tools | `clang`, `lldb`, `lldb-dap` |
+
+## Language
+
+The C subset the interpreter supports today. Plans to extend it are in the interpreter-pointers spec.
+
+| Supported | Details |
+|---|---|
+| Functions | `int` functions, `int` parameters, calls, `return` |
+| Variables | `int` declaration and assignment (function scope) |
+| Expressions | Integers, `+ - * / %`, `< <= > >= == !=`, parentheses (32-bit) |
+| Control | `if` / `else`, `while` |
+| Memory | Mock `malloc(n)` / `free(p)` (returns a block number as an int) |
+| Comments | `//` |
+
+Limits: a call must be the whole right-hand side of an assignment or `return`, one statement per line, every function ends with `return`, at most 10,000 steps, call depth 100.
+
+Planned (interpreter-pointers): `int*` pointers, `NULL`, `*p`, `p[i]`, `int a[N]`, declarations without initializer, `++`/`--`, `printf` (`%d`, string literals), error detection (NULL access, out-of-bounds, use after free, double free). Then `scanf`, `for`, `&&`/`||`, `!`, unary `-`.
+
+Out of scope: `char` strings, structs, globals, threads, `fork`, multiple files and headers.
 
 ## Getting started
 
-Requires Node.js 24 LTS and Xcode Command Line Tools.
-
-### A — Run as VSCodium extension
+The app lives at the repository root. It was moved from the prototype (`spike/codemirror/` on `feat/codemirror-spike`), which stays on that branch as the comparison record.
 
 ```sh
-npm ci
-npm start
+corepack enable pnpm              # pnpm 12.23.0 from package.json
+pnpm install --frozen-lockfile
+pnpm dev                          # http://127.0.0.1:5173/
+pnpm test                         # node --test, no watch mode
+pnpm exec tsc --noEmit            # strict type check
+pnpm build                        # static build into dist/
 ```
 
-- `npm start` runs `npm run package:mac` first if no bundle exists.
-- You can also open `release/BooBug-darwin-arm64/BooBug.app` directly.
-- Packaging downloads a pinned ARM64 VSCodium zip and caches it under `release/.cache`. Pass an existing zip via `BOOBUG_CODIUM_ZIP`.
-- After editing extension or UI code, re-run `npm run package:mac`.
+## Usage
 
-The packaged Electron window starts hidden. Code-OSS resolves the window's layout setting. VS Code Style presents the ready workbench. BooBug IDE mounts its webview, applies the saved split and inspector state, then presents the window after the shell has painted. Project discovery runs in parallel. Both modes keep the same Code-OSS extension host, documents and debugger. macOS provides the native title bar.
+Only features that work today are listed. Others are marked planned.
 
-Run `npm run verify:startup` after packaging to check cold starts, a warm start with an unsaved edit, first-frame chrome, split, inspector and resizing. Set `BOOBUG_CAPTURE_DIR` to save the first window captures. The build adapter in `workbench/window-startup.mjs` targets the pinned VSCodium archive. Review its window and renderer integration points when updating VSCodium.
+- **Step** runs one statement. **Run to end** runs until exit or an error. Both are disabled after the run ends. **Reset** restarts with the code in the editor.
+- The next line to run has a green band; a line with a runtime error has an orange band.
+- After an edit, "Editor has unapplied edits" appears. **Resume with edits** keeps history up to the changed statement and continues, then reports, for example, "Kept 10 snapshots, dropped 21 (first changed line 13)." A syntax error is shown and the history stays as it is.
+- Drag the timeline, or click an event marker (malloc purple, free green, error or leak at exit orange `!`) or a log row, to jump to that step without re-running. **Step** from a rewound point drops the later history.
+- On the map, the running room has a green label and floor. The inhabitant walks the corridor on each call. A grave is a live `malloc` block in the room that allocated it; a ghost is a block never freed at exit. Hover a ghost to see its block number, size and line in the inspector.
+- The left icon bar shows or hides the code panel, inspector and timeline.
 
-Run `npm run verify:open` to check opening a project with workspace trust and native dialogs enabled.
-
-### B — Run as standalone Electron app
-
-Under review. The bundle flow exists (`desktop/build.mjs` → `desktop/package.mjs`), but no npm script for standalone launch has been added yet.
+Planned (workspace-tools): example list and new file, autosave, breakpoints with Continue, Step in and Step out, shortcuts (F5, F10, F11, Shift+F11), console, variable values at line ends, executed and not-yet-executed lines, a help screen for the supported C, and a layout that keeps the editor and map visible down to 600px wide.
 
 ## License
 
 MIT — see [LICENSE](LICENSE).
 
-Third-party notices: 8 of the 10 color theme files in `workbench/themes/` (`dark_modern.json` etc.) are copied from VS Code theme-defaults (MIT). The remaining 2 (`2026-dark.json`, `2026-light.json`) are original. Full notice: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
 ---
 
-For collaboration rules, Korean documentation, and full architecture details, see [README.ko.md](README.ko.md).
+Collaboration rules (rule IDs A, S, C, Q, G, K) and the folder layout are in [README.ko.md](README.ko.md#협업-규칙).
