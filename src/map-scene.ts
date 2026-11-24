@@ -1,5 +1,5 @@
 // Phaser scene that draws a MapModel as a 2.5D map with the existing Pixelbolt atlas
-// (media/lantern-crypt.*, copied to public/assets). It only draws; it never changes
+// (public/assets/lantern-crypt.*, served by Vite as assets/). It only draws; it never changes
 // interpreter state. Tile math follows desktop/dungeon.js: a tile is a 32x16 diamond and
 // worldPoint(u, v) = ((u - v) * 16, (u + v) * 8) is its top corner.
 import Phaser from 'phaser';

@@ -189,9 +189,7 @@ pnpm dev                          # http://127.0.0.1:5173/
 
 | 파일 | 비고 |
 |---|---|
-| `examples/`의 옛 파일 | clang용 C 예제(`get_next_line/`, `lantern_route/`, `haunted_dungeon/`, `lantern.c`)와 옛 앱 화면 캡처. 정리 예정 |
-| `.vscode/tasks.json` | clang 빌드 작업. 정리 예정 |
-| `THIRD_PARTY_NOTICES.md` | 지운 `workbench/themes/`의 고지. 정리 예정 |
+| `examples/legacy/` | clang용 옛 C 예제. 새 해석기가 아직 지원하지 않는다. interpreter-pointers 이후 다시 살릴 후보 |
 
 ## 협업 규칙
 
@@ -205,9 +203,8 @@ pnpm dev                          # http://127.0.0.1:5173/
 
 ```
 package.json, pnpm-lock.yaml, tsconfig.json, vite.config.ts, index.html
-examples/        C 예제 (*.c)
+examples/        interp/(새 해석기로 도는 예제와 기대 결과), legacy/(아직 안 도는 옛 C 예제)
 public/assets/   Pixelbolt 스프라이트 아틀라스 (lantern-crypt.png, .atlas.json)
-media/           스프라이트 원본 (lantern-crypt.*)
 src/
   interp/        해석기: parser.ts, interpreter.ts, types.ts (순수 TS)
   state/         공통 상태: 소스, 실행 기록, 선택, 브레이크포인트, 출력. 되감기·이어서 실행. 게임 연결 지점
@@ -350,4 +347,4 @@ pnpm dev                          # 개발 서버, http://127.0.0.1:5173/
 
 ## 라이선스
 
-MIT — [LICENSE](LICENSE). 서드파티 고지: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (지운 `workbench/themes/`의 테마 파일).
+MIT — [LICENSE](LICENSE).

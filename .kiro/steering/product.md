@@ -20,4 +20,4 @@ inclusion: always
 
 | 묶음 | 파일 |
 |---|---|
-| 정리 예정 | `examples/`의 옛 예제와 화면 캡처, `.vscode/tasks.json`, `THIRD_PARTY_NOTICES.md` |
+| 정리 예정 | `examples/legacy/` |

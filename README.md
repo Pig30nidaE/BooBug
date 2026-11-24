@@ -142,7 +142,7 @@ Planned (workspace-tools): example list and new file, autosave, breakpoints with
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Third-party notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (theme files of the removed `workbench/themes/`).
+MIT — see [LICENSE](LICENSE).
 
 ---
 

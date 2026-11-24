@@ -12,9 +12,8 @@ inclusion: always
 
 ```
 package.json, pnpm-lock.yaml, tsconfig.json, vite.config.ts, index.html
-examples/        C 예제 (*.c)
+examples/        interp/(새 해석기로 도는 예제와 기대 결과), legacy/(아직 안 도는 옛 C 예제)
 public/assets/   Pixelbolt 스프라이트 아틀라스
-media/           스프라이트 원본 (lantern-crypt.*)
 src/
   interp/        해석기: 파서, 실행, 타입 (순수 TS)
   state/         공통 상태: 소스, 실행 기록, 선택, 브레이크포인트, 출력. 게임 연결 지점
@@ -43,4 +42,4 @@ src/
 
 ## 규칙 검사에서 빼는 파일
 
-옛 코드는 2026-11-24에 지웠다. 정리하지 않은 옛 파일(`examples/`의 옛 예제와 캡처, `.vscode/tasks.json`, `THIRD_PARTY_NOTICES.md`)은 규칙 검사에서 뺀다.
+옛 코드는 2026-11-24에 지웠다. 정리하지 않은 옛 파일(`examples/legacy/`)은 규칙 검사에서 뺀다.
