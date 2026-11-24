@@ -402,6 +402,9 @@ button:disabled {
   position: absolute;
   inset: 0;
 }
+.manor-stage::before {
+  display: none;
+}
 .stage-canvas::before {
   content: '';
   position: absolute;

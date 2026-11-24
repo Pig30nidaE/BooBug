@@ -2,13 +2,13 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { type RewindBench, runRewindBench } from './bench.ts';
 import { Editor } from './editor.tsx';
 import { EXAMPLE_SOURCE } from './example-program.ts';
+import { MapView } from './game/map-view.tsx';
 import { Inspector } from './inspector.tsx';
 import { peekNextLine } from './interp/interpreter.ts';
 import type { SourceError } from './interp/types.ts';
 import { roomLinks } from './map-model.ts';
-import type { MapScene } from './map-scene.ts';
-import { MapView } from './map-view.tsx';
 import { createController, type Session } from './session.ts';
+import { manorStepCue, type ManorCue, type ManorMapHandle } from './state/manor-cue.ts';
 import { Timeline } from './timeline.tsx';
 import { buildEvents, liveHeapBytes } from './timeline-events.ts';
 
@@ -33,19 +33,28 @@ export function App() {
   const [bench, setBench] = useState<RewindBench | null>(null);
   const [zoomIndex, setZoomIndex] = useState(ZOOM_STEPS.indexOf(1));
   const [hover, setHover] = useState<string | null>(null);
+  const [cue, setCue] = useState<ManorCue | null>(null);
+  const [muted, setMuted] = useState(true);
   const [panels, setPanels] = useState<Record<Panel, boolean>>({
     code: true,
     inspector: true,
     timeline: true,
   });
   const rewindStart = useRef<number | null>(null);
-  const scene = useRef<MapScene | null>(null);
+  const scene = useRef<ManorMapHandle | null>(null);
 
   const current = session.log[session.selected];
   const lastStep = session.log.length - 1;
   const running = current.status === 'running';
   const rooms = useMemo(() => session.program.functions.map((fn) => fn.name), [session.program]);
   const links = useMemo(() => roomLinks(session.program), [session.program]);
+  const visited = useMemo(() => {
+    const names = new Set<string>();
+    for (let i = 0; i <= session.selected; i += 1) {
+      for (const frame of session.log[i].frames) names.add(frame.fn);
+    }
+    return names;
+  }, [session.log, session.selected]);
   const events = useMemo(
     () => buildEvents(session.log, session.program),
     [session.log, session.program],
@@ -56,6 +65,7 @@ export function App() {
   const shownError = sourceError ?? runtimeError;
   const highlightLine = runtimeError !== null ? runtimeError.line : nextLine;
   const dirty = editorText !== session.source;
+  const manorMode = dirty || current.step === 0 ? 'day' : 'night';
   const topFn = current.frames[current.frames.length - 1]?.fn ?? 'main';
 
   const onDrawn = useCallback(() => {
@@ -64,7 +74,7 @@ export function App() {
     rewindStart.current = null;
   }, []);
 
-  const onScene = useCallback((created: MapScene | null) => {
+  const onScene = useCallback((created: ManorMapHandle | null) => {
     scene.current = created;
   }, []);
 
@@ -73,11 +83,13 @@ export function App() {
   }
 
   function rewindTo(step: number): void {
+    setCue(null);
     rewindStart.current = performance.now();
     setSession((s) => CTRL.select(s, step));
   }
 
   function onReset(): void {
+    setCue(null);
     const result = CTRL.reset(session, editorText);
     if (!result.ok) {
       setSourceError(result.error);
@@ -91,15 +103,29 @@ export function App() {
     const result = CTRL.resume(session, editorText);
     if (!result.ok) {
       setSourceError(result.error);
+      setCue({ kind: 'patch-rejected' });
       return;
     }
     setSourceError(null);
+    setCue(dirty ? { kind: 'patch' } : null);
     setSession(result.value.session);
+  }
+
+  function onStep(): void {
+    const next = CTRL.advance(session);
+    setCue(manorStepCue(current, next.log[next.selected]));
+    setSession(next);
+  }
+
+  function onRun(): void {
+    setCue(null);
+    setSession(CTRL.runToEnd(session));
   }
 
   function onBench(): void {
     const target = scene.current;
     if (target === null) return;
+    setCue(null);
     const full = CTRL.runToEnd(CTRL.select(session, lastStep));
     setBench(runRewindBench(CTRL, full, (s) => target.showSnapshot(s), BENCH_COUNT));
     setSession(full);
@@ -114,9 +140,8 @@ export function App() {
           <div>
             <div className="group" style={{ gap: 6 }}>
               <span className="pixel brand-name">BooBug</span>
-              <span className="badge purple">v2.5D</span>
             </div>
-            <div className="brand-sub">Dungeon Memory Crawler</div>
+            <div className="brand-sub">Haunted Manor</div>
           </div>
           <div className="divider" />
           <div className="file-pill">
@@ -130,7 +155,7 @@ export function App() {
             <button
               type="button"
               className="btn-run"
-              onClick={() => setSession(CTRL.runToEnd(session))}
+              onClick={onRun}
               disabled={!running}
               title="Run to end"
             >
@@ -139,7 +164,7 @@ export function App() {
             <button
               type="button"
               className="btn-text gold"
-              onClick={() => setSession(CTRL.advance(session))}
+              onClick={onStep}
               disabled={!running}
               title="Run one statement"
             >
@@ -175,8 +200,8 @@ export function App() {
 
       <div className="body">
         <nav className="railbar">
-          <button type="button" className="rail-btn on" title="Dungeon map">
-            ◈<span className="tip">Dungeon map</span>
+          <button type="button" className="rail-btn on" title="Manor map">
+            ◈<span className="tip">Manor map</span>
           </button>
           <button
             type="button"
@@ -207,14 +232,35 @@ export function App() {
             <main className="stage">
               <div className="stage-head">
                 <div className="group">
-                  <span className="pixel stage-title">Dungeon stage: 2.5D crypt</span>
+                  <span className="pixel stage-title">Haunted manor</span>
                   <span className="chip">
                     {current.status === 'terminated' ? 'exit' : `${topFn}()`} · line{' '}
                     {highlightLine ?? '—'}
                   </span>
                 </div>
                 <div className="group">
-                  <span className="chip plain">ISOMETRIC · 2:1</span>
+                  <span className="chip plain">{manorMode === 'day' ? 'Day' : 'Night'}</span>
+                  <div className="zoom" aria-label="Map rooms">
+                    <button
+                      type="button"
+                      aria-label="Pan map left"
+                      onClick={() => scene.current?.pan(-1)}
+                    >‹</button>
+                    <button
+                      type="button"
+                      aria-label="Pan map right"
+                      onClick={() => scene.current?.pan(1)}
+                    >›</button>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-text"
+                    aria-label="Manor sound"
+                    aria-pressed={!muted}
+                    onClick={() => setMuted((value) => !value)}
+                  >
+                    Sound {muted ? 'off' : 'on'}
+                  </button>
                   <div className="zoom">
                     <button
                       type="button"
@@ -236,20 +282,25 @@ export function App() {
                     type="button"
                     className="btn-icon"
                     title="Reset view"
-                    onClick={() => setZoomIndex(ZOOM_STEPS.indexOf(1))}
+                    onClick={() => {
+                      scene.current?.resetView();
+                      setZoomIndex(ZOOM_STEPS.indexOf(1));
+                    }}
                   >
                     ⌖
                   </button>
                 </div>
               </div>
 
-              <div className="stage-canvas">
-                <div className="glow purple" />
-                <div className="glow green" />
+              <div className="stage-canvas manor-stage">
                 <MapView
                   rooms={rooms}
                   links={links}
+                  visited={visited}
                   snapshot={current}
+                  cue={cue}
+                  mode={manorMode}
+                  muted={muted}
                   zoom={ZOOM_STEPS[zoomIndex]}
                   onDrawn={onDrawn}
                   onScene={onScene}
@@ -277,15 +328,19 @@ export function App() {
                 <div className="legend">
                   <div>
                     <span className="dot green" />
-                    Green room: the function running now
+                    Lit room: the function running now
                   </div>
                   <div>
                     <span className="dot purple" />
-                    Grave: a live malloc block
+                    Planks: allocated memory
+                  </div>
+                  <div>
+                    <span className="dot" />
+                    Outline: released memory
                   </div>
                   <div>
                     <span className="dot orange" />
-                    Ghost: a block never freed at exit
+                    Loose pile: a block still allocated at exit
                   </div>
                 </div>
 
