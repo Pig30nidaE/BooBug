@@ -13,12 +13,24 @@
 | O5 | `src/` 폴더 나누기 시점 | 이 spec의 첫 작업으로 나눈 뒤 기능을 더한다 | 요구사항 11 |
 | O7 | 자동 저장 간격 | 입력이 멈춘 뒤 500 ms | 요구사항 2 |
 | - | "Step in" 정의 | 호출 문장에서만 함수 안으로 들어가고, 호출이 아니면 "Step"과 같다 | 요구사항 5 |
+| E | 에디터 단축키 | 목록 A(CodeMirror 기본)와 목록 B(저장, 브레이크포인트, 새 파일, 파일 닫기, 폴더 열기)를 정했다. 모두 에디터에 키보드 포커스가 있을 때만 동작한다. 요구사항 4 기준 28–32 | 요구사항 4, 9 |
+| - | 파일·폴더 작업 순서 | 에디터와 함께 진행한다 (2026-11-24 결정) | tasks.md |
 
 ## 열린 항목
 
 | # | 결정할 것 | 상태 | 영향 요구사항 |
 |---|---|---|---|
-| O6 | 단축키 | 요구사항 5의 제안표를 따른다. 사람 확인 대기. F6은 주소창 이동과 겹쳐 버렸다 | 요구사항 1, 5, 9 |
+| O6 | 디버거 단축키(Step over, Step in, Step out, Continue)와 진행/탐색 모드 전환 키 | 사람 확인 대기. 아래 "O6 선택지" 참조. 에디터 단축키 목록 A·B와 겹치면 안 되고, `Mod+Enter`(CodeMirror `insertBlankLine`)와 `Mod+Shift+\`(짝 괄호 이동)는 쓰지 않는다. 이전에 제안한 `Mod+\`, `Mod+'`, `Mod+;`, `Mod+Shift+;`, `Mod+Shift+\`는 철회했다 | 요구사항 1, 5, 9 |
+
+### O6 선택지
+
+| 안 | 내용 | 주의 |
+|---|---|---|
+| 1 | `F5` Continue, `F10` Step over, `F11` Step in, `Shift+F11` Step out (옛 앱과 같음) | 일부 브라우저는 `F11` 전체 화면을 막지 못할 수 있다. macOS는 F 키에 `fn`이 필요하다. `F5`는 새로고침이므로 `preventDefault`가 필요하다 |
+| 2 | LLDB 방식 콘솔 명령 `c` / `n` / `s` / `finish` | 콘솔에 입력 칸이 있어야 한다(요구사항 6 기준 10과 같은 입력 칸을 쓸 수 있다) |
+| 3 | 1과 2를 모두 제공 | 두 방식이 같은 액션을 부른다 |
+
+진행/탐색 모드 전환 키도 O6에서 함께 정한다. 정하기 전에는 모드 전환을 버튼으로만 한다.
 
 ## Introduction
 
@@ -69,7 +81,7 @@ BooBug의 게임 화면을 뺀 작업 도구를 만든다. 코드를 쓰고, 실
 1. THE Workspace_UI SHALL provide one toggle per Panel (Editor, Console, Notebook, Timeline, Explorer) that opens or closes that Panel without affecting the other Panels.
 2. THE Workspace_UI SHALL keep the Map_Area visible in every Panel open/close combination.
 3. WHEN the user drags the border between two Panels or between a Panel and the Map_Area, THE Workspace_UI SHALL resize them to follow the pointer and keep each at or above a minimum size of 120 px.
-4. WHEN the user presses the mode toggle shortcut of Requirement 5 (criterion 9), THE Workspace_UI SHALL switch between progress mode (Map_Area at least 60% of the window width, Editor narrowed) and explore mode (Editor at least 60% of the window width, Map_Area narrowed).
+4. WHEN the user uses the mode toggle (a button, and the key fixed by open item O6), THE Workspace_UI SHALL switch between progress mode (Map_Area at least 60% of the window width, Editor narrowed) and explore mode (Editor at least 60% of the window width, Map_Area narrowed).
 5. WHILE the window width is within the Narrow_Window range, THE Workspace_UI SHALL show the Editor and the Map_Area side by side with non-overlapping bounding boxes, each with width greater than 0 and inside the viewport.
 6. WHEN the window width changes, THE Workspace_UI SHALL recompute Panel sizes so that criterion 5 holds without a page reload.
 7. THE Workspace_UI SHALL size the code Panel with a proportional or flexible width, not a fixed 480 px width.
@@ -106,7 +118,7 @@ BooBug의 게임 화면을 뺀 작업 도구를 만든다. 코드를 쓰고, 실
 7. WHEN the user opens a Folder_Source, THE Explorer SHALL list its `.c` files and, its `.h` files, and SHALL NOT list other file types.
 8. WHEN the user opens a `.h` file, THE Editor SHALL show it as read-only with the notice "Header files are shown but not run."
 9. IF a Folder_Source contains more files or bytes than the limit of 500 files or 5 MB in total, THEN THE Explorer SHALL list files up to the limit and show the notice "Showing the first N files; the rest were skipped."
-10. WHEN the user saves a Workspace_File of a Writable_Folder, THE Shared_State SHALL write the text to that file on disk through the folder handle.
+10. WHEN the user saves a Workspace_File of a Writable_Folder (for example with `Mod+S`, Requirement 4, criterion 30), THE Shared_State SHALL write the text to that file on disk through the folder handle.
 11. IF a Workspace_File belongs to a Read_Only_Folder or write permission was denied, THEN THE Workspace_UI SHALL keep the edit in browser storage and offer a "Download" action that downloads the file text.
 12. WHEN the user creates, renames or deletes a Workspace_File in a Writable_Folder or in the user-created group, THE Shared_State SHALL apply the change to the Explorer and to storage; IF the target is in a Read_Only_Folder or in the examples group, THEN THE Explorer SHALL disable those actions.
 13. WHEN the user deletes a Workspace_File, THE Workspace_UI SHALL ask for confirmation naming the file before deleting.
@@ -152,7 +164,43 @@ BooBug의 게임 화면을 뺀 작업 도구를 만든다. 코드를 쓰고, 실
 24. WHEN the user clicks a call stack entry in the Notebook, THE Editor SHALL move the caret to that entry's line and highlight that line.
 25. THE Editor SHALL show above the code area the name of the open file and, WHILE the file has unsaved changes, an unsaved marker.
 26. WHILE the open file is read-only (a `.h` file or a file of a Read_Only_Folder without write permission), THE Editor SHALL reject edits and show the label "Read-only".
-27. IF the key combination of Requirement 5, criterion 9 is pressed while the Editor has focus, THEN THE Editor SHALL let the Toolbar shortcut take precedence over the Editor keymap (for example `Mod+Shift+\` is also bracket jump in CodeMirror).
+27. IF a debugger or mode-toggle key fixed by open item O6 is pressed while the Editor has focus, THEN THE Editor SHALL let the Toolbar shortcut take precedence over the Editor keymap. THE chosen keys SHALL NOT collide with the Editor shortcuts of criteria 28 and 29, and SHALL NOT be `Mod+Enter` or `Mod+Shift+\`.
+28. THE Editor SHALL provide the shortcuts of list A below, which CodeMirror `basicSetup` already provides; THE Editor SHALL keep them enabled and SHALL NOT rebind them.
+
+   | Action | Shortcut (Mod = Ctrl on Windows/Linux, Cmd on macOS) |
+   |---|---|
+   | Undo / redo | Mod+Z / Mod+Y (macOS: Cmd+Shift+Z) |
+   | Line comment | Mod+/ |
+   | Block comment | Alt+Shift+A (macOS: Ctrl+Shift+A) |
+   | Find and replace panel | Mod+F |
+   | Next / previous match | Mod+G / Mod+Shift+G, F3 / Shift+F3 |
+   | Select next occurrence | Mod+D |
+   | Select all occurrences | Mod+Shift+L |
+   | Go to line | Mod+Alt+G |
+   | Move line | Alt+Up / Alt+Down |
+   | Copy line | Shift+Alt+Up / Shift+Alt+Down |
+   | Delete line | Mod+Shift+K |
+   | Indent | Tab, Mod+] / Mod+[ |
+   | Matching bracket | Mod+Shift+\ |
+   | Add cursor above / below | Mod+Alt+Up / Mod+Alt+Down |
+   | Fold / unfold | Ctrl+Shift+[ / ] (macOS: Cmd+Alt+[ / ]) |
+   | Leave the editor | Esc, then Tab |
+
+29. THE Editor SHALL provide the shortcuts of list B below.
+
+   | Action | Shortcut |
+   |---|---|
+   | Save | Mod+S |
+   | Toggle breakpoint on the caret line | Mod+Alt+B |
+   | New file | Mod+Alt+N |
+   | Close file | Mod+Alt+W |
+   | Open folder | Mod+Alt+O |
+
+   `Mod+N` and `Mod+W` are reserved by the browser and a page cannot block them, so the file keys use `Mod+Alt`.
+30. WHEN the user presses `Mod+S` while the Editor has keyboard focus, THE Editor SHALL call `preventDefault` so that the browser "save page" dialog does not open, and THE Shared_State SHALL write the open file to disk if it belongs to a Writable_Folder, and otherwise mark it as saved in workspace storage.
+31. WHEN the user presses `Mod+Alt+B` while the Editor has keyboard focus, THE Shared_State SHALL toggle the Breakpoint on the caret line with the same action as the gutter click of criterion 10. WHEN the user presses `Mod+Alt+N`, `Mod+Alt+W` or `Mod+Alt+O` while the Editor has keyboard focus, THE Shared_State SHALL create a new file (Requirement 2, criterion 4), close the open file, or open the folder chooser (Requirement 3, criterion 4 or 5), respectively.
+32. THE Editor SHALL handle the shortcuts of lists A and B only WHILE the Editor has keyboard focus (the caret is in the editor, for example after clicking it); WHILE focus is elsewhere, THE application SHALL NOT handle them and the browser default SHALL happen. Pointer hover alone SHALL NOT activate them, so that keyboard-only users can use them.
+33. THE Help_Screen SHALL list the shortcuts of lists A and B (Requirement 9, criterion 7). With layouts that use Ctrl+Alt as AltGr (some European Windows layouts), the list B keys may not work; Korean and English layouts are supported.
 
 ### Requirement 5: 실행 툴바와 단축키
 
@@ -168,23 +216,13 @@ BooBug의 게임 화면을 뺀 작업 도구를 만든다. 코드를 쓰고, 실
 6. IF the current function is `main` and the user presses "Step out", THEN THE Shared_State SHALL run to the end of the program.
 7. WHEN the user presses "Continue", THE Shared_State SHALL run until a Breakpoint line is about to run, a runtime error occurs, or the program ends, whichever comes first.
 8. WHEN the user presses "Run to end", THE Shared_State SHALL run until a runtime error occurs or the program ends and SHALL ignore Breakpoints.
-9. WHEN the user presses a shortcut of the table below, THE Toolbar SHALL perform the action of that row, whether or not the Editor has focus, and THE Toolbar SHALL call `preventDefault` so that neither the browser nor the Editor's own keymap also acts on the key. The table is a proposal pending human confirmation (O6).
-
-   | Action | Shortcut (Mod = Ctrl on Windows/Linux, Cmd on macOS) |
-   |---|---|
-   | Continue (to next Breakpoint) | Mod+\ |
-   | Step over ("Step") | Mod+' |
-   | Step in | Mod+; |
-   | Step out | Mod+Shift+; |
-   | Mode toggle (progress/explore) | Mod+Shift+\ |
-
-   Rationale: F5 reloads the page, F6 moves to the address bar, F11 toggles fullscreen, F10 opens the menu bar on Windows, and F-keys are media keys on macOS. These Mod combinations match the Chrome DevTools debugger keys, have no browser default while the page is focused, and contain no plain letter, so they work while the user types in the Editor.
+9. WHEN the user uses a debugger key fixed by open item O6 (see "O6 선택지"), THE Toolbar SHALL perform its action and SHALL call `preventDefault` so that the browser does not also act on the key. This criterion is pending O6; no key is fixed yet, and until then the actions are available through the buttons and tooltips show no key.
 10. WHILE the Run_Log's last step has status `terminated` or `error`, THE Toolbar SHALL disable "Run to end", "Step", "Step in", "Step out" and "Continue".
 11. WHILE the Selected_Step is earlier than the last step and the user presses a step button, THE Shared_State SHALL drop the later Run_Log entries and continue from the Selected_Step.
 12. IF a run reaches the 10,000-step limit, THEN THE Shared_State SHALL stop with the Interpreter's step-limit error and THE Console SHALL show it.
 13. WHEN the user presses "Reset", THE Shared_State SHALL start a new Run_Log from the open file's current text and clear the Console output.
-14. THE Toolbar SHALL show each shortcut in the tooltip of its button, and THE Help_Screen SHALL list the shortcut table (Requirement 9).
-15. THE Toolbar SHALL match these shortcuts by physical key position (`KeyboardEvent.code`: `Backslash`, `Quote`, `Semicolon`), so that they work while a Korean (Hangul) input mode is active.
+14. WHEN O6 is decided, THE Toolbar SHALL show each debugger key in the tooltip of its button, and THE Help_Screen SHALL list those keys (Requirement 9).
+15. WHERE a debugger key is a letter or symbol key, THE Toolbar SHALL match it by physical key position (`KeyboardEvent.code`) so that it works while a Korean (Hangul) input mode is active.
 16. WHILE no run session accepts the action (for example after the program has exited), THE Toolbar SHALL ignore the shortcut and keep the matching button disabled.
 
 ### Requirement 6: 콘솔
@@ -246,7 +284,7 @@ BooBug의 게임 화면을 뺀 작업 도구를 만든다. 코드를 쓰고, 실
 4. THE Help_Screen SHALL list what is not supported yet (`char` strings, structs, globals, threads, `fork`, multiple files and headers).
 5. WHERE the Interpreter gains features (Interpreter_Pointers), THE Help_Screen SHALL read its list from one supported-feature list shared with the Editor's unsupported-feature warnings, so that both change together.
 6. WHEN the user presses "Escape" or the close button, THE Workspace_UI SHALL close the Help_Screen and return focus to the previously focused element.
-7. THE Help_Screen SHALL list the shortcut table of Requirement 5, criterion 9.
+7. THE Help_Screen SHALL list the Editor shortcuts of lists A and B (Requirement 4, criteria 28 and 29) and, once O6 is decided, the debugger keys of Requirement 5, criterion 9.
 
 ### Requirement 10: 게임 연결 지점
 
