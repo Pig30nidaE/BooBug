@@ -1,3 +1,7 @@
+---
+inclusion: manual
+---
+
 # BooBug Dungeon IDE
 
 BooBug helps C programmers follow one thread from a source line through a function call or heap allocation. Function rooms identify code, moving characters identify threads, and graveyard plots identify allocations.
