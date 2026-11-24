@@ -252,17 +252,17 @@ import { selectLine } from '../state/index.ts'; // 에디터는 state의 선택�
 
 | ID | 규칙 | 적용 범위 | 자동 수정 |
 |---|---|---|---|
-| S1 | JavaScript는 tsconfig의 `allowJs` + `checkJs`로 타입 검사한다. 새 파일과 계약(`contracts/`)은 TypeScript 또는 `.d.ts`로 쓴다 (제안) | tsconfig, 새 파일, `contracts/` | 아니요 |
+| S1 | 코드는 TypeScript strict(`tsconfig.json`의 `strict: true`)로 쓴다. 계약(`src/state/`, `src/interp/types.ts`)도 TypeScript로 쓴다 (변경) | 제품 코드, `tsconfig.json` | 아니요 |
 | S2 | `any` 금지. `unknown`으로 받고 좁혀서 쓴다 | 제품 코드 | 아니요 |
 | S3 | 이름: 변수·함수 camelCase, 타입·인터페이스·클래스·React 컴포넌트 PascalCase, 모듈 상수 UPPER_SNAKE_CASE | 제품 코드 | 예 |
-| S4 | 파일 이름은 kebab-case. 예: `room-layout.js`, `source-host.cjs` (제안) | 제품 코드 | 예 (이름 바꾸고 import 수정) |
+| S4 | 파일 이름은 kebab-case. 예: `map-scene.ts`, `timeline-events.ts` (변경) | 제품 코드 | 예 (이름 바꾸고 import 수정) |
 | S5 | 타입만 쓰는 import는 `import type` | 제품 코드의 `*.ts` | 예 |
 | S6 | `==` 대신 `===`, `!=` 대신 `!==` | 제품 코드 | 예 |
 | S7 | 프레임마다 도는 코드(맵 그리기 루프, 되감기 재생 루프)에서 새 객체·배열을 만들지 않는다 (변경) | `src/state/**`, `src/game/**` | 아니요 |
 | S8 | `console.log`를 커밋하지 않는다. `console.warn`, `console.error`는 허용 | 제품 코드 | 예 (호출 삭제) |
 | S9 | 코드 이름, 주석, 화면 문구는 영어 (제안) | 제품 코드 | 아니요 |
 | S10 | 포맷: 들여쓰기 2칸, 작은따옴표, 세미콜론, 끝 쉼표, 한 줄 100자, LF. C 예제 폴더 `examples/`는 포맷 검사에서 뺀다 (변경) | 제품 코드 | 예 |
-| S11 | 타입 오류가 있으면 위반. webview용과 호스트용 tsconfig를 나누고, 루트 tsconfig가 references로 묶는다. `npx tsc -b`가 통과해야 한다 (제안) | 제품 코드 | 아니요 |
+| S11 | 타입 오류가 있으면 위반. `pnpm typecheck`(`tsc --noEmit`)가 통과해야 한다 (변경) | 제품 코드 | 아니요 |
 
 ### 도구 검사
 
@@ -270,7 +270,7 @@ Biome과 tsc로 바로 잡는 규칙이다. 표에 없는 규칙은 PRoof 모델
 
 | ID | 도구 규칙 | 기본 상태 | 확인 결과 |
 |---|---|---|---|
-| S11 | `npx tsc -b` (`allowJs`, `checkJs`) | — | esbuild는 타입 오류를 안 잡으므로 따로 돌림. tsconfig가 아직 없음 |
+| S11 | `pnpm typecheck` (`tsc --noEmit`, strict) | — | Vite는 타입 오류를 안 잡으므로 따로 돌림 (변경) |
 | S2 | `suspicious/noExplicitAny` | 켜짐 (warn) | TS에서 잡힘. PR을 막으려면 error로 올림. JSDoc `@type {any}`는 안 잡힘 |
 | S5 | `style/useImportType` | 켜짐 (warn), 안전 수정 | 잡힘 |
 | S6 | `suspicious/noDoubleEquals` | 켜짐 (error) | 잡힘. `.js`, `.cjs`도 잡힘 |
@@ -284,7 +284,7 @@ Biome과 tsc로 바로 잡는 규칙이다. 표에 없는 규칙은 PRoof 모델
 
 | 도구로 안 되는 규칙 | 맡는 곳 |
 |---|---|
-| A4, S1, S2의 JSDoc `any`, S3의 모듈 상수, S7, S9, Q1–Q4, C1–C3, G1–G8, K1–K4 | PRoof 모델 검사기 |
+| A4, S1, S3의 모듈 상수, S7, S9, Q1–Q4, C1–C3, G1–G8, K1–K4 | PRoof 모델 검사기 |
 
 ### 공통 계약 규칙
 
@@ -300,10 +300,10 @@ Biome과 tsc로 바로 잡는 규칙이다. 표에 없는 규칙은 PRoof 모델
 
 | ID | 규칙 | 적용 범위 | 자동 수정 |
 |---|---|---|---|
-| Q1 | 코어를 바꾸면 그 코어의 단위 테스트가 통과해야 한다. 새 동작에는 새 테스트를 더한다 (제안) | `src/**` | 아니요 |
+| Q1 | 해석기나 공통 상태를 바꾸면 그 단위 테스트가 통과해야 한다. 새 동작에는 새 테스트를 더한다 (변경) | `src/interp/**`, `src/state/**` | 아니요 |
 | Q2 | 앱 코드를 바꾸면 `pnpm test && pnpm build`가 통과해야 한다 (변경) | `src/**`, `index.html`, `package.json`, `vite.config.ts`, `tsconfig.json` | 아니요 |
 | Q3 | 같은 기록이면 같은 리플레이가 나와야 한다. 리플레이 코드를 바꾸면 이를 확인하는 테스트가 통과해야 한다 (변경) | `src/state/**`, `src/game/**` | 아니요 |
-| Q4 | 테스트는 동작을 확인해야 한다. 단언이 없거나 반환값에 `toBeDefined()`만 하는 테스트는 위반 | `**/__tests__/**`, `**/*.test.{js,ts}`, `scripts/*.cjs` | 아니요 |
+| Q4 | 테스트는 동작을 확인해야 한다. 단언이 없거나 반환값에 `toBeDefined()`만 하는 테스트는 위반 (변경) | `**/*.test.{ts,tsx}`, `scripts/*.ts` | 아니요 |
 
 ### 브랜치·커밋 규칙
 
@@ -319,7 +319,7 @@ Biome과 tsc로 바로 잡는 규칙이다. 표에 없는 규칙은 PRoof 모델
 
 | ID | 규칙 | 자동 수정 |
 |---|---|---|
-| G4 | PR은 작게. 바뀐 줄이 대략 400줄을 넘으면(`package-lock.json`·생성 파일 제외) 나눈다. CodeEditor 브랜치 첫 병합 PR은 예외 (제안) | 아니요 |
+| G4 | PR은 작게. 바뀐 줄이 대략 400줄을 넘으면(`pnpm-lock.yaml`·생성 파일 제외) 나눈다. 웹 앱을 루트로 옮기는 첫 PR(#7)은 예외 (변경) | 아니요 |
 | G5 | PR 설명에 무엇을, 왜(`.kiro/specs/*/tasks.md`의 작업 번호), 어떻게 확인하는지 적는다. 화면 변경은 캡처나 짧은 녹화를 붙인다 | 아니요 |
 | G6 | 상대방이 승인한 뒤 squash merge로 합친다 | 아니요 |
 
