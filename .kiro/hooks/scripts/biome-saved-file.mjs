@@ -29,16 +29,8 @@ export function shouldCheck(root, file) {
   const rel = path.relative(root, path.resolve(root, file));
   if (rel.startsWith("..") || path.isAbsolute(rel)) return null;
   const posix = rel.split(path.sep).join("/");
-  // Product code: workbench/, desktop/, src/, scripts/, art/ — .js .cjs .mjs .ts .d.ts
-  if (!/^(workbench|desktop|src|scripts|art)\/.*\.(js|cjs|mjs|ts|d\.ts)$/.test(posix)) return null;
-  // Legacy files excluded from checks (README.ko.md "확인 중" C bundle)
-  const LEGACY = new Set([
-    "src/extension.cjs",
-    "src/run.cjs",
-    "media/map.js",
-  ]);
-  if (LEGACY.has(posix)) return null;
-  if (/^media\/world\./.test(posix)) return null;
+  // Web product code: src/ and scripts/ — .ts .tsx .js .cjs .mjs
+  if (!/^(src|scripts)\/.*\.(ts|tsx|js|cjs|mjs)$/.test(posix)) return null;
   return rel;
 }
 

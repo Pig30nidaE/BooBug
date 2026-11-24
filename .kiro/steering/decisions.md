@@ -23,7 +23,7 @@ Phaser 4 + CodeMirror 6 + React + Vite + TypeScript 해석기로 만들고, pnpm
 - 비교 시제품은 `feat/codemirror-spike`의 `spike/codemirror/`에 있다. main에 머지하지 않고 비교 기록으로 남긴다.
 - 제품 코드는 저장소 루트에 있다(`src/`, `package.json`, `index.html` 등). 시제품을 옮겨 왔고, 폴더 나누기(`src/{interp,state,panels,game}/`)는 workspace-tools 작업에서 한다.
 - 다음 spec: `workspace-tools`(패널, 파일, 에디터, 툴바, 콘솔, 수첩, 타임라인, 단축키, 도움말), `interpreter-pointers`(포인터, 배열, printf, 오류 감지).
-- 옛 코드(`workbench/`, `desktop/`, 옛 `src/`, `native/`, `scripts/`, `art/`, `contracts/`, npm 설정)는 2026-11-24에 지웠다. Monaco도 함께 없어졌다.
+- 옛 코드(`workbench/`, `desktop/`, 옛 `src/`, `native/`, 옛 `scripts/`, `art/`, `contracts/`, npm 설정)는 2026-11-24에 지웠다. 지금 `scripts/`에는 새로 만든 `examples-regression.ts`만 있다. Monaco도 함께 없어졌다.
 
 ## 바뀐 결정
 
@@ -54,6 +54,8 @@ Phaser 4 + CodeMirror 6 + React + Vite + TypeScript 해석기로 만들고, pnpm
 | 해석기 C 범위 확장(포인터, NULL, 배열, `++`/`--`, `printf`, 오류 감지) | interpreter-pointers spec에서 정함 |
 | 런타임 행동(free, kill, reap, close)을 해석기 상태에 적용하는 방법 | 미정 |
 | 좀비 프로세스·교착 상태 예제에 필요한 `fork`, 스레드 | 범위 밖. 나중에 정함 |
-| biome 훅 matcher를 새 구조(`*.tsx` 포함)에 맞게 수정 | 별도 PR |
+| Kiro 훅 | `post-task-verify`, `examples-regression`, `biome-on-save`(새 구조 `src`·`scripts`, `.tsx` 포함으로 수정함), `kiro-usage-log`, `ui-english-check`를 `.kiro/hooks/`에 만들었다. 프롬프트 훅 둘은 실제 발동을 아직 확인하지 못했다 |
+| `typecheck-on-stop` 훅 | 꺼 둔 채 남아 있다. `post-task-verify`와 겹치므로 지울지 정함 |
+| 예제 회귀의 출력 비교 | 해석기에 `printf`가 없어 종료 값·상태·누수 개수·오류·단계 수만 비교한다. `interpreter-pointers`에서 출력 필드를 더함 |
 | `biome.json` 작성 | 준비 중 |
 | 스프라이트 다시 만드는 방법(`art/`를 지웠으므로) | 미정. 원본은 `media/lantern-crypt.*`, 앱은 `public/assets/`의 복사본을 쓴다 |
