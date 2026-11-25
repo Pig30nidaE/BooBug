@@ -28,6 +28,16 @@ flowchart LR
   IN -- state per step --> ST
 ```
 
+## Exploring the manor
+
+Click the manor to give it keyboard focus. Walk with WASD or the arrow keys,
+run with Shift, and use E to interact. A workbench opens its C function in
+the editor. Follow execution tracks the resident as calls enter and return.
+
+The garden stairs lead to the heap graveyard. Inspect a grave to find its
+allocation line, size and state. Rewind restores the graves at the selected
+step. Use **Call map** to switch to the 2.5D overview.
+
 ## What you learn
 
 See bugs such as memory leaks, and fix them inside the game.
@@ -70,7 +80,7 @@ See bugs such as memory leaks, and fix them inside the game.
 | Area | Choice | Notes |
 |---|---|---|
 | App | React 19 + Vite 8 in the browser | Repository root. `pnpm build` produces static files in `dist/` |
-| Game | Phaser 4.2.1 (2.5D isometric, `pixelArt: true`) | `src/game/`. Uses the existing Pixelbolt sprites |
+| Game | Three.js 0.187.0 and Phaser 4.2.1 | 3D manor and 2.5D call map. See [asset licenses](THIRD_PARTY_LICENSES.md) |
 | Editor | CodeMirror 6 (`@codemirror/lang-cpp`) | `src/panels/editor/`. Syntax colors, line numbers, current-line highlight |
 | Execution | Hand-written TypeScript C interpreter (recursive-descent parser, explicit call stack) | `src/interp/`. Frozen state per step |
 | Rewind and resume | Snapshot history | `src/state/`. Up to 10,000 steps |

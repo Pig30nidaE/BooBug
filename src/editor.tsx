@@ -82,10 +82,14 @@ export interface EditorProps {
   initialText: string;
   highlightLine: number | null;
   highlightKind: HighlightKind;
+  sourceLine?: number;
+  sourceRequest?: number;
   onChange: (text: string) => void;
 }
 
-export function Editor({ initialText, highlightLine, highlightKind, onChange }: EditorProps) {
+export function Editor({
+  initialText, highlightLine, highlightKind, sourceLine, sourceRequest, onChange,
+}: EditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
@@ -124,6 +128,14 @@ export function Editor({ initialText, highlightLine, highlightKind, onChange }: 
       current.dispatch({ effects: EditorView.scrollIntoView(pos, { y: 'nearest' }) });
     }
   }, [highlightLine, highlightKind]);
+
+  useEffect(() => {
+    const current = view.current;
+    if (!current || sourceLine === undefined || sourceLine > current.state.doc.lines) return;
+    const anchor = current.state.doc.line(sourceLine).from;
+    current.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) });
+    current.focus();
+  }, [sourceLine, sourceRequest]);
 
   return <div className="editor" ref={host} />;
 }

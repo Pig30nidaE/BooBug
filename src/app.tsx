@@ -1,9 +1,9 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import manorTour from '../examples/interp/manor-asset-tour.c?raw';
 import { type RewindBench, runRewindBench } from './bench.ts';
 import { Editor } from './editor.tsx';
 import { EXAMPLE_SOURCE } from './example-program.ts';
-import { MapView } from './game/map-view.tsx';
+import { ManorPlay } from './game/manor-play.tsx';
 import { Inspector } from './inspector.tsx';
 import { peekNextLine } from './interp/interpreter.ts';
 import type { SourceError } from './interp/types.ts';
@@ -13,6 +13,7 @@ import { manorStepCue, type ManorCue, type ManorMapHandle } from './state/manor-
 import { Timeline } from './timeline.tsx';
 import { buildEvents, liveHeapBytes } from './timeline-events.ts';
 
+const MapView = lazy(async () => ({ default: (await import('./game/map-view.tsx')).MapView }));
 const CTRL = createController();
 const BENCH_COUNT = 100;
 const IS_MANOR_TOUR = new URLSearchParams(window.location.search).get('example') === 'manor';
@@ -39,9 +40,16 @@ export function App() {
   const [hover, setHover] = useState<string | null>(null);
   const [cue, setCue] = useState<ManorCue | null>(null);
   const [muted, setMuted] = useState(true);
+  const [view, setView] = useState<'manor' | 'map'>('manor');
+  const [sourceTarget, setSourceTarget] = useState<{
+    fn: string;
+    line?: number;
+    request: number;
+  } | null>(null);
+  const manorHandle = useRef<Pick<ManorMapHandle, 'resetView' | 'showSnapshot'> | null>(null);
   const [panels, setPanels] = useState<Record<Panel, boolean>>({
     code: true,
-    inspector: true,
+    inspector: false,
     timeline: true,
   });
   const rewindStart = useRef<number | null>(null);
@@ -71,6 +79,8 @@ export function App() {
   const dirty = editorText !== session.source;
   const manorMode = dirty || current.step === 0 ? 'day' : 'night';
   const topFn = current.frames[current.frames.length - 1]?.fn ?? 'main';
+  const sourceLine = sourceTarget?.line
+    ?? session.program.functions.find(fn => fn.name === sourceTarget?.fn)?.line;
 
   const onDrawn = useCallback(() => {
     if (rewindStart.current === null) return;
@@ -80,6 +90,18 @@ export function App() {
 
   const onScene = useCallback((created: ManorMapHandle | null) => {
     scene.current = created;
+  }, []);
+
+  const onManorReady = useCallback((handle: typeof manorHandle.current) => {
+    manorHandle.current = handle;
+  }, []);
+  const onManorSource = useCallback((fn: string, line?: number) => {
+    setSourceTarget(previous => ({ fn, line, request: (previous?.request ?? 0) + 1 }));
+    setPanels(previous => ({ ...previous, code: true }));
+  }, []);
+  const onManorInspect = useCallback((value: string) => {
+    setHover(value);
+    setPanels(previous => ({ ...previous, inspector: true }));
   }, []);
 
   function togglePanel(name: Panel): void {
@@ -100,6 +122,7 @@ export function App() {
       return;
     }
     setSourceError(null);
+    setSourceTarget(null);
     setSession(result.value);
   }
 
@@ -111,6 +134,7 @@ export function App() {
       return;
     }
     setSourceError(null);
+    setSourceTarget(null);
     setCue(dirty ? { kind: 'patch' } : null);
     setSession(result.value.session);
   }
@@ -127,7 +151,7 @@ export function App() {
   }
 
   function onBench(): void {
-    const target = scene.current;
+    const target = view === 'manor' ? manorHandle.current : scene.current;
     if (target === null) return;
     setCue(null);
     const full = CTRL.runToEnd(CTRL.select(session, lastStep));
@@ -137,7 +161,7 @@ export function App() {
   }
 
   return (
-    <div className="shell">
+    <div className="shell" data-view={view}>
       <header className="topbar">
         <div className="group">
           <div className="brand-mark">👻</div>
@@ -149,7 +173,6 @@ export function App() {
           </div>
           <div className="divider" />
           <div className="file-pill">
-            <span className="level">Level 1:</span>
             <span>{FILE_NAME}</span>
           </div>
         </div>
@@ -204,8 +227,9 @@ export function App() {
 
       <div className="body">
         <nav className="railbar">
-          <button type="button" className="rail-btn on" title="Manor map">
-            ◈<span className="tip">Manor map</span>
+          <button type="button" className="rail-btn on" title="Reset manor view"
+            onClick={() => view === 'manor' ? manorHandle.current?.resetView() : scene.current?.resetView()}>
+            ◈<span className="tip">Reset view</span>
           </button>
           <button
             type="button"
@@ -243,6 +267,11 @@ export function App() {
                   </span>
                 </div>
                 <div className="group">
+                  <button type="button" className="btn-text" onClick={() => {
+                    setView(view === 'manor' ? 'map' : 'manor');
+                    setHover(null);
+                  }}>{view === 'manor' ? 'Call map' : 'Explore manor'}</button>
+                  {view === 'map' && <>
                   <a className="asset-gallery-link" href={GALLERY_URL} target="_blank"
                     rel="noopener">Asset gallery</a>
                   <span className="chip plain">{manorMode === 'day' ? 'Day' : 'Night'}</span>
@@ -267,6 +296,7 @@ export function App() {
                   >
                     Sound {muted ? 'off' : 'on'}
                   </button>
+                  </>}
                   <div className="zoom">
                     <button
                       type="button"
@@ -289,7 +319,8 @@ export function App() {
                     className="btn-icon"
                     title="Reset view"
                     onClick={() => {
-                      scene.current?.resetView();
+                      if (view === 'map') scene.current?.resetView();
+                      else manorHandle.current?.resetView();
                       setZoomIndex(ZOOM_STEPS.indexOf(1));
                     }}
                   >
@@ -299,7 +330,20 @@ export function App() {
               </div>
 
               <div className="stage-canvas manor-stage">
-                <MapView
+                {view === 'manor' ? (
+                  <ManorPlay
+                    rooms={rooms}
+                    snapshot={current}
+                    mode={manorMode}
+                    zoom={ZOOM_STEPS[zoomIndex]}
+                    onDrawn={onDrawn}
+                    onReady={onManorReady}
+                    onSource={onManorSource}
+                    onInspect={onManorInspect}
+                    onFallback={() => setView('map')}
+                  />
+                ) : <Suspense fallback={<p className="manor-loading" role="status">Opening the call map…</p>}>
+                  <MapView
                   rooms={rooms}
                   links={links}
                   visited={visited}
@@ -311,7 +355,8 @@ export function App() {
                   onDrawn={onDrawn}
                   onScene={onScene}
                   onHover={setHover}
-                />
+                  />
+                </Suspense>}
 
                 <div className="toasts">
                   {shownError !== null && (
@@ -331,7 +376,7 @@ export function App() {
                   )}
                 </div>
 
-                <div className="legend">
+                {view === 'map' && <div className="legend">
                   <div>
                     <span className="dot green" />
                     Lit room: the function running now
@@ -348,7 +393,7 @@ export function App() {
                     <span className="dot orange" />
                     Loose pile: a block still allocated at exit
                   </div>
-                </div>
+                </div>}
 
                 {panels.inspector && (
                   <Inspector
@@ -385,6 +430,8 @@ export function App() {
                       initialText={editorText}
                       highlightLine={highlightLine}
                       highlightKind={runtimeError !== null ? 'error' : 'next'}
+                      sourceLine={sourceLine}
+                      sourceRequest={sourceTarget?.request}
                       onChange={setEditorText}
                     />
                   </div>
