@@ -559,14 +559,14 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const onManorReady = useCallback((handle: typeof manorHandle.current) => {
     manorHandle.current = handle;
   }, []);
-  const { onToggle } = frame;
-  const showPanel = useCallback(
-    (name: PanelName) => {
-      if (layout[name]) return;
-      onToggle(name);
-    },
-    [layout, onToggle],
-  );
+  // The manor rebuilds its 3D world when these callbacks change, so they stay stable and
+  // read the current layout through a ref.
+  const frameRef = useRef(frame);
+  frameRef.current = frame;
+  const showPanel = useCallback((name: PanelName) => {
+    const { layout: now, onToggle } = frameRef.current;
+    if (!now[name]) onToggle(name);
+  }, []);
   const onManorSource = useCallback(
     (fn: string, line?: number) => {
       setJump((previous) => ({ fn, line, request: (previous?.request ?? 0) + 1 }));
