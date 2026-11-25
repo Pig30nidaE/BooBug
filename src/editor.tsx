@@ -14,6 +14,23 @@ interface Highlight {
 }
 
 const setHighlight = StateEffect.define<Highlight>();
+const setBreakpoint = StateEffect.define<number | null>();
+const breakpointField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, tr) {
+    for (const effect of tr.effects) {
+      if (!effect.is(setBreakpoint)) continue;
+      const line = effect.value;
+      return line === null || line > tr.state.doc.lines
+        ? Decoration.none
+        : Decoration.set([
+          Decoration.line({ class: 'cm-breakpoint' }).range(tr.state.doc.line(line).from),
+        ]);
+    }
+    return value.map(tr.changes);
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
 const MARKS: Record<HighlightKind, Decoration> = {
   next: Decoration.line({ class: 'cm-next-line' }),
   error: Decoration.line({ class: 'cm-error-line' }),
@@ -74,6 +91,7 @@ const CRYPT_THEME: Extension = EditorView.theme(
       backgroundColor: 'rgba(249, 115, 22, 0.14)',
       boxShadow: 'inset 3px 0 0 #f97316',
     },
+    '.cm-breakpoint': { borderRight: '4px solid #ffe0a0' },
   },
   { dark: true },
 );
@@ -82,10 +100,13 @@ export interface EditorProps {
   initialText: string;
   highlightLine: number | null;
   highlightKind: HighlightKind;
+  breakpoint: number | null;
   onChange: (text: string) => void;
 }
 
-export function Editor({ initialText, highlightLine, highlightKind, onChange }: EditorProps) {
+export function Editor({
+  initialText, highlightLine, highlightKind, breakpoint, onChange,
+}: EditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
@@ -101,6 +122,7 @@ export function Editor({ initialText, highlightLine, highlightKind, onChange }: 
         cpp(),
         syntaxHighlighting(CRYPT_HIGHLIGHT),
         highlightField,
+        breakpointField,
         CRYPT_THEME,
         EditorView.updateListener.of((update) => {
           if (update.docChanged) onChangeRef.current(update.state.doc.toString());
@@ -118,12 +140,17 @@ export function Editor({ initialText, highlightLine, highlightKind, onChange }: 
   useEffect(() => {
     const current = view.current;
     if (current === null) return;
-    current.dispatch({ effects: setHighlight.of({ line: highlightLine, kind: highlightKind }) });
+    current.dispatch({
+      effects: [
+        setHighlight.of({ line: highlightLine, kind: highlightKind }),
+        setBreakpoint.of(breakpoint),
+      ],
+    });
     if (highlightLine !== null && highlightLine <= current.state.doc.lines) {
       const pos = current.state.doc.line(highlightLine).from;
       current.dispatch({ effects: EditorView.scrollIntoView(pos, { y: 'nearest' }) });
     }
-  }, [highlightLine, highlightKind]);
+  }, [highlightLine, highlightKind, breakpoint]);
 
   return <div className="editor" ref={host} />;
 }

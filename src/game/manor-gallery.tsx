@@ -16,6 +16,18 @@ const ASSET_URL = import.meta.env.BASE_URL + MANOR_ASSET_ROOT;
 const ATLAS_URL = ASSET_URL + 'manor.png';
 const TABS = { frame: 'Frames', clip: 'Animations', sound: 'Sounds' } as const;
 const KINDS = Object.keys(TABS) as Entry['kind'][];
+const FUTURE_PREVIEWS = {
+  Arrays: ['value/array', 'value/array-selected', 'value/array-guard',
+    'tile/bridge-center', 'memory/array-end'],
+  Pointers: ['pointer/rope-source', 'pointer/rope-target', 'pointer/rope-straight',
+    'pointer/rope-bend', 'pointer/rope-frayed', 'memory/loose-rope', 'memory/sunk-plank',
+    'rope-bind', 'rope-unbind'],
+  Hazards: ['memory/null', 'memory/puddle', 'hazard/sealed-vitrine',
+    'hazard/assert-curse', 'puddle-splash', 'petrify', 'electric'],
+  Threads: ['hazard/house-active', 'hazard/house-zombie', 'hazard/house-crowd',
+    'hazard/deadlock', 'crew-wait', 'crew-walk', 'crew-possessed', 'deadlock'],
+} satisfies Record<string, readonly string[]>;
+const PREVIEW_TOPICS = Object.keys(FUTURE_PREVIEWS) as (keyof typeof FUTURE_PREVIEWS)[];
 
 async function readJson(file: string): Promise<unknown> {
   const response = await fetch(ASSET_URL + file);
@@ -121,13 +133,16 @@ function Gallery({ library }: { library: Library }) {
   const [selectedKey, setSelectedKey] = useState('map/night');
   const [query, setQuery] = useState('');
   const [group, setGroup] = useState('');
-  const byKind = entries.filter((entry) => entry.kind === kind);
-  const selected = byKind.find((entry) => entry.key === selectedKey) ?? byKind[0];
+  const [topic, setTopic] = useState<keyof typeof FUTURE_PREVIEWS | null>(null);
+  const previewKeys: readonly string[] | null = topic === null ? null : FUTURE_PREVIEWS[topic];
+  const catalog = entries.filter((entry) => previewKeys === null || previewKeys.includes(entry.key));
+  const byKind = catalog.filter((entry) => entry.kind === kind);
   const groups = [...new Set(
     entries.flatMap((entry) => entry.kind === 'frame' ? [entry.group] : []),
   )].sort();
   const shown = byKind.filter((entry) => entry.key.includes(query.trim().toLowerCase())
     && (group === '' || entry.kind !== 'frame' || entry.group === group));
+  const selected = shown.find((entry) => entry.key === selectedKey) ?? shown[0];
   return (
     <main>
       <header>
@@ -139,8 +154,28 @@ function Gallery({ library }: { library: Library }) {
           Open C verification example
         </a>
       </header>
+      <div className="filters preview-topics" aria-label="Preview topics">
+        <button type="button" aria-pressed={topic === null}
+          onClick={() => { setTopic(null); setQuery(''); setGroup(''); }}>
+          All assets
+        </button>
+        {PREVIEW_TOPICS.map((name) => (
+          <button type="button" key={name} aria-pressed={topic === name}
+            onClick={() => {
+              setTopic(name);
+              setKind('frame');
+              setQuery('');
+              setGroup('');
+            }}>
+            {name}
+          </button>
+        ))}
+        {topic !== null && <p>Asset preview. Interpreter support is planned.</p>}
+      </div>
       <div className="gallery-layout">
-        <Preview key={`${kind}/${selected.key}`} atlas={atlas} entry={selected} />
+        {selected === undefined
+          ? <section id="asset-preview" className="preview">No matching assets</section>
+          : <Preview key={`${kind}/${selected.key}`} atlas={atlas} entry={selected} />}
         <section className="catalog" aria-label="Asset catalog">
           <div className="tabs" aria-label="Asset types">
             {KINDS.map((tab) => (
@@ -148,7 +183,8 @@ function Gallery({ library }: { library: Library }) {
                 setKind(tab);
                 setQuery('');
                 setGroup('');
-              }}>{TABS[tab]} <span>{entries.filter((entry) => entry.kind === tab).length}</span>
+              }} disabled={topic !== null && !catalog.some((entry) => entry.kind === tab)}>
+                {TABS[tab]} <span>{catalog.filter((entry) => entry.kind === tab).length}</span>
               </button>
             ))}
           </div>
@@ -166,7 +202,7 @@ function Gallery({ library }: { library: Library }) {
           <p className="results" aria-live="polite">{shown.length} of {byKind.length} shown</p>
           <div className={kind === 'sound' ? 'asset-list sound-list' : 'asset-list'}>
             {shown.map((entry) => (
-              <button type="button" key={entry.key} aria-pressed={selected.key === entry.key}
+              <button type="button" key={entry.key} aria-pressed={selected?.key === entry.key}
                 onClick={() => {
                   setSelectedKey(entry.key);
                   if (matchMedia('(max-width: 760px)').matches) {

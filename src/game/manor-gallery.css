@@ -33,6 +33,14 @@ header div a { display: inline-block; margin-bottom: 8px; }
   align-items: start;
   gap: 24px;
 }
+.preview-topics {
+  margin-block: 0 14px;
+  flex-wrap: wrap;
+}
+.preview-topics p {
+  margin: 0;
+  color: var(--muted);
+}
 .preview {
   grid-area: preview;
   position: sticky;

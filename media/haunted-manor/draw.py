@@ -95,6 +95,32 @@ def chamber(state):
     return image
 
 
+def add_passage(sprites, clips):
+    keys = []
+    for index, width in enumerate((34, 28, 21, 13, 6)):
+        leaf, d = canvas(51, 61)
+        # The hinge stays on the left edge as the oak panel turns inward.
+        outline = [(0, 47), (0, 12), (8, 2), (20, 0), (29, 5), (34, 12), (34, 47)]
+        points = [(8 + (x * width + 17) // 34, 9 + y) for x, y in outline]
+        d.polygon(points, fill='#79504c', outline=INK)
+        d.line((9, 23, 9, 54), fill='#b47a57')
+        for offset in range(6, width - 3, 7):
+            d.line((8 + offset, 25, 8 + offset, 54), fill='#573946')
+        if width >= 13:
+            d.line((11, 42, 6 + width, 33), fill='#ae7858', width=3)
+            box(d, 4 + width, 40, 3, 2, GOLD)
+        key = f'door/passage/{index}'
+        sprites[key] = leaf
+        keys.append(key)
+    clips['passage-open'] = dict(frames=keys, durationMs=[45, 45, 40, 40, 35], loop=False)
+
+    frame = sprites['door/active']
+    trim, _ = canvas(*frame.size)
+    for left, right in ((0, 7), (45, 51)):
+        trim.paste(frame.crop((left, 0, right, frame.height)), (left, 0))
+    sprites['door/passage-jamb'] = trim
+
+
 def object_sprite(state):
     image, d = canvas(48, 28)
     if state in ('null', 'puddle', 'released'):
@@ -138,6 +164,83 @@ def object_sprite(state):
         d.line((21, 6, 24, 9, 20, 12, 26, 13), fill=RUST, width=1)
         return image
     return image
+
+
+def add_execution_art(sprites, clips):
+    allocated = sprites['memory/allocated']
+    released = sprites['memory/released']
+    for action, timings in (
+        ('lift', [55, 70, 85, 95, 110]),
+        ('clear', [55, 80, 70, 105, 110]),
+    ):
+        keys = []
+        for stage in range(len(timings)):
+            image, d = canvas(48, 46)
+            if action == 'lift':
+                if stage < 3:
+                    box(d, 3, 38, 42, 2, '#493448')
+                y = (31, 25, 18, 16, 18)[stage]
+                image.alpha_composite(allocated.crop((0, 0, 48, min(28, 46 - y))), (0, y))
+                if stage == 2:
+                    for x in (7, 18, 39):
+                        box(d, x, 38 + x % 3, 2, 1, GOLD)
+            elif stage < 4:
+                lift = (0, 0, 6, 15)[stage]
+                if lift:
+                    image.paste(released, (0, 18))
+                    lifted = Image.new('RGBA', image.size)
+                    lifted.paste(allocated, (0, 18 - lift))
+                    image.alpha_composite(lifted)
+                else:
+                    image.paste(allocated, (0, 18))
+                if stage:
+                    x, y = (25, 24) if stage == 1 else (23, 29 - lift)
+                    face(x, y, [(0, 0), (4, -1), (9, -8), (15, -8), (14, -3),
+                                (9, 3), (4, 7), (0, 6), (-2, 4)], INK, d)
+                    face(x, y, [(0, 1), (5, 0), (9, -5), (13, -6), (11, -2),
+                                (6, 3), (3, 5), (0, 4)], CREAM, d)
+                    box(d, x + 8, y - 5, 4, 2, TEAL)
+            else:
+                image.paste(released, (0, 18))
+            key = f'fx/memory-{action}/{stage}'
+            sprites[key] = image
+            keys.append(key)
+        clips[f'memory-{action}'] = dict(frames=keys, durationMs=timings, loop=False)
+
+    for kind, timings in (
+        ('exit-light', [70, 85, 100, 125]),
+        ('exit-lock', [65, 80, 85, 110]),
+        ('fault-impact', [65, 80, 110, 130]),
+    ):
+        keys = []
+        for stage in range(len(timings)):
+            image, d = canvas(76, 51)
+            alpha = (205, 162, 104, 42)[stage]
+            if kind == 'exit-light':
+                spread = (11, 17, 23, 27)[stage]
+                face(38, 34, [(-8, -13), (7, -13), (spread, 5), (-spread, 5)],
+                     (190, 240, 181, alpha // 2), d)
+                face(38, 34, [(-6, -10), (6, -10), (spread - 5, 3), (5 - spread, 3)],
+                     (255, 236, 178, alpha // 2), d)
+            elif kind == 'exit-lock':
+                for side in (-1, 1):
+                    reach = 8 + stage * 2
+                    x = 38 + side * reach
+                    d.line((x, 34, x + side * 4, 32), fill=(255, 189, 108, alpha), width=2)
+                if stage < 2:
+                    d.arc((31, 26, 44, 39), 15, 168, fill=(255, 220, 159, alpha), width=2)
+            else:
+                for i, (dx, dy) in enumerate(((-9, -4), (-4, -8), (3, -10), (9, -5))):
+                    x, y = 38 + dx + dx * stage // 4, 34 + dy - stage * 2
+                    d.line((x, y, x + (-2 if i < 2 else 2), y - 3),
+                           fill=(255, 169, 129, alpha), width=2 if stage == 0 else 1)
+                if stage == 0:
+                    face(38, 34, [(0, -6), (2, -2), (6, 0), (2, 2), (0, 5), (-2, 2),
+                                  (-6, 0), (-2, -2)], CREAM, d)
+            key = f'fx/{kind}/{stage}'
+            sprites[key] = image
+            keys.append(key)
+        clips[kind] = dict(frames=keys, durationMs=timings, loop=False)
 
 
 def window(d, x, y, night):
@@ -413,6 +516,14 @@ def output(preview_path):
     add_cast(sprites, clips, torch_tips, ghost, tool_tip, POSES['idle'][0], POSES['walk'])
     groups.update(EFFECTS)
     groups['cast-motion'] = [key for key in clips if key not in before_cast]
+    add_passage(sprites, clips)
+    before_execution = set(clips)
+    add_execution_art(sprites, clips)
+    groups['execution-motion'] = [key for key in clips if key not in before_execution]
+    daylight, draw = canvas(48, 52)
+    window(draw, 4, 0, night=False)
+    sprites['tile/window-day'] = daylight
+    groups['scenery'].append('tile/window-day')
     atlas = Image.new('RGBA', (2048, 2048))
     rows = {}
     x = y = 2
