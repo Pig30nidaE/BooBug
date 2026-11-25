@@ -88,7 +88,7 @@
     - _Requirements: 11.4, 11.5, 11.7_
 
 - [ ] 3. 파일과 폴더 (에디터와 함께 진행한다)
-  - [ ] 3.1 파일 모델, 예제, 새 파일, 파일 닫기
+  - [x] 3.1 파일 모델, 예제, 새 파일, 파일 닫기
     - `src/state/files/examples.ts`(`?raw` import로 `examples/interp/*.c`), `new-file-template.ts`를 만든다. 스토어에 `files`, `openFile`, `createFile`, `closeOpenFile`, `deleteFile`, `renameFile`을 더한다. 예제를 고치면 별도 사용자 복사본으로 저장하고 원본은 바꾸지 않는다. 열린 파일의 텍스트만 실행 소스로 쓴다. 닫은 파일의 편집은 남아 있고 탐색기에서 다시 열 수 있다.
     - Editor는 `Map<fileId, EditorState>`를 `useRef`로 들고 파일 전환 때 `setState`로 바꾼다(되돌리기 기록이 파일별로 남는다).
     - 확인: `pnpm test`에 단위 테스트 추가(새 파일 템플릿, 예제 복사본, 파일 닫기 뒤 `openFileId`). `pnpm typecheck`, `pnpm build`.
@@ -101,7 +101,7 @@
     - **Validates: Requirements 2.8, 3.14, 3.17**
     - 확인: `pnpm test`.
 
-  - [ ] 3.3 IndexedDB 저장과 복원 (자동 저장 500 ms)
+  - [x] 3.3 IndexedDB 저장과 복원 (자동 저장 500 ms)
     - `src/state/files/persistence.ts`에 `Persistence` 인터페이스(`loadAll`, `saveFile`, `deleteFile`, `saveFolderHandle`)와 원시 `indexedDB` 구현, 스토어 구독으로 마지막 변경 500 ms 뒤 저장하는 디바운스를 만든다. 저장소 구현을 주입할 수 있게 해서 테스트에서 메모리 구현을 쓴다. 저장 성공 시 `savedText`를 갱신하고, 작업 2.2의 `saveOpenFile`(`Mod+S`)도 같은 저장 경로를 쓴다. 쓰기 실패는 `notice`에 "Could not save. Download the file to keep your work."를 넣고 메모리 텍스트는 유지한다. 앱을 다시 열면 파일과 열린 파일을 복원한다(마지막 작업 공간 복원).
     - 확인: `pnpm test`에 단위 테스트 추가(메모리 구현, 쓰기 실패 알림, `saveOpenFile`). `pnpm dev`에서 편집 후 새로고침하면 내용이 남는다. 개발자 도구 Application 탭에서 `boobug-workspace` DB 확인.
     - _Requirements: 2.5, 2.6, 2.7, 3.18, 3.22, 4.30_
@@ -111,12 +111,12 @@
     - **Validates: Requirements 2.6, 3.18, 11.10**
     - 확인: `pnpm test`.
 
-  - [ ] 3.5 탐색기 패널
+  - [x] 3.5 탐색기 패널
     - `src/panels/explorer/explorer.tsx`에 예제, 사용자 파일, 폴더별 그룹 나무와 저장 안 됨 점, "New file", 예제 목록, 이름 바꾸기, 삭제(파일 이름을 적은 확인)를 만든다. 예제 그룹과 읽기 전용 폴더는 만들기·이름 바꾸기·삭제를 비활성으로 한다. `.h` 파일은 목록에 보이고 열면 읽기 전용이며 "Header files are shown but not run." 알림을 보인다. 레이아웃에 탐색기 토글을 더한다(작업 7에서 폭 규칙을 맞춘다).
     - 확인: `pnpm dev`에서 예제 열기, 새 파일, 이름 바꾸기, 삭제 확인창, 저장 안 됨 점(500 ms 뒤 사라짐) 동작. `pnpm test`, `pnpm typecheck`.
     - _Requirements: 1.1, 2.2, 3.1, 3.2, 3.3, 3.8, 3.12, 3.13, 3.16, 3.17_
 
-  - [ ] 3.6 경로 검사와 폴더 항목 제한
+  - [x] 3.6 경로 검사와 폴더 항목 제한
     - `src/state/path-containment.ts`에 `isPathContained(root, candidate)`, `src/state/files/limit-entries.ts`에 `.c`/`.h`만 남기고 500개, 5 MB에서 자르는 `limitEntries`를 만든다. 잘렸으면 "Showing the first N files; the rest were skipped." 알림 문구를 함께 돌려준다. `createFile`, `renameFile`이 경로 검사를 부른다.
     - 확인: `pnpm test`에 단위 테스트 추가(`../x`, 절대 경로, 정상 경로, 501개, 5 MB 초과). `pnpm typecheck`.
     - _Requirements: 3.7, 3.9, 3.21_
@@ -128,27 +128,28 @@
     - **Validates: Requirements 3.7, 3.9, 3.21, 11.8**
     - 확인: `pnpm test`.
 
-  - [ ] 3.8 File System Access 폴더 열기와 디스크 저장
+  - [x] 3.8 File System Access 폴더 열기와 디스크 저장
     - `src/state/files/fs-access.ts`에 쓰는 만큼의 로컬 타입 선언과 `openFolder`(`window.showDirectoryPicker` 기능 감지, 읽기·쓰기 권한 요청)를 만든다. 쓸 수 있는 폴더 파일은 `saveOpenFile`(`Mod+S`)과 저장 때 핸들로 디스크에 쓴다. 핸들은 IndexedDB `folderHandles`에 저장한다.
     - 확인: Chrome에서 "Open folder…"로 폴더를 열면 `.c`, `.h`만 나열되고, 편집 후 `Mod+S`를 누르면 디스크 파일이 바뀐다. 거절하면 폴더가 만들어지지 않고 알림이 뜬다. `pnpm typecheck`, `pnpm build`.
     - _Requirements: 3.4, 3.7, 3.10, 3.20, 4.30_
 
-  - [ ] 3.9 읽기 전용 폴백과 내려받기
+  - [x] 3.9 읽기 전용 폴백과 내려받기
     - `src/state/files/webkitdirectory.ts`에 `<input webkitdirectory>` 폴백을 만든다. 읽기 전용 폴더에 "Read-only: edits are saved in this browser only" 라벨을 보인다. 읽기 전용이거나 권한이 거절된 파일의 편집은 브라우저에만 저장하고, `downloadText(filename, text)`로 "Download" 동작을 제공한다.
     - 확인: Chrome의 개발자 도구에서 `showDirectoryPicker`를 `undefined`로 덮어쓰고 폴더를 열면 읽기 전용 라벨이 보이고, Download로 파일이 내려받아진다. 가능하면 Firefox나 Safari에서도 확인. `pnpm typecheck`.
     - _Requirements: 3.5, 3.6, 3.11_
 
-  - [ ] 3.10 재방문 시 폴더 복원
+  - [x] 3.10 재방문 시 폴더 복원
     - 앱을 다시 열면 저장된 폴더 핸들의 `queryPermission`을 묻는다. `'granted'`가 아니면 폴더를 "Grant access" 동작과 함께 보이고 사용자가 누르기 전에는 파일을 읽지 않는다. 핸들이 없는 폴백 폴더는 이름과 "Open the folder again to restore it."를 보이고 저장된 편집은 유지한다.
     - 확인: Chrome에서 폴더를 연 뒤 새로고침하면 "Grant access"가 보이고 누르면 파일이 나온다. 폴백 폴더는 안내 문구가 보인다. `pnpm test`, `pnpm build`.
     - _Requirements: 3.18, 3.19, 3.20_
 
-  - [ ] 3.11 파일 이름과 저장 안 됨 표시
+  - [x] 3.11 파일 이름과 저장 안 됨 표시
+    - (2026-11-25) 헤더 대신 열린 파일 탭으로 만들었다: 여러 파일 열기, 닫기(×, 가운데 클릭, `Mod+Alt+W`), 드래그로 순서 바꾸기, 탭별 실행 상태 유지, 디스크에 안 쓴 편집이 있으면 닫을 때 Save / Discard / Cancel. 디스크 파일 하나 열기("Open file…", `showOpenFilePicker` 또는 `<input>`)와 파일·폴더 드래그 앤 드롭도 더했다. 폴더 파일의 만들기·이름 바꾸기·삭제(디스크 쓰기)는 아직 막혀 있다. 경로 검사와 제한은 `path-containment.ts` 대신 `state/files/limit-entries.ts` 한 파일에 두었다. 브라우저 API를 쓰는 코드는 경계 규칙(A1) 때문에 `src/platform/local-files.ts`에 있다.
     - 에디터 위에 열린 파일 이름과, `file.text !== file.savedText`일 때 표시를 보여 주는 헤더를 만든다.
     - 확인: `pnpm dev`에서 파일 이름이 보이고 편집하면 표시가 뜨고, `Mod+S` 또는 자동 저장 뒤에 사라진다.
     - _Requirements: 4.25_
 
-  - [ ] 3.12 읽기 전용 파일 편집 차단
+  - [x] 3.12 읽기 전용 파일 편집 차단
     - `src/panels/editor/read-only.ts`에 `readOnly`, `editable` compartment와, 읽기 전용일 때 `docChanged` 트랜잭션을 거부하는 `transactionFilter`를 만든다. 읽기 전용이면 "Read-only" 라벨을 보인다. 파일 전환 때 `reconfigure`한다.
     - 확인: `pnpm typecheck`. 탐색기에서 `.h` 파일(또는 읽기 전용 폴백 폴더의 파일)을 열어 입력이 막히고 라벨이 보이는지 확인한다.
     - _Requirements: 4.26, 3.8_
@@ -159,7 +160,7 @@
     - **Validates: Requirements 4.26**
     - 확인: `pnpm test`.
 
-  - [ ] 3.14 에디터 단축키 `Mod+Alt+N`, `Mod+Alt+W`, `Mod+Alt+O` 연결
+  - [x] 3.14 에디터 단축키 `Mod+Alt+N`, `Mod+Alt+W`, `Mod+Alt+O` 연결
     - `src/panels/editor/editor-keymap.ts`(작업 2.2)에 `Mod-Alt-n` → `actions.createFile()`, `Mod-Alt-w` → `actions.closeOpenFile()`, `Mod-Alt-o` → `actions.openFolder()` 바인딩을 더한다. 모두 `Prec.high`이고 `true`를 돌려 기본 동작을 막는다. 에디터에 포커스가 있을 때만 동작한다. 탐색기의 버튼과 같은 액션을 부른다.
     - 확인: 에디터에 포커스를 두고 세 키를 눌러 새 파일이 열리고, 파일이 닫히고, 폴더 선택창이 뜬다. 에디터 밖을 클릭한 뒤에는 앱이 처리하지 않는다. 한국어·영어 키보드 배열에서 확인한다. `pnpm test`, `pnpm typecheck`.
     - _Requirements: 4.29, 4.31, 4.32_
@@ -176,7 +177,7 @@
     - _Requirements: 11.4, 11.5, 11.7_
 
 - [ ] 4. 에디터 문제 표시
-  - [ ] 4.1 지원 범위 목록과 진단 계산
+  - [x] 4.1 지원 범위 목록과 진단 계산
     - `src/state/supported-features.ts`에 `UNSUPPORTED_FEATURES`(`{ keyword, label }[]`)를 만든다. 도움말과 진단이 같은 목록을 쓴다.
     - `src/state/diagnostics.ts`에 `computeDiagnostics(text)`를 만든다. `parseProgram` 실패는 `source: 'parse'` 오류로, 미지원 키워드는 줄 단위 사전 스캔으로 `source: 'unsupported'` 경고로 낸다. `//` 주석과 문자열 안은 제외한다. `Diagnostic` 타입은 `state/types.ts`에 둔다.
     - 확인: `pnpm test`에 단위 테스트 추가(`for`, `#include`, 주석 속 `for`, 문법 오류 줄). `pnpm typecheck`.
@@ -188,7 +189,8 @@
     - **Validates: Requirements 4.3, 4.4, 4.5, 4.19**
     - 확인: `pnpm test`.
 
-  - [ ] 4.3 진단 밑줄, 메시지, 거터 마크
+  - [x] 4.3 진단 밑줄, 메시지, 거터 마크
+    - (2026-11-25) 실행 전 처리(`state/directives.ts`): `/* */` 블록 주석과 `#include`/`#pragma` 줄은 공백으로 바꿔 건너뛴다(줄 번호 유지, 해석기는 그대로). 그래서 `#include`는 오류가 아니라 "건너뜀" 경고이고, 블록 주석 안은 진단하지 않는다. 파서 오류가 미지원 경고와 같은 줄이면 그 경고를 빨강으로 바꿔 메시지를 하나만 보인다. `Diagnostic`에 열 범위(`from`/`to`)를 더했다.
     - `src/panels/editor/decorations/diagnostics-field.ts`에 `Decoration.mark` 밑줄(오류는 빨강, 경고는 경고색)과 거터 마크를 만든다. 오류 메시지와 "`for` is not supported yet" 같은 이유는 그 줄에서 보이게 한다. `@codemirror/lint`는 쓰지 않는다.
     - Editor는 텍스트가 바뀔 때 즉시 `computeDiagnostics`를 호출해 `StateEffect`로 반영한다.
     - 확인: `pnpm dev`에서 `for (;;)` 입력 시 경고 밑줄, 이유 표시, 거터 마크가 뜨고 지우면 사라진다(500 ms 안). `;`를 지워 문법 오류를 내면 빨간 밑줄과 메시지. `pnpm test`, `pnpm typecheck`.
@@ -200,23 +202,23 @@
     - _Requirements: 11.4, 11.5_
 
 - [ ] 5. 에디터 실행 표시
-  - [ ] 5.1 실행된 줄 셀렉터
+  - [x] 5.1 실행된 줄 셀렉터
     - `src/state/executed-lines.ts`에 `executedLines(session, selected)`를 만든다. 로그의 0단계부터 `selected`까지 각 단계가 실행한 줄 집합이다.
     - 확인: `pnpm test`에 단위 테스트 추가(예제 프로그램에서 step 0, 중간, 끝). `pnpm typecheck`.
     - _Requirements: 4.6, 4.7_
 
-  - [ ]* 5.2 실행된 줄 속성 테스트
+  - [x]* 5.2 실행된 줄 속성 테스트
     - **Property 11: 실행된 줄 집합은 Selected_Step에 대해 단조적이고 정확하다**
     - **Validates: Requirements 4.6, 4.7**
     - 확인: `pnpm test`.
 
-  - [ ] 5.3 실행된 줄과 안 된 줄 구분, 다음 줄 스크롤
+  - [x] 5.3 실행된 줄과 안 된 줄 구분, 다음 줄 스크롤
     - `decorations/executed-lines.ts`에 `cm-not-executed` 줄 장식을 만들고 선택 단계가 바뀔 때 갱신한다. 문서 변경은 `tr.changes`로 위치를 따라간다.
     - 다음 실행 줄이 화면 밖이면 스크롤한다. 기존 초록 띠는 `decorations/next-line.ts`로 분리해 유지한다.
     - 확인: `pnpm dev`에서 Step을 누르면 실행된 줄이 밝고 안 된 줄이 흐리다. 시간 막대를 되감으면 따라 바뀐다. 긴 파일에서 다음 줄이 화면 밖이면 스크롤된다.
     - _Requirements: 4.6, 4.7, 4.12, 4.20_
 
-  - [ ] 5.4 브레이크포인트 상태와 편집 이동
+  - [x] 5.4 브레이크포인트 상태와 편집 이동
     - `src/state/breakpoints.ts`에 `toggleBreakpoint`와 `mapBreakpoints(breakpoints, changes)`를 만든다. `LineChange[]`로 줄을 밀고, 삭제된 구간의 브레이크포인트는 지운다. 스토어에 `breakpoints`와 `toggleBreakpoint`, `applyLineChanges` 액션을 더한다. 다시 실행해도 브레이크포인트는 유지한다.
     - 확인: `pnpm test`에 단위 테스트 추가(줄 삽입, 줄 삭제, 삭제 구간 내 브레이크포인트). `pnpm typecheck`.
     - _Requirements: 4.10, 4.11, 10.1_
@@ -226,19 +228,20 @@
     - **Validates: Requirements 4.11, 11.8**
     - 확인: `pnpm test`.
 
-  - [ ] 5.6 브레이크포인트 거터
+  - [x] 5.6 브레이크포인트 거터
     - `decorations/breakpoint-gutter.ts`에 거터와 `GutterMarker`를 만든다. 클릭은 `toggleBreakpoint(line)`만 호출한다. 마커는 스토어의 `breakpoints`를 받아 다시 계산한다.
     - `editor-keymap.ts`에 `Prec.high`로 `Mod-Alt-b`를 더한다. 캐럿 줄을 구해 거터 클릭과 같은 `toggleBreakpoint(line)`을 부른다. 에디터에 포커스가 있을 때만 동작한다.
     - `editor.tsx`의 `updateListener`가 `tr.changes.iterChanges`로 `LineChange[]`를 만들어 `applyLineChanges`에 넘긴다(`state/`가 `@codemirror/state`를 import하지 않게 한다).
     - 확인: `pnpm dev`에서 줄 번호 옆 클릭 시 빨간 점이 켜지고 다시 클릭하면 꺼진다. 에디터에 포커스를 두고 `Mod+Alt+B`를 누르면 캐럿 줄에서 같은 점이 켜지고 꺼진다. 에디터 밖에서는 동작하지 않는다. 위쪽에 줄을 추가하면 점이 같은 문장에 붙어 내려간다. 그 문장을 지우면 점이 사라진다.
     - _Requirements: 4.10, 4.11, 4.29, 4.31, 4.32_
 
-  - [ ] 5.7 런타임 오류 줄 표시와 한 줄 설명
+  - [x] 5.7 런타임 오류 줄 표시와 한 줄 설명
     - 오류 줄의 주황 띠(`decorations/error-mark.ts`)에 더해 거터 오류 마크와, `Snapshot.error.message`를 보여 주는 한 줄 설명을 그 줄에 붙인다.
     - 확인: `pnpm dev`에서 0으로 나누는 예제를 Run to end하면 오류 줄에 주황 띠, 거터 마크, 설명이 보인다. 되감으면 사라진다.
     - _Requirements: 4.13_
 
-  - [ ] 5.8 줄 끝 변수 값 표시
+  - [x] 5.8 줄 끝 변수 값 표시
+    - (2026-11-25) 흐리게 하는 줄은 "문장이 있는데 아직 실행 안 된 줄"만이다(괄호·빈 줄·주석은 그대로). 줄 끝 값은 지금 실행 중인 함수의 줄 범위에서만 보인다. 브레이크포인트가 있으면 상단 RUN 버튼이 CONTINUE(다음 브레이크포인트 앞에서 멈춤)가 된다(작업 8의 Continue를 앞당김). 런타임 오류 설명은 문제 표시(4.3)의 위젯을 재사용한다. 초록 띠는 `decorations/next-line.ts`로 분리하지 않고 editor.tsx에 그대로 있다.
     - `src/state/line-values.ts`에 `lineValues(lineText, vars)`를 만든다. 줄 안 식별자 중 현재 프레임의 `int` 변수를 `n = 3` 형태 목록으로 돌려준다.
     - `decorations/value-widgets.ts`의 `ViewPlugin`이 보이는 범위의 줄 끝에 회색 `// n = 3` 위젯을 붙인다. 위젯은 `kind: 'int' | 'null' | 'uninit' | 'freed'`를 받되 지금은 `'int'`만 쓴다. NULL, 해제됨 표시는 `interpreter-pointers` 이후다(요구사항 4.9).
     - 확인: `pnpm test`에 단위 테스트 추가. `pnpm dev`에서 Step마다 줄 끝 값이 바뀌고 되감으면 그 단계 값으로 돌아간다.

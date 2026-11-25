@@ -79,4 +79,8 @@ export interface Snapshot {
   readonly nextBlockId: number;
   readonly returnValue: number | null;
   readonly error: SourceError | null;
+  // Set on snapshots recorded by the native bridge (clang + lldb-dap), which have no
+  // continuation stack: the line about to run, and all program output so far.
+  readonly line?: number;
+  readonly stdout?: string;
 }

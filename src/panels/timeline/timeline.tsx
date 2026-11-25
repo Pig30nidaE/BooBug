@@ -16,6 +16,9 @@ export interface TimelineProps {
   bench: RewindBench | null;
   onSelect: (step: number) => void;
   onBench: () => void;
+  // Panel height in px; the parent's resize handle changes it.
+  height?: number;
+  onClose?: () => void;
 }
 
 function pct(step: number, last: number): string {
@@ -31,7 +34,7 @@ function markerKind(e: TimelineEvent, log: readonly Snapshot[]): string | null {
 }
 
 export function Timeline(props: TimelineProps) {
-  const { events, log, selected, pcLine, lastRewindMs, bench, onSelect, onBench } = props;
+  const { events, log, selected, pcLine, lastRewindMs, bench, onSelect, onBench, onClose } = props;
   const last = log.length - 1;
   const current = log[selected];
   const listRef = useRef<HTMLDivElement>(null);
@@ -55,17 +58,19 @@ export function Timeline(props: TimelineProps) {
   }, [selected]);
 
   return (
-    <section className="timeline">
+    <section className="timeline" style={props.height === undefined ? undefined : { height: props.height }}>
       <div className="tl-head">
         <div className="group">
-          <span className="pixel">Execution timeline</span>
+          <span className="tl-title">
+            <span className="tl-icon">◷</span>Execution timeline
+          </span>
           <span className="step-count" data-testid="status">
             Step {selected} / {last} · {current.status}
             {current.status === 'terminated' ? ` · returned ${current.returnValue}` : ''}
           </span>
           <div className="divider" />
           <button type="button" className="btn-rewind" onClick={() => onSelect(0)}>
-            ⏪ Rewind
+            ⏪ REWIND
           </button>
           <button
             type="button"
@@ -103,8 +108,13 @@ export function Timeline(props: TimelineProps) {
           <span
             className={`badge ${status === 'ERROR' || status === 'EXITED' ? 'orange' : 'gold'}`}
           >
-            {status} (line {pcLine ?? events[selected]?.line ?? '—'})
+            {status} // line {pcLine ?? events[selected]?.line ?? '—'}
           </span>
+          {onClose !== undefined && (
+            <button type="button" className="btn-icon" title="Close timeline" onClick={onClose}>
+              ×
+            </button>
+          )}
         </div>
       </div>
 

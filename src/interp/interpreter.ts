@@ -124,6 +124,7 @@ function takeNext(frame: Frame, program: Program): Stmt {
 // The line of the statement the next step would run, computed from the program.
 export function peekNextLine(s: Snapshot, program: Program): number | null | 'unresolvable' {
   if (s.status === 'terminated') return null;
+  if (s.line !== undefined) return s.line; // recorded by the native bridge
   const frame = s.frames[s.frames.length - 1];
   if (frame === undefined) return 'unresolvable';
   for (let i = frame.cont.length - 1; i >= 0; i -= 1) {

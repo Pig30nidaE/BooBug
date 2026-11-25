@@ -1,7 +1,8 @@
 // Hand-written store: getState returns a frozen snapshot, subscribe matches useSyncExternalStore.
 import { EXAMPLE_SOURCE } from '../example-program.ts';
+import { createExampleFiles, type ExampleSource } from './files/examples.ts';
 import { createController } from './session.ts';
-import type { WorkspaceFile, WorkspaceState } from './types.ts';
+import type { WorkspaceState } from './types.ts';
 
 export interface Store {
   getState(): WorkspaceState;
@@ -30,29 +31,32 @@ export function createStore(initial: WorkspaceState): Store {
   };
 }
 
-export const EXAMPLE_FILE_ID = 'example:lantern-crypt.c';
+// Used when no example list is given, so node tests need no ?raw imports.
+const FALLBACK_EXAMPLES: readonly ExampleSource[] = [
+  { name: 'lantern-sample.c', text: EXAMPLE_SOURCE },
+];
 
-export function initialWorkspace(): WorkspaceState {
-  const file: WorkspaceFile = {
-    id: EXAMPLE_FILE_ID,
-    name: 'lantern_crypt.c',
-    origin: 'example',
-    kind: 'c',
-    text: EXAMPLE_SOURCE,
-    savedText: EXAMPLE_SOURCE,
-    readOnly: false,
-  };
-  const opened = createController().createSession(EXAMPLE_SOURCE);
+// The first example is open at startup.
+export function initialWorkspace(
+  examples: readonly ExampleSource[] = FALLBACK_EXAMPLES,
+): WorkspaceState {
+  const files = createExampleFiles(examples);
+  const first = files[0];
+  if (first === undefined) throw new Error('At least one example is required');
+  const opened = createController().createSession(first.text);
   if (!opened.ok) throw new Error(`Example does not parse: ${opened.error.message}`);
   return {
-    files: [file],
-    openFileId: file.id,
+    files,
+    openFileId: first.id,
+    openTabs: [first.id],
+    folders: [],
+    parked: new Map(),
     session: opened.value,
     sourceError: null,
     breakpoints: new Set(),
     cursor: { line: 1, selection: null },
     output: [],
+    notice: null,
+    native: { available: false, status: 'idle', fileId: null, message: null, diagnostics: [] },
   };
 }
-
-export const store = createStore(initialWorkspace());

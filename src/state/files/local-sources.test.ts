@@ -1,0 +1,181 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { EXAMPLE_SOURCE } from '../../example-program.ts';
+import { createController } from '../session.ts';
+import { createSessionActions, type DiskBridge } from '../session-actions.ts';
+import { createStore, initialWorkspace } from '../store.ts';
+import type { WorkspaceFile } from '../types.ts';
+import { getHandle, hasHandle } from './handles.ts';
+import { isPathContained, limitEntries, skippedNotice } from './limit-entries.ts';
+import { RESTORE_FOLDER_NOTICE } from './local-sources.ts';
+import { createMemoryPersistence } from './memory-persistence.ts';
+import { restoreWorkspace, startAutosave } from './persistence.ts';
+
+const MAIN = 'int main() {\n  return 0;\n}\n';
+
+function setup() {
+  const written: WorkspaceFile[] = [];
+  const downloaded: string[] = [];
+  let fail: string | null = null;
+  const disk: DiskBridge = {
+    async write(file) {
+      if (fail !== null) return { ok: false, reason: fail };
+      written.push(file);
+      return { ok: true };
+    },
+    download: (file) => downloaded.push(file.name),
+  };
+  const store = createStore(initialWorkspace());
+  const actions = createSessionActions(store, createController(), null, disk);
+  return { store, actions, written, downloaded, failWith: (r: string | null) => (fail = r) };
+}
+
+const ENTRIES = [
+  { path: 'main.c', text: MAIN },
+  { path: 'lib/util.h', text: 'int f();\n' },
+];
+
+test('isPathContained rejects paths that leave the folder', () => {
+  for (const bad of ['', '/etc/x.c', '../x.c', 'a/../../x.c', 'a//b.c', 'C:/x.c', 'a\\b.c', './a.c']) {
+    assert.equal(isPathContained(bad), false, bad);
+  }
+  assert.equal(isPathContained('src/main.c'), true);
+});
+
+test('limitEntries keeps .c/.h only and cuts at the file and byte limits', () => {
+  const many = Array.from({ length: 501 }, (_, i) => ({ path: `f${String(i).padStart(3, '0')}.c`, size: 1 }));
+  const files = limitEntries([...many, { path: 'notes.txt', size: 1 }]);
+  assert.equal(files.kept.length, 500);
+  assert.equal(files.notice, skippedNotice(500));
+  const bytes = limitEntries(
+    [
+      { path: 'a.c', size: 3_000_000 },
+      { path: 'b.c', size: 3_000_000 },
+    ],
+  );
+  assert.deepEqual(bytes.kept.map((e) => e.path), ['a.c']);
+  assert.equal(limitEntries([{ path: 'a.h', size: 1 }]).notice, null);
+});
+
+test('addFolder opens the entry file even when the example is open', () => {
+  const { store, actions } = setup();
+  const id = actions.addFolder(
+    {
+      name: 'proj',
+      access: 'readwrite',
+      notice: null,
+      entries: [
+        { path: 'a_helpers.c', text: 'int helper() {\n  return 1;\n}\n' },
+        { path: 'src/game.c', text: MAIN },
+      ],
+    },
+    {},
+  );
+  const state = store.getState();
+  assert.equal(state.openFileId, `folder:${id}/src/game.c`);
+  assert.equal(state.session?.source, MAIN); // the run (and the map) uses the project file
+});
+
+test('addFolder lists the files, opens main.c, and makes headers read-only', () => {
+  const { store, actions } = setup();
+  const handle = { kind: 'directory' };
+  const id = actions.addFolder({ name: 'lab', access: 'readwrite', notice: null, entries: ENTRIES }, handle);
+  const state = store.getState();
+  assert.deepEqual(state.folders, [{ id, name: 'lab', access: 'readwrite', notice: null }]);
+  const files = state.files.filter((f) => f.origin === `folder:${id}`);
+  assert.deepEqual(files.map((f) => [f.name, f.path, f.readOnly, f.backing]), [
+    ['main.c', 'main.c', false, 'handle'],
+    ['util.h', 'lib/util.h', true, 'handle'],
+  ]);
+  assert.equal(state.openFileId, `folder:${id}/main.c`);
+  assert.equal(getHandle(id), handle);
+});
+
+test('saving a folder file writes to disk and clears the dirty state', async () => {
+  const { store, actions, written, failWith } = setup();
+  const id = actions.addFolder({ name: 'lab', access: 'readwrite', notice: null, entries: ENTRIES }, {});
+  actions.openFile(`folder:${id}/main.c`);
+  actions.editOpenFile('int main() {\n  return 1;\n}\n');
+  failWith('denied');
+  assert.equal((await actions.saveFile(`folder:${id}/main.c`)).ok, false);
+  assert.match(store.getState().notice ?? '', /Could not write main\.c to disk: denied/);
+  failWith(null);
+  assert.deepEqual(await actions.saveFile(`folder:${id}/main.c`), { ok: true });
+  const file = store.getState().files.find((f) => f.id === `folder:${id}/main.c`);
+  assert.equal(file?.savedText, file?.text);
+  assert.equal(written.at(-1)?.text, 'int main() {\n  return 1;\n}\n');
+  assert.equal(store.getState().notice, null);
+});
+
+test('a file without a handle downloads on save', async () => {
+  const { store, actions, downloaded } = setup();
+  const id = actions.addLocalFile({ name: 'mine.c', text: MAIN }, null);
+  assert.equal(store.getState().openFileId, id);
+  actions.editOpenFile('int main() {\n  return 2;\n}\n');
+  await actions.saveFile(id);
+  assert.deepEqual(downloaded, ['mine.c']);
+  const file = store.getState().files.find((f) => f.id === id);
+  assert.equal(file?.savedText, file?.text);
+});
+
+test('closeFolder removes its files and tabs; refreshFolder merges a new scan', () => {
+  const { store, actions } = setup();
+  const id = actions.addFolder({ name: 'lab', access: 'prompt', notice: null, entries: ENTRIES }, {});
+  actions.openFile(`folder:${id}/main.c`);
+  actions.editOpenFile('int main() {\n  return 5;\n}\n');
+  actions.refreshFolder(
+    id,
+    [
+      { path: 'main.c', text: 'int main() {\n  return 9;\n}\n' },
+      { path: 'new.c', text: MAIN },
+    ],
+    { access: 'readwrite' },
+  );
+  let state = store.getState();
+  const main = state.files.find((f) => f.id === `folder:${id}/main.c`);
+  assert.equal(main?.text, 'int main() {\n  return 5;\n}\n'); // edits kept
+  assert.equal(main?.savedText, 'int main() {\n  return 9;\n}\n'); // compared to new disk text
+  assert.ok(state.files.some((f) => f.id === `folder:${id}/new.c`));
+  assert.ok(!state.files.some((f) => f.id === `folder:${id}/lib/util.h`)); // gone from disk
+  assert.equal(state.folders[0].access, 'readwrite');
+  actions.closeFolder(id);
+  state = store.getState();
+  assert.equal(state.folders.length, 0);
+  assert.ok(!state.files.some((f) => f.origin === `folder:${id}`));
+  assert.deepEqual(state.openTabs, ['example:lantern-sample.c']);
+});
+
+test('folders, local files, tabs and handles survive a reload', async () => {
+  const store = createStore(initialWorkspace());
+  const persistence = createMemoryPersistence();
+  const autosave = startAutosave(store, persistence);
+  const actions = createSessionActions(store, createController(), autosave);
+  const dirHandle = { kind: 'directory' };
+  const rw = actions.addFolder({ name: 'lab', access: 'readwrite', notice: null, entries: ENTRIES }, dirHandle);
+  const ro = actions.addFolder({ name: 'up', access: 'readonly', notice: null, entries: ENTRIES }, null);
+  actions.openFile(`folder:${rw}/main.c`);
+  actions.editOpenFile('int main() {\n  return 7;\n}\n');
+  const local = actions.addLocalFile({ name: 'one.c', text: MAIN }, null);
+  await autosave.flush();
+  autosave.stop();
+  const edited = store.getState().files.find((f) => f.id === `folder:${rw}/main.c`);
+  assert.notEqual(edited?.savedText, edited?.text); // storage does not mark disk files saved
+
+  const next = createStore(initialWorkspace([{ name: 'lantern-sample.c', text: EXAMPLE_SOURCE }]));
+  assert.equal(await restoreWorkspace(next, persistence, createController()), true);
+  const state = next.getState();
+  assert.deepEqual(
+    state.folders.map((f) => [f.name, f.access, f.notice]),
+    [
+      ['lab', 'prompt', null],
+      ['up', 'readonly', RESTORE_FOLDER_NOTICE],
+    ],
+  );
+  assert.deepEqual(state.openTabs, store.getState().openTabs);
+  assert.equal(state.openFileId, local);
+  const restored = state.files.find((f) => f.id === `folder:${rw}/main.c`);
+  assert.equal(restored?.text, 'int main() {\n  return 7;\n}\n');
+  assert.equal(restored?.savedText, MAIN);
+  assert.ok(state.files.some((f) => f.id === `folder:${ro}/main.c` && f.backing === 'download'));
+  assert.ok(hasHandle(rw));
+});
