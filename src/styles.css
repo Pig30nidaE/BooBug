@@ -2012,6 +2012,34 @@ button:disabled {
   font-size: 11px;
   color: var(--gold);
 }
+
+/* ---------- explorer project folder picker ---------- */
+.ex-project-cta {
+  margin: 8px;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px dashed rgba(148, 163, 184, 0.3);
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ex-project-cta-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+.ex-project-cta-text {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.ex-project-cta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 .cm-bp-gutter {
   width: 14px;
   cursor: pointer;

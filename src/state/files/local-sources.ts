@@ -115,11 +115,12 @@ export function addFolderState(
         e.path,
       ),
     );
-  // The folder becomes the project: example tabs close (the examples come back in the
-  // explorer when the folder is closed).
-  const exampleIds = new Set(state.files.filter((f) => f.origin === 'example').map((f) => f.id));
+  // The folder becomes the project: example & scratch tabs close so the tab bar belongs to the project.
+  const scratchIds = new Set(
+    state.files.filter((f) => f.origin === 'example' || f.origin === 'user').map((f) => f.id),
+  );
   const entry = entryFile(files);
-  const openTabs = entry === undefined ? state.openTabs : state.openTabs.filter((id) => !exampleIds.has(id));
+  const openTabs = entry === undefined ? state.openTabs : state.openTabs.filter((id) => !scratchIds.has(id));
   const next = {
     ...state,
     folders: [...state.folders, source],

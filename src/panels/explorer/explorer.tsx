@@ -102,6 +102,22 @@ export function Explorer({
         </span>
       </div>
       <div className="explorer-body">
+        {folders.length === 0 && (
+          <div className="ex-project-cta" data-testid="open-project-cta">
+            <div className="ex-project-cta-title">No project folder open</div>
+            <p className="ex-project-cta-text">
+              Open a local C project folder to explore and debug all its files together.
+            </p>
+            <div className="ex-project-cta-actions">
+              <button type="button" className="btn-chip green" onClick={onOpenFolder}>
+                Open folder…
+              </button>
+              <button type="button" className="btn-chip" onClick={onOpenFiles}>
+                Open file…
+              </button>
+            </div>
+          </div>
+        )}
         {groups.map((group) => (
           <section key={group.id} className="ex-group">
             <div className="ex-group-head">
