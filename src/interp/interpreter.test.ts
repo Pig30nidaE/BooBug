@@ -6,13 +6,14 @@ import { EXAMPLE_SOURCE } from '../example-program.ts';
 import {
   initialSnapshot,
   leakedBlocks,
+  MAX_CALL_DEPTH,
   MAX_STEPS,
   peekNextLine,
   runLog,
   step,
 } from './interpreter.ts';
 import { parseProgram } from './parser.ts';
-import type { Program, Snapshot } from './types.ts';
+import type { Program, Snapshot, SourceError } from './types.ts';
 import { applyMutation, sourceArb } from '../test-support/mutate-source.ts';
 
 const RUNS = { numRuns: 100 };
@@ -56,13 +57,21 @@ test('peekNextLine follows the example through the first call', () => {
   assert.equal(peekNextLine(log[log.length - 1], program), null);
 });
 
-const RUNTIME_ERRORS: [string, string, number, string][] = [
+const RUNTIME_ERRORS: [string, string, number, string, SourceError['hazard']?][] = [
   ['division by zero', MAIN('  int a = 0;\n  int b = 4 / a;\n  return b;'), 3, 'Division by zero'],
   [
     'double free',
     MAIN('  int p = malloc(4);\n  free(p);\n  free(p);\n  return 0;'),
     4,
     'Double free of block #1',
+    'double-free',
+  ],
+  [
+    'stack overflow',
+    MAIN('  return main();'),
+    2,
+    `Call depth limit exceeded (${MAX_CALL_DEPTH})`,
+    'stack-overflow',
   ],
   ['unknown variable', MAIN('  int a = b + 1;\n  return a;'), 2, 'Unknown variable "b"'],
   [
@@ -73,12 +82,12 @@ const RUNTIME_ERRORS: [string, string, number, string][] = [
   ],
 ];
 
-for (const [label, source, line, message] of RUNTIME_ERRORS) {
+for (const [label, source, line, message, hazard] of RUNTIME_ERRORS) {
   test(`runtime error stops with line and message: ${label}`, () => {
     const log = runLog(parseOk(source));
     const last = log[log.length - 1];
     assert.equal(last.status, 'error');
-    assert.deepEqual(last.error, { line, message });
+    assert.deepEqual(last.error, { line, message, ...(hazard === undefined ? {} : { hazard }) });
     assert.ok(log.length <= MAX_STEPS + 1);
   });
 }

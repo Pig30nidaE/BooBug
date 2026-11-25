@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { Snapshot } from '../../interp/types.ts';
+import type { ManorWatch } from '../../state/manor-cue.ts';
 
 type Tab = 'variables' | 'stack' | 'heap';
 
@@ -7,6 +8,9 @@ export interface NotebookProps {
   snapshot: Snapshot;
   nextLine: number | null;
   hover: string | null;
+  watch: ManorWatch | null;
+  watchValue: number | undefined;
+  onWatch: (name: string) => void;
   onClose: () => void;
 }
 
@@ -15,7 +19,9 @@ function statusLabel(s: Snapshot): string {
   return s.status;
 }
 
-export function Notebook({ snapshot, nextLine, hover, onClose }: NotebookProps) {
+export function Notebook({
+  snapshot, nextLine, hover, watch, watchValue, onWatch, onClose,
+}: NotebookProps) {
   const [tab, setTab] = useState<Tab>('variables');
   const top = snapshot.frames[snapshot.frames.length - 1];
   const room = snapshot.status === 'terminated' ? 'exit' : `${top?.fn ?? 'main'}()`;
@@ -77,15 +83,27 @@ export function Notebook({ snapshot, nextLine, hover, onClose }: NotebookProps) 
           ) : (
             rows.map(([k, v]) => (
               <div key={k}>
-                <span>{k}</span>
+                {tab === 'variables' ? (
+                  <button type="button" aria-label={`Watch ${k}`}
+                    title={`Toggle watch for ${k}`}
+                    aria-pressed={watch?.fn === top?.fn && watch?.name === k}
+                    onClick={() => onWatch(k)}>
+                    {k}
+                  </button>
+                ) : <span>{k}</span>}
                 <span>{v}</span>
               </div>
             ))
           )}
         </div>
+        {watch !== null && (
+          <p className="hover-note" data-testid="watch">
+            {watch.fn}().{watch.name} = {watchValue ?? 'out of scope'}
+          </p>
+        )}
         {leaks.length > 0 && hover === null && (
           <div className="hover-note">
-            {leaks.length} block(s) never freed. Hover a ghost on the map for details.
+            {leaks.length} block(s) never freed. Hover a pile on the map for details.
           </div>
         )}
         {hover !== null && (

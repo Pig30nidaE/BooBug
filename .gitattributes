@@ -1,0 +1,2 @@
+# Preserve the original bytes of the notices supplied in the asset ZIPs.
+public/assets/manor-3d/licenses/*.txt -text

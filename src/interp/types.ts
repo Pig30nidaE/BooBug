@@ -36,6 +36,7 @@ export interface Program {
 export interface SourceError {
   line: number;
   message: string;
+  hazard?: 'double-free' | 'stack-overflow';
 }
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: SourceError };

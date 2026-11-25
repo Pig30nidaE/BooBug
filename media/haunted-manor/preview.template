@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BooBug Manor · Asset Preview</title>
+<style>
+  :root { color-scheme:dark; font:15px system-ui,sans-serif; color:#ecdfda; background:#17151e; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:32px clamp(14px,4vw,64px); }
+  main { max-width:1100px; margin:auto; }
+  header,.bar { display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap; }
+  header { margin-bottom:18px; }
+  h1 { margin:0; font:clamp(44px,8vw,86px)/.93 Georgia,serif; letter-spacing:-.065em; }
+  h1 em { color:#e7aa80; font-weight:400; }
+  small { display:block; color:#d0aab1; letter-spacing:.16em; font:12px ui-monospace,monospace; margin-bottom:12px; }
+  .stage { position:relative; border:1px solid #705368; padding:5px; background:#241c29; }
+  canvas { display:block; width:100%; height:auto; image-rendering:pixelated; }
+  .labels { position:absolute; inset:5px; pointer-events:none; font:11px ui-monospace,monospace; }
+  .labels span { position:absolute; transform:translateX(-50%); padding:3px 5px; background:#211a2b; color:#f4d7b9; white-space:nowrap; }
+  .labels [hidden] { display:none; }
+  .labels .record { transform:none; right:3%; top:8%; color:#ff9d8e; }
+  .bar { margin:14px 0; }
+  .controls { display:flex; flex-wrap:wrap; gap:6px; }
+  button { font:inherit; color:inherit; background:#2c2434; border:1px solid #534255; padding:6px 10px; }
+  button:hover, button:focus-visible { border-color:#e7aa80; }
+  button[aria-pressed=true] { color:#211a23; background:#efba8d; border-color:#efba8d; }
+  #status { margin:0; color:#d8b6bd; min-height:1.6em; }
+  .sheet { margin:36px 0 0; border-top:1px solid #705368; padding-top:18px; }
+  h2 { margin:0 0 15px; font:34px Georgia,serif; }
+  h3 { margin:22px 0 8px; font-size:14px; color:#e7aa80; }
+  .clips, .tiles { display:grid; gap:6px; }
+  .clips { grid-template-columns:repeat(auto-fit,minmax(112px,1fr)); }
+  .tiles { grid-template-columns:repeat(auto-fit,minmax(102px,1fr)); }
+  .clips button { padding:0 0 8px; }
+  .clips canvas { width:100%; margin-bottom:6px; background:#282136; }
+  .tiles figure { margin:0; text-align:center; background:#2a2232; padding:4px 0 8px; }
+  .tiles canvas { width:88px; max-width:100%; margin:auto; }
+  figcaption { color:#edcec1; font-size:12px; }
+  figcaption { overflow-wrap:anywhere; }
+  .story-grid { display:grid; grid-template-columns:minmax(0,2fr) minmax(220px,1fr); gap:12px; }
+  .story-notes { padding:14px; border:1px solid #705368; background:#251d2d; }
+  .story-notes pre { margin:12px 0 0; white-space:pre-wrap; color:#ffe0ac; }
+  #story-status { margin:0; color:#e7aa80; }
+  #story-menu { margin:12px 0; }
+  details { border-bottom:1px solid #534255; padding:8px 0; }
+  summary { cursor:pointer; padding:8px 0; color:#f4d7b9; }
+  details .clips, details .tiles { margin:8px 0 14px; }
+  .cue-list { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 12px; }
+  @media(max-width:650px) { .story-grid { grid-template-columns:1fr; } }
+  @media(max-width:650px) { .labels { font-size:8px; } .labels span { padding:1px 2px; } }
+</style>
+<main>
+  <header>
+    <div><small>BOOBUG / ART PREVIEW</small><h1>Haunted <em>Manor</em></h1></div>
+    <div class="controls" aria-label="장면">
+      <button data-mode="day" aria-pressed="true">낮 · 수정</button>
+      <button data-mode="night" aria-pressed="false">밤 · 탐색</button>
+    </div>
+  </header>
+  <div class="stage">
+    <canvas width="400" height="224" aria-label="판자 다리와 지하실이 있는 저택 단면"></canvas>
+    <div class="labels">
+      <span style="left:13%;top:32%">main()</span>
+      <span style="left:88%;top:32%">미호출 방</span>
+      <span style="left:29%;top:72%">NULL</span>
+      <span style="left:43%;top:72%">초기화 전</span>
+      <span style="left:58%;top:72%">해제 자국</span>
+      <span style="left:68%;top:78%" id="allocation">미해제</span>
+      <span style="left:80%;top:72%">줄 없는 판자</span>
+      <span class="record" hidden>● REC</span>
+    </div>
+  </div>
+  <div class="bar">
+    <div class="controls" aria-label="애니메이션">
+      <button data-action="addLine">줄 추가</button>
+      <button data-action="replaceLine">줄 수정</button>
+      <button data-action="removeLine">줄 삭제</button>
+      <button data-action="addFunction">방 추가</button>
+      <button data-action="skipLine">뛰어넘기</button>
+      <button data-action="freeAllocation">판자 회수</button>
+      <button data-action="reset">초기화</button>
+    </div>
+    <p id="status" aria-live="polite">낮 · 수정</p>
+  </div>
+  <section class="sheet" aria-labelledby="sheet-heading">
+    <h2 id="sheet-heading">새 에셋</h2>
+    <div class="clips" id="clip-board" aria-label="새 애니메이션 재생"></div>
+    <div id="asset-board"></div>
+  </section>
+  <section class="sheet" id="stories" aria-labelledby="scene-heading">
+    <h2 id="scene-heading">한 구덩이, 두 수정</h2>
+    <div class="story-grid">
+      <div class="stage">
+        <canvas id="story-canvas" width="400" height="224"
+          aria-label="같은 구덩이 앞에서 검사와 할당의 결과를 비교하는 장면"></canvas>
+      </div>
+      <div class="story-notes">
+        <p id="story-status" aria-live="polite">밧줄 끝에 판자가 없습니다.</p>
+        <pre id="story-code"></pre>
+      </div>
+    </div>
+    <div class="controls" id="story-menu" aria-label="수정 방식">
+      <button data-story="guard">NULL 검사 붙이기</button>
+      <button data-story="allocate">판자 할당하기</button>
+      <button data-story="reset">장면 초기화</button>
+    </div>
+  </section>
+  <section class="sheet" id="full-kit" aria-labelledby="kit-heading">
+    <h2 id="kit-heading">전체 에셋</h2>
+    <div id="kit-board"></div>
+  </section>
+</main>
+<script>
+/* MANOR_DATA */
+const audioSources = /* MANOR_AUDIO */;
+const canvas = document.querySelector('canvas');
+const ctx = canvas.getContext('2d');
+const status = document.querySelector('#status');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const record = document.querySelector('.record');
+const allocation = document.querySelector('#allocation');
+const storyCanvas = document.querySelector('#story-canvas');
+const storyCtx = storyCanvas.getContext('2d');
+storyCtx.imageSmoothingEnabled = false;
+const storyStatus = document.querySelector('#story-status');
+const storyCode = document.querySelector('#story-code');
+const texture = new Image();
+const actionNames = {
+  addLine:'새 판자 설치', replaceLine:'판자 교체', removeLine:'판자 제거',
+  addFunction:'새 함수 방', skipLine:'건너뛰기 착지', freeAllocation:'판자 회수 완료',
+};
+const sheets = {
+  '길과 방': [
+    ['tile/wall-day', '낮 벽'], ['tile/wall-night', '밤 벽'], ['tile/column', '기둥'],
+    ['tile/stairs', '계단'], ['tile/rail', '난간'], ['tile/bridge-center', '판자 다리'],
+    ['tile/floor-edge', '마루 끝'], ['door/locked', '잠긴 문'], ['door/exit', '출구'],
+  ],
+  '표식과 도구': [
+    ['prop/checkpoint', '중단점'], ['prop/resume', '복귀 지점'], ['prop/choice', '갈림길'],
+    ['prop/loop', '반복 길'], ['prop/memorial', '사고 묘비'], ['tool/detector', '탐지기'],
+    ['tool/chisel', '끌'], ['tool/reel', '밧줄 감개'], ['tool/saw', '목공 톱'],
+  ],
+  '메모리 함정': [
+    ['memory/array-end', '배열 끝'], ['memory/loose-rope', '끊긴 밧줄'],
+    ['memory/sunk-plank', '무너진 판자'], ['memory/overflow', '지하실 더미'],
+  ],
+};
+const shots = [
+  { label:'달리기', actor:'explorer-run', posterMs:80 },
+  { label:'급정지', cue:'stopAtBreakpoint', prop:'prop/checkpoint', posterMs:115 },
+  { label:'값 탐지', cue:'inspectValue', prop:'memory/allocated', posterMs:185 },
+  { label:'판자 올리기', cue:'allocationCreated', posterMs:260 },
+  { label:'수정 후 복귀', cue:'patchRebuild', posterMs:305 },
+  { label:'함정 추락', cue:'trapFall', prop:'memory/sunk-plank', posterMs:130 },
+];
+const shotViews = [];
+let story = null;
+let currentAudio = null;
+const initial = () => ({ plank:null, room:false, released:false, x:87 });
+let world = initial();
+let mode = 'day';
+let action;
+let started = 0;
+let epoch = 0;
+
+function sprite(key, x, y, opacity = 1) {
+  if (!key) return;
+  const {frame:f} = atlas.frames[key];
+  ctx.globalAlpha = opacity;
+  ctx.drawImage(texture, f.x, f.y, f.w, f.h, Math.round(x), Math.round(y), f.w, f.h);
+  ctx.globalAlpha = 1;
+}
+
+function clip(name, elapsed) {
+  const {frames,durationMs,loop} = motion.clips[name];
+  const total = durationMs.reduce((a,b) => a+b, 0);
+  let t = loop ? elapsed % total : Math.min(elapsed, total - 1);
+  for (let i = 0; i < frames.length; i++) {
+    if (t < durationMs[i]) return frames[i];
+    t -= durationMs[i];
+  }
+}
+
+function boardFrame(target, key, x, y, flip = false) {
+  if (!key) return;
+  const {frame:f} = atlas.frames[key];
+  if (flip) {
+    target.save();
+    target.translate(Math.round(x)+f.w, 0);
+    target.scale(-1, 1);
+    target.drawImage(texture, f.x, f.y, f.w, f.h, 0, Math.round(y), f.w, f.h);
+    target.restore();
+    return;
+  }
+  target.drawImage(texture, f.x, f.y, f.w, f.h, Math.round(x), Math.round(y), f.w, f.h);
+}
+
+function boardCanvas(width, height) {
+  const node = document.createElement('canvas');
+  node.width = width;
+  node.height = height;
+  node.setAttribute('aria-hidden', 'true');
+  const target = node.getContext('2d');
+  target.imageSmoothingEnabled = false;
+  return [node, target];
+}
+
+function buildBoard() {
+  const table = document.querySelector('#asset-board');
+  for (const [heading, items] of Object.entries(sheets)) {
+    const title = document.createElement('h3');
+    title.textContent = heading;
+    const row = document.createElement('div');
+    row.className = 'tiles';
+    for (const [key, name] of items) {
+      const figure = document.createElement('figure');
+      const [node, target] = boardCanvas(64, 66);
+      const {frame:f} = atlas.frames[key];
+      boardFrame(target, key, (64-f.w)/2, (66-f.h)/2);
+      const caption = document.createElement('figcaption');
+      caption.textContent = name;
+      figure.append(node, caption);
+      row.append(figure);
+    }
+    table.append(title, row);
+  }
+  for (const shot of shots) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    const [node, target] = boardCanvas(104, 72);
+    const view = { shot, target, time:null };
+    shotViews.push(view);
+    button.append(node, shot.label);
+    button.onclick = () => {
+      view.time = reduced.matches ? null : performance.now();
+      renderShot(view, reduced.matches ? 700 : 0);
+    };
+    document.querySelector('#clip-board').append(button);
+    renderShot(view, shot.posterMs);
+  }
+}
+
+function keyLabel(key) {
+  return key.split('/').at(-1).replaceAll('-', ' ');
+}
+
+function buildKit() {
+  const titles = {
+    scenery:'저택 조립', values:'값과 포인터', hazards:'함정과 종료',
+    interface:'화면과 수첩', tools:'부적과 도구', 'edit-motion':'편집 동작',
+    'runtime-motion':'실행 효과', 'cast-motion':'관리인과 일행',
+  };
+  const root = document.querySelector('#kit-board');
+  for (const [group, keys] of Object.entries(motion.gallery)) {
+    const details = document.createElement('details');
+    const heading = document.createElement('summary');
+    heading.textContent = titles[group];
+    const row = document.createElement('div');
+    row.className = group.endsWith('-motion') ? 'clips' : 'tiles';
+    for (const key of keys) {
+      if (motion.clips[key]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        const [node, target] = boardCanvas(104, 72);
+        const shot = motion.clips[key].frames[0].startsWith('fx/') ?
+          { key, loneEffect:true } : { key, actor:key };
+        const view = { shot, target, time:null };
+        shotViews.push(view);
+        button.append(node, keyLabel(key));
+        button.onclick = () => {
+          view.time = reduced.matches ? null : performance.now();
+          renderShot(view, reduced.matches ? 210 : 0);
+        };
+        row.append(button);
+        renderShot(view, 165);
+      } else {
+        const figure = document.createElement('figure');
+        const [node, target] = boardCanvas(88, 72);
+        const { frame:f } = atlas.frames[key];
+        boardFrame(target, key, (88-f.w)/2, (72-f.h)/2);
+        const caption = document.createElement('figcaption');
+        caption.textContent = keyLabel(key);
+        figure.append(node, caption);
+        row.append(figure);
+      }
+    }
+    details.append(heading, row);
+    root.append(details);
+  }
+  const details = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = '소리';
+  const buttons = document.createElement('div');
+  buttons.className = 'cue-list';
+  for (const name of Object.keys(motion.sound)) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = keyLabel(name);
+    button.dataset.sound = name;
+    button.onclick = () => {
+      currentAudio?.pause();
+      currentAudio = new Audio(audioSources[name]);
+      currentAudio.play().catch(() => {});
+    };
+    buttons.append(button);
+  }
+  const stop = document.createElement('button');
+  stop.type = 'button';
+  stop.textContent = '소리 끄기';
+  stop.onclick = () => currentAudio?.pause();
+  buttons.append(stop);
+  details.append(summary, buttons);
+  root.append(details);
+}
+
+function renderShot({shot, target}, elapsed) {
+  if (shot.loneEffect) {
+    target.clearRect(0, 0, 104, 72);
+    boardFrame(target, clip(shot.key, elapsed), 4, 0);
+    return;
+  }
+  const cue = motion.cues[shot.cue] || shot;
+  const falling = shot.cue === 'trapFall';
+  target.clearRect(0, 0, 104, 72);
+  boardFrame(target, 'tile/wood', 6, 59);
+  if (!falling) boardFrame(target, 'tile/wood', 30, 59);
+  boardFrame(target, 'tile/wood', 75, 59);
+  const contact = cue.contactMs || 0;
+  if (shot.prop) boardFrame(target, shot.prop, 52, 28);
+  if (cue.actor) {
+    const travel = shot.actor === 'explorer-run' ? 45 * Math.min(1, elapsed / 650) : 0;
+    const drop = falling ? Math.max(0, elapsed - contact) ** 2 / 3900 : 0;
+    boardFrame(target, clip(cue.actor, elapsed), 16 + travel, 17 + drop);
+  }
+  const effectTime = elapsed - contact;
+  if (cue.effect && effectTime >= 0 && effectTime < (cue.effect === 'dust' ? 260 : 480)) {
+    const [ax, ay] = motion.anchors[cue.effect === 'dust' ? 'fx' : 'expansionFx'];
+    const fxFloor = cue.effect === 'allocate' ? 50 : 59;
+    boardFrame(target, clip(cue.effect, effectTime), 52 - ax, fxFloor - ay);
+  }
+  if (cue.end && elapsed >= 375) boardFrame(target, cue.end, 39, 26);
+}
+
+function renderStory(now) {
+  const target = storyCtx;
+  const phase = !story ? 'initial' : now - story.started >= 1320 ? 'complete' :
+    now - story.started >= 450 ? 'rebuilding' : 'patch';
+  const time = story ? now - story.started : 0;
+  const guard = story?.kind === 'guard';
+  const done = phase === 'complete';
+  const progress = Math.max(0, Math.min(1, (time - 860) / 460));
+  if (storyCanvas.dataset.phase !== phase) {
+    storyCanvas.dataset.phase = phase;
+    storyStatus.textContent = {
+      initial:'밧줄 끝에 판자가 없습니다.',
+      patch:'부적을 붙입니다.',
+      rebuilding:'멈춘 자리에서 길이 바뀝니다.',
+      complete:guard ? '구덩이는 남고 위험한 길이 닫혔습니다.' :
+        '할당 성공. 새 판자가 길을 이었습니다.',
+    }[phase];
+    storyCode.textContent = phase === 'initial' ? '*p = 7;' : guard ?
+      'if (p == NULL) return;\n*p = 7;' :
+      'p = malloc(sizeof *p);\nif (p == NULL) return;\n*p = 7;';
+  }
+  boardFrame(target, 'map/night', 0, 0);
+  boardFrame(target, 'map/structure', 0, 0);
+  const connected = !guard && time >= 820;
+  boardFrame(target, connected ? 'memory/rope' : 'memory/loose-rope', 80, 126);
+  if (connected) {
+    for (const start of [108,132,156]) boardFrame(target,'tile/new',start,144);
+    boardFrame(target, 'pointer/rope-target', 108, 110);
+  } else {
+    boardFrame(target,'memory/null',112,139);
+  }
+  boardFrame(target, guard && time >= 820 ? 'door/sealed' : 'door/active',174,82);
+  boardFrame(target, guard && time >= 820 ? 'door/return' : 'door/active',25,82);
+  boardFrame(target,'door/exit',329,82);
+  boardFrame(target,'light/lantern-pool',57,89);
+  boardFrame(target,'tool/body-lantern',79,102);
+  if (phase === 'patch') {
+    boardFrame(target,clip('seal-apply',time),84,72);
+  } else if (phase === 'rebuilding') {
+    boardFrame(target,clip('reconstruct',time-450),91,97);
+    if (!guard && time >= 660) boardFrame(target,clip('allocate',time-660),88,115);
+  }
+  const x = 103 + Math.round((guard ? -53 : 89)*progress);
+  const name = phase === 'patch' ? 'seal' :
+    progress > 0 && !done ? 'explorer-walk' : 'explorer-idle';
+  const frame = clip(name, done ? 0 : time);
+  const torch = motion.torchTips[frame];
+  if (torch && (!guard || progress === 0)) {
+    boardFrame(target,'light/torch',x-22+torch[0],144-42+torch[1]-39);
+  }
+  const facingLeft = guard && progress > 0;
+  boardFrame(target,frame,x-(facingLeft ? 28 : 22),102,facingLeft);
+}
+
+function commit(name) {
+  if (name === 'addLine') world.plank = 'tile/new';
+  if (name === 'replaceLine') world.plank = 'tile/fixed';
+  if (name === 'removeLine') world.plank = null;
+  if (name === 'addFunction') world.room = true;
+  if (name === 'skipLine') world.x = 170;
+  if (name === 'freeAllocation') {
+    world.released = true;
+    allocation.textContent = '회수됨';
+  }
+  status.textContent = actionNames[name];
+}
+
+function render(now) {
+  const elapsed = now - started;
+  const kind = action?.name;
+  const jump = kind === 'skipLine';
+  const contact = jump ? motion.jumpLandMs : motion.editContactMs;
+  if (action && elapsed >= contact && !action.applied) {
+    commit(kind);
+    action.applied = true;
+  }
+  const night = mode === 'night';
+  let x = action?.x ?? world.x;
+  let foot = action?.foot ?? 144;
+  if (jump) {
+    const t = Math.min(1, Math.max(0, (elapsed - 90) / (contact - 90)));
+    x = 101 + 69 * (t*t*(3-2*t));
+    foot = 144 - 35 * Math.sin(Math.PI*t);
+  }
+  ctx.imageSmoothingEnabled = false;
+  sprite(night ? 'map/night' : 'map/day', 0, 0);
+  sprite('door/active', 26, 84);
+  sprite('door/dormant', 327, 84);
+  if (world.room) {
+    const settle = kind === 'addFunction' ? Math.max(0, 1 - (elapsed - contact) / 95) : 0;
+    sprite('room/active', 181, 72 - 8 * settle * settle);
+  }
+  sprite('prop/note', 41, 111);
+  sprite('prop/ribbon', 224, 109);
+  sprite('prop/salt', 252, 126);
+  sprite('map/structure', 0, 0);
+  sprite('tile/wood', 110, 144);
+  sprite(world.plank, 134, 144);
+  sprite('memory/rope', 82, 172);
+  sprite('memory/null', 94, 176);
+  sprite('memory/puddle', 147, 176);
+  sprite('memory/released', 207, 176);
+  sprite('memory/unlinked', 296, 176);
+  sprite(world.released ? 'memory/released' : 'memory/allocated', 246, 175);
+  const actor = jump ? (night ? 'explorer-jump' : 'jump') :
+    action ? 'work' : night ? 'explorer-idle' : 'idle';
+  const poseTime = action ? elapsed : reduced.matches ? 0 : now - epoch;
+  const frame = clip(actor, poseTime);
+  const tip = motion.torchTips[frame];
+  if (tip) sprite('light/torch', x - 22 + tip[0], foot - 42 + tip[1] - 39);
+  sprite(frame, x - 22, foot - 42);
+  if (action && elapsed >= contact && elapsed - contact < motion.fxLifeMs) {
+    const fx = motion.actions[kind].effect;
+    const tx = jump ? 170 : kind === 'addFunction' ? 222 :
+      kind === 'freeAllocation' ? 269 : 145;
+    sprite(clip(fx, elapsed - contact), tx - 35, (action.foot || 144) - 35);
+  }
+  if (action && elapsed >= contact + motion.fxLifeMs) {
+    action = undefined;
+    epoch = now;
+  }
+  for (const view of shotViews) {
+    if (view.time === null) continue;
+    const time = Math.max(0, now - view.time);
+    renderShot(view, time);
+    if (time >= 700) view.time = null;
+  }
+  if (story && storyCanvas.dataset.phase !== 'complete') renderStory(now);
+  requestAnimationFrame(render);
+}
+
+function play(name) {
+  if (name === 'reset') {
+    world = initial();
+    action = undefined;
+    allocation.textContent = '미해제';
+    status.textContent = mode === 'day' ? '낮 · 수정' : '밤 · 탐색';
+    return;
+  }
+  if (name === 'removeLine' || name === 'replaceLine') world.plank ??= 'tile/new';
+  if (name === 'freeAllocation') {
+    world.released = false;
+    allocation.textContent = '미해제';
+  }
+  if (name === 'addFunction') world.room = false;
+  if (reduced.matches) {
+    commit(name);
+    return;
+  }
+  const target = {
+    addLine:[119,144], replaceLine:[119,144], removeLine:[119,144],
+    addFunction:[192,144], skipLine:[101,144], freeAllocation:[245,198],
+  }[name];
+  started = performance.now();
+  action = { name, x:target[0], foot:target[1], applied:false };
+}
+
+document.querySelectorAll('[data-mode]').forEach(button => button.onclick = () => {
+  mode = button.dataset.mode;
+  record.hidden = mode !== 'night';
+  if (!action) status.textContent = button.textContent;
+  document.querySelectorAll('[data-mode]').forEach(other =>
+    other.setAttribute('aria-pressed', String(other === button)));
+});
+document.querySelectorAll('[data-action]').forEach(button => button.onclick = () => {
+  action = undefined;
+  play(button.dataset.action);
+});
+document.querySelectorAll('[data-story]').forEach(button => button.onclick = () => {
+  const kind = button.dataset.story;
+  story = kind === 'reset' ? null : {
+    kind, started: performance.now() - (reduced.matches ? 1320 : 0),
+  };
+  storyCanvas.dataset.phase = '';
+  renderStory(performance.now());
+});
+reduced.addEventListener('change', () => {
+  if (reduced.matches && action) {
+    commit(action.name);
+    action = undefined;
+  }
+  if (reduced.matches) {
+    for (const view of shotViews) {
+      if (view.time !== null) renderShot(view, 700);
+      view.time = null;
+    }
+    if (story && storyCanvas.dataset.phase !== 'complete') {
+      story.started = performance.now() - 1320;
+      renderStory(performance.now());
+    }
+  }
+});
+texture.onload = () => {
+  buildBoard();
+  buildKit();
+  renderStory(0);
+  canvas.dataset.ready = 'true';
+  epoch = performance.now();
+  requestAnimationFrame(render);
+};
+texture.src = /* MANOR_TEXTURE */;
+</script>

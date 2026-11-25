@@ -6,4 +6,5 @@ export default defineConfig({
   // bridgePlugin: the local clang + lldb-dap bridge (dev server only).
   plugins: [react(), bridgePlugin()],
   server: { host: '127.0.0.1' },
+  build: { rolldownOptions: { input: ['index.html', 'manor-assets.html'] } },
 });

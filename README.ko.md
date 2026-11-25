@@ -70,7 +70,7 @@ flowchart LR
 | 영역 | 선택 | 적용 |
 |---|---|---|
 | 앱 | React 19 + Vite 8, 웹 브라우저 | 저장소 루트. `pnpm build`는 정적 파일(`dist/`)을 만든다 |
-| 게임 | Phaser 4.2.1 (2.5D 아이소메트릭, `pixelArt: true`) | `src/game/`. 기존 Pixelbolt 스프라이트를 쓴다 |
+| 게임 | Three.js 0.187.0, Phaser 4.2.1 | 3D 저택과 2.5D 호출 맵. [에셋 라이선스](THIRD_PARTY_LICENSES.md) |
 | 에디터 | CodeMirror 6 (`@codemirror/lang-cpp`) | `src/panels/editor/`. 문법 색, 줄 번호, 실행 줄 강조 |
 | 실행 | 직접 짠 TypeScript C 해석기 (재귀 하강 파서, 명시적 호출 스택) | `src/interp/`. 단계마다 동결된 상태를 만든다 |
 | 되감기·이어서 실행 | 스냅샷 기록 | `src/state/`. 최대 10,000단계 |
@@ -160,14 +160,14 @@ pnpm dev                          # http://127.0.0.1:5173/
 - 되감은 곳에서 **Step**을 누르면 그 뒤 기록을 버리고 새로 이어 간다.
 - **Run 100 rewinds**는 되감기를 100번 해서 걸린 시간을 보여 준다.
 
-### 맵
+### 3D 저택
 
-| 그림 | 뜻 |
-|---|---|
-| 방 | 함수 하나. 실행 중인 방은 초록 이름표와 초록빛 바닥 |
-| 주민 | 실행 위치. 호출하면 복도를 따라 다음 방으로 걷는다 |
-| 무덤 | 해제되지 않은 `malloc` 블록. 할당한 함수의 방에 있다 |
-| 유령 | 종료 때까지 해제되지 않은 블록(누수). 마우스를 올리면 인스펙터에 블록 번호, 크기, 할당한 줄이 나온다 |
+- 저택을 클릭하고 `WASD` 또는 방향키로 걷는다. `Shift`는 달리기, `E`는 상호작용이다.
+- `Find a room`은 복도를 따라 함수 방으로 안내한다. 작업대를 조사하면 편집기에 함수 선언이 열린다.
+- `Follow execution`은 호출과 반환을 따라간다. 직접 움직이면 자유 탐험으로 돌아간다.
+- 정원 계단을 내려가면 묘지가 나온다. 무덤을 조사하면 할당 줄, 크기와 상태를 볼 수 있다.
+- 종료까지 남은 할당에는 유령이 나타난다. 되감으면 선택한 단계의 무덤이 복원된다.
+- `Call map`은 기존 2.5D 호출 맵을 연다.
 
 ### 예정 (workspace-tools)
 
@@ -179,21 +179,13 @@ pnpm dev                          # http://127.0.0.1:5173/
 - `.kiro/specs/workspace-tools/`, `.kiro/specs/interpreter-pointers/` — 다음 spec (예정)
 - `.kiro/specs/live-sync/`, `execution-state/`, `map-edit/`, `room-state/`, `replay-limit-notice/` — 옛 방향 기준. 근거로 쓰지 않는다
 - `CONTRIBUTING.md` — 부품별 폴더, 담당, 로컬 환경. 규칙은 README의 협업 규칙을 따른다
-- `.kiro/steering/` — Kiro가 읽는 안내. 늘: 제품, 기술, 구조, 결정, 팀 규칙. `dungeon-*.md`는 옛 방향이라 꺼 둠(manual)
-- `.kiro/hooks/` — Kiro hook. G1 main 보호, G7 force push 금지, 저장한 JS·TS 파일 Biome 검사, tsc 타입 검사(꺼 둠)
+- `.kiro/steering/` — Kiro가 읽는 안내. 늘: 제품, 기술, 구조, 결정, 팀 규칙
+- `.kiro/hooks/` — main 보호, force push 금지, 저장 시 Biome 검사, 작업 뒤 타입 검사·테스트·빌드
 - `.kiro` 폴더는 저장소 루트에 커밋한다. `.gitignore`하지 않는다 (K4)
-
-## 확인 중
-
-옛 방향(VSCodium 확장, 단독 Electron 앱, clang + LLDB)의 코드는 2026-11-24에 지웠다. 아래는 아직 정리하지 않은 옛 파일이다. 협업 규칙 검사에서 뺀다. (변경)
-
-| 파일 | 비고 |
-|---|---|
-| `examples/legacy/` | clang용 옛 C 예제. 새 해석기가 아직 지원하지 않는다. interpreter-pointers 이후 다시 살릴 후보 |
 
 ## 협업 규칙
 
-모든 PR에 적용한다. 자동 수정 '예'인 규칙은 작성자에게 묻지 않고 고칠 수 있다. `## 확인 중`의 파일은 검사에서 뺀다.
+모든 PR에 적용한다. 자동 수정 '예'인 규칙은 작성자에게 묻지 않고 고칠 수 있다.
 줄 끝에 "(제안)"이 붙은 규칙은 방향 변경으로 새로 제안한 것이다. 합의되면 표시를 지운다.
 줄 끝에 "(변경)"이 붙은 규칙은 2026-11-24 웹 방향 결정에 맞춰 바꾼 것이다. 리뷰가 끝나면 표시를 지운다.
 
@@ -203,7 +195,7 @@ pnpm dev                          # http://127.0.0.1:5173/
 
 ```
 package.json, pnpm-lock.yaml, tsconfig.json, vite.config.ts, index.html
-examples/        interp/(새 해석기로 도는 예제와 기대 결과), legacy/(아직 안 도는 옛 C 예제)
+examples/        interp/(해석기로 도는 예제와 기대 결과)
 public/assets/   Pixelbolt 스프라이트 아틀라스 (lantern-crypt.png, .atlas.json)
 src/
   interp/        해석기: parser.ts, interpreter.ts, types.ts (순수 TS)
@@ -263,7 +255,7 @@ import { selectLine } from '../state/index.ts'; // 에디터는 state의 선택�
 
 ### 도구 검사
 
-Biome과 tsc로 바로 잡는 규칙이다. 표에 없는 규칙은 PRoof 모델이 검사기를 만든다. 확인 결과는 Biome 2.6.8 기준이다. Biome 설정은 `biome.json`에 둔다(아직 없음). `## 확인 중` 파일과 `examples/`는 설정에서 뺀다.
+Biome과 tsc로 바로 잡는 규칙이다. 표에 없는 규칙은 PRoof 모델이 검사기를 만든다. 확인 결과는 Biome 2.6.8 기준이다. Biome 설정은 `biome.json`에 둔다(아직 없음). `examples/`는 설정에서 뺀다.
 
 | ID | 도구 규칙 | 기본 상태 | 확인 결과 |
 |---|---|---|---|

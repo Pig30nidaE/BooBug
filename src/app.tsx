@@ -1,6 +1,8 @@
 import {
   type DragEvent,
+  lazy,
   type ReactNode,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -21,11 +23,18 @@ import {
 } from './platform/local-files.ts';
 import { Explorer } from './panels/explorer/explorer.tsx';
 import { Notebook } from './panels/notebook/notebook.tsx';
-import { peekNextLine } from './interp/interpreter.ts';
-import type { MapScene } from './game/map-scene.ts';
+import { peekNextLine, peekNextStmt } from './interp/interpreter.ts';
 import { roomLinks } from './game/map-model.ts';
-import { MapView } from './game/map-view.tsx';
-import type { Session } from './state/session.ts';
+import { ManorPlay } from './game/manor-play.tsx';
+import { firstChangedLine, type Session } from './state/session.ts';
+import {
+  type ManorCue,
+  type ManorMapHandle,
+  type ManorWatch,
+  manorPatchCue,
+  manorStepCue,
+  watchedValue,
+} from './state/manor-cue.ts';
 import { actions, store } from './state/app-store.ts';
 import { openFileNotice } from './state/files/explorer-model.ts';
 import { computeDiagnostics } from './state/diagnostics.ts';
@@ -46,6 +55,8 @@ import { Rail, ResizeHandle, type RunControls, TopBar, useLayout } from './shell
 import { Timeline } from './panels/timeline/timeline.tsx';
 import { buildEvents, liveHeapBytes } from './state/timeline-events.ts';
 
+const MapView = lazy(async () => ({ default: (await import('./game/map-view.tsx')).MapView }));
+const GALLERY_URL = `${import.meta.env.BASE_URL}manor-assets.html`;
 const BENCH_COUNT = 100;
 const ZOOM_STEPS = [0.6, 0.75, 0.9, 1, 1.15, 1.3, 1.5];
 const NO_DIAGNOSTICS: readonly Diagnostic[] = [];
@@ -283,6 +294,7 @@ interface EditorPaneProps {
   notExecuted?: ReadonlySet<number> | null;
   values?: ValueView | null;
   runtimeError?: SourceError | null;
+  jumpTo?: { line: number; request: number } | null;
   onRequestClose(id: string | null): void;
 }
 
@@ -291,7 +303,7 @@ type PaneFactory = (props: Omit<EditorPaneProps, 'state' | 'file' | 'onRequestCl
 // Tabs, then the editor of the active tab.
 function EditorPane(props: EditorPaneProps) {
   const { state, file, highlightLine, highlightKind, extra, onRequestClose } = props;
-  const { notExecuted = null, values = null, runtimeError = null } = props;
+  const { notExecuted = null, values = null, runtimeError = null, jumpTo = null } = props;
   // Recomputed on every edit; cheap enough to need no debounce (well within 500 ms).
   // Files run by clang + lldb-dap show clang's own messages, not the TS interpreter's.
   const nativeMode = state.session?.native === true || (state.native.available && state.sourceError !== null && state.session === null);
@@ -353,6 +365,7 @@ function EditorPane(props: EditorPaneProps) {
           notExecuted={notExecuted}
           breakpoints={state.breakpoints}
           values={values}
+          jumpTo={jumpTo}
           onToggleBreakpoint={actions.toggleBreakpoint}
           onLineEdits={actions.applyLineEdits}
           onChange={actions.editOpenFile}
@@ -465,10 +478,17 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const [bench, setBench] = useState<RewindBench | null>(null);
   const [zoomIndex, setZoomIndex] = useState(ZOOM_STEPS.indexOf(1));
   const [hover, setHover] = useState<string | null>(null);
+  // Manor (3D walk-through) or the call map (Phaser). Both show the same snapshot.
+  const [view, setView] = useState<'manor' | 'map'>('manor');
+  const [cue, setCue] = useState<ManorCue | null>(null);
+  const [muted, setMuted] = useState(true);
+  const [watch, setWatch] = useState<ManorWatch | null>(null);
+  const [jump, setJump] = useState<{ fn: string; line?: number; request: number } | null>(null);
+  const manorHandle = useRef<Pick<ManorMapHandle, 'resetView' | 'showSnapshot'> | null>(null);
   const rooms = useMemo(() => session.program.functions.map((fn) => fn.name), [session.program]);
   const links = useMemo(() => roomLinks(session.program), [session.program]);
   const rewindStart = useRef<number | null>(null);
-  const scene = useRef<MapScene | null>(null);
+  const scene = useRef<ManorMapHandle | null>(null);
   const upper = useRef<HTMLDivElement>(null);
   const bench_ = useRef<HTMLDivElement>(null);
   const dragStart = useRef(0);
@@ -506,6 +526,26 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     return range === null ? null : { vars: topFrame.vars, ...range };
   }, [current, topFrame, session.program, lineCount]);
   const hasBreakpoints = state.breakpoints.size > 0;
+  const visited = useMemo(() => {
+    const names = new Set<string>();
+    for (let i = 0; i <= session.selected; i += 1) {
+      for (const f of session.log[i].frames) names.add(f.fn);
+    }
+    return names;
+  }, [session.log, session.selected]);
+  const manorMode = dirty || current.step === 0 ? 'day' : 'night';
+  const atBreakpoint = !dirty && nextLine !== null && state.breakpoints.has(nextLine);
+  const watchValue = watchedValue(current, watch);
+  const watchInRoom = watch?.fn === topFn && watchValue !== undefined;
+  const statement = session.native ? undefined : peekNextStmt(current, session.program);
+  const route = statement?.kind === 'if' ? 'choice' : statement?.kind === 'while' ? 'loop' : null;
+  const patchState = sourceError !== null ? 'rejected' : dirty ? 'proposed' : null;
+  const jumpLine = jump?.line
+    ?? session.program.functions.find((fn) => fn.name === jump?.fn)?.line;
+  const jumpTo = jump === null || jumpLine === undefined ? null : { line: jumpLine, request: jump.request };
+
+  // An edit drops the last cue: the map shows the proposed patch instead.
+  useEffect(() => setCue(null), [editorText]);
 
   const onDrawn = useCallback(() => {
     if (rewindStart.current === null) return;
@@ -513,18 +553,93 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     rewindStart.current = null;
   }, []);
 
-  const onScene = useCallback((created: MapScene | null) => {
+  const onScene = useCallback((created: ManorMapHandle | null) => {
     scene.current = created;
   }, []);
+  const onManorReady = useCallback((handle: typeof manorHandle.current) => {
+    manorHandle.current = handle;
+  }, []);
+  const { onToggle } = frame;
+  const showPanel = useCallback(
+    (name: PanelName) => {
+      if (layout[name]) return;
+      onToggle(name);
+    },
+    [layout, onToggle],
+  );
+  const onManorSource = useCallback(
+    (fn: string, line?: number) => {
+      setJump((previous) => ({ fn, line, request: (previous?.request ?? 0) + 1 }));
+      showPanel('code');
+    },
+    [showPanel],
+  );
+  const onManorInspect = useCallback(
+    (value: string) => {
+      setHover(value);
+      showPanel('inspector');
+    },
+    [showPanel],
+  );
 
   function rewindTo(step: number): void {
+    setCue(null);
     rewindStart.current = performance.now();
     actions.select(step);
   }
 
+  function stoppedAtBreakpoint(after: Session | null): boolean {
+    if (after === null || dirty) return false;
+    const line = peekNextLine(after.log[after.selected], after.program);
+    return typeof line === 'number' && state.breakpoints.has(line);
+  }
+
+  function onStep(): void {
+    const before = current;
+    actions.stepOver();
+    const after = store.getState().session;
+    if (after === null) return;
+    setCue(
+      stoppedAtBreakpoint(after)
+        ? { kind: 'breakpoint' }
+        : manorStepCue(before, after.log[after.selected], after.program, watch),
+    );
+  }
+
+  function onRun(): void {
+    if (hasBreakpoints) actions.continueRun();
+    else actions.runToEnd();
+    setCue(stoppedAtBreakpoint(store.getState().session) ? { kind: 'breakpoint' } : null);
+  }
+
+  function onReset(): void {
+    actions.reset();
+    setJump(null);
+    setCue(store.getState().sourceError !== null ? { kind: 'patch-rejected' } : null);
+  }
+
+  function onResume(): void {
+    const before = session;
+    actions.resumeWithEdits();
+    const after = store.getState();
+    setJump(null);
+    if (after.sourceError !== null) {
+      setCue({ kind: 'patch-rejected' });
+      return;
+    }
+    const accepted = after.session;
+    const line = accepted === null ? null : firstChangedLine(before.source, accepted.source);
+    setCue(
+      accepted === null || line === null
+        ? null
+        : manorPatchCue(before.program, accepted.program, line, topFn),
+    );
+  }
+
   function onBench(): void {
-    const target = scene.current;
+    const target = view === 'manor' ? manorHandle.current : scene.current;
     if (target === null) return;
+    setCue(null);
     setBench(actions.benchmarkRewinds((s) => target.showSnapshot(s), BENCH_COUNT));
     const after = store.getState().session;
     if (after !== null) target.showSnapshot(after.log[after.selected]);
@@ -535,11 +650,11 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     canStepBack: session.selected > 0,
     dirty,
     // With breakpoints, RUN stops at the next one (Continue).
-    onRun: hasBreakpoints ? actions.continueRun : actions.runToEnd,
+    onRun,
     runLabel: hasBreakpoints ? 'Continue to the next breakpoint' : 'Run to end',
-    onStep: actions.stepOver,
+    onStep,
     onStepBack: () => rewindTo(session.selected - 1),
-    onResume: actions.resumeWithEdits,
+    onResume,
   };
 
   // Sizes are clamped to the room there is now, so a smaller window never hides the map.
@@ -552,7 +667,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     <Frame
       frame={frame}
       available={ALL_PANELS}
-      topbar={<TopBar fileName={file.name} run={run} onReset={actions.reset} />}
+      topbar={<TopBar fileName={file.name} run={run} onReset={onReset} />}
     >
       <div className="workbench" ref={bench_}>
         <div className="upper" ref={upper}>
@@ -560,14 +675,48 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
             <div className="stage-head">
               <div className="group">
                 <span className="live-dot" />
-                <span className="stage-title">Dungeon stage // 2.5D crypt</span>
+                <span className="stage-title">Haunted manor</span>
                 <span className="chip">
                   {current.status === 'terminated' ? 'exit' : `${topFn}()`} · line{' '}
                   {highlightLine ?? '—'}
                 </span>
               </div>
               <div className="group">
-                <span className="chip plain">ISOMETRIC · 2:1</span>
+                <button
+                  type="button"
+                  className="btn-chip"
+                  onClick={() => {
+                    setView(view === 'manor' ? 'map' : 'manor');
+                    setHover(null);
+                  }}
+                >
+                  {view === 'manor' ? 'Call map' : 'Explore manor'}
+                </button>
+                {view === 'map' && (
+                  <>
+                    <a className="asset-gallery-link" href={GALLERY_URL} target="_blank" rel="noopener">
+                      Asset gallery
+                    </a>
+                    <span className="chip plain">{manorMode === 'day' ? 'Day' : 'Night'}</span>
+                    <div className="zoom" aria-label="Map rooms">
+                      <button type="button" aria-label="Pan map left" onClick={() => scene.current?.pan(-1)}>
+                        ‹
+                      </button>
+                      <button type="button" aria-label="Pan map right" onClick={() => scene.current?.pan(1)}>
+                        ›
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-chip"
+                      aria-label="Manor sound"
+                      aria-pressed={!muted}
+                      onClick={() => setMuted((value) => !value)}
+                    >
+                      Sound {muted ? 'off' : 'on'}
+                    </button>
+                  </>
+                )}
                 <div className="zoom">
                   <button
                     type="button"
@@ -589,25 +738,52 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   type="button"
                   className="btn-icon boxed"
                   title="Reset view"
-                  onClick={() => setZoomIndex(ZOOM_STEPS.indexOf(1))}
+                  onClick={() => {
+                    if (view === 'map') scene.current?.resetView();
+                    else manorHandle.current?.resetView();
+                    setZoomIndex(ZOOM_STEPS.indexOf(1));
+                  }}
                 >
                   ⌖
                 </button>
               </div>
             </div>
 
-            <div className="stage-canvas">
-              <div className="glow purple" />
-              <div className="glow green" />
-              <MapView
-                rooms={rooms}
-                links={links}
-                snapshot={current}
-                zoom={ZOOM_STEPS[zoomIndex]}
-                onDrawn={onDrawn}
-                onScene={onScene}
-                onHover={setHover}
-              />
+            <div className="stage-canvas manor-stage">
+              <div className="manor-map-frame">
+              {view === 'manor' ? (
+                <ManorPlay
+                  rooms={rooms}
+                  snapshot={current}
+                  mode={manorMode}
+                  zoom={ZOOM_STEPS[zoomIndex]}
+                  onDrawn={onDrawn}
+                  onReady={onManorReady}
+                  onSource={onManorSource}
+                  onInspect={onManorInspect}
+                  onFallback={() => setView('map')}
+                />
+              ) : (
+                <Suspense fallback={<p className="manor-loading" role="status">Opening the call map…</p>}>
+                  <MapView
+                    rooms={rooms}
+                    links={links}
+                    visited={visited}
+                    snapshot={current}
+                    cue={cue}
+                    mode={manorMode}
+                    muted={muted}
+                    patchState={patchState}
+                    atBreakpoint={atBreakpoint}
+                    watching={watchInRoom}
+                    route={route}
+                    zoom={ZOOM_STEPS[zoomIndex]}
+                    onDrawn={onDrawn}
+                    onScene={onScene}
+                    onHover={setHover}
+                  />
+                </Suspense>
+              )}
 
               <div className="toasts">
                 {shownError !== null && (
@@ -628,19 +804,26 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                 )}
               </div>
 
-              <div className="legend">
-                <div>
-                  <span className="dot green" />
-                  Green room: the function running now
+              {view === 'map' && (
+                <div className="legend">
+                  <div>
+                    <span className="dot green" />
+                    Lit room: the function running now
+                  </div>
+                  <div>
+                    <span className="dot purple" />
+                    Planks: allocated memory
+                  </div>
+                  <div>
+                    <span className="dot" />
+                    Outline: released memory
+                  </div>
+                  <div>
+                    <span className="dot orange" />
+                    Loose pile: a block still allocated at exit
+                  </div>
                 </div>
-                <div>
-                  <span className="dot purple" />
-                  Grave: a live malloc block
-                </div>
-                <div>
-                  <span className="dot orange" />
-                  Ghost: a block never freed at exit
-                </div>
+              )}
               </div>
 
               {layout.inspector && (
@@ -648,6 +831,11 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   snapshot={current}
                   nextLine={nextLine}
                   hover={hover}
+                  watch={watch}
+                  watchValue={watchValue}
+                  onWatch={(name) =>
+                    setWatch(watch?.fn === topFn && watch.name === name ? null : { fn: topFn, name })
+                  }
                   onClose={() => frame.onToggle('inspector')}
                 />
               )}
@@ -673,6 +861,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   notExecuted,
                   values,
                   runtimeError,
+                  jumpTo,
                   extra: (
                     <>
                       <span className="badge cyan" title={session.native ? 'Compiled by clang, recorded with lldb-dap' : 'Built-in TypeScript interpreter'}>

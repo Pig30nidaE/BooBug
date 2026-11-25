@@ -403,6 +403,12 @@ button:disabled {
   color: var(--muted);
 }
 
+.asset-gallery-link {
+  color: var(--text);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
 .zoom {
   display: flex;
   align-items: center;
@@ -432,9 +438,22 @@ button:disabled {
   overflow: hidden;
   background: var(--stage);
 }
-.stage-canvas .map {
+.manor-stage {
+  display: flex;
+}
+.manor-map-frame {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+.manor-map-frame .map {
   position: absolute;
   inset: 0;
+}
+.manor-stage::before {
+  display: none;
 }
 .stage-canvas::before {
   content: '';
@@ -556,6 +575,12 @@ button:disabled {
   backdrop-filter: blur(12px);
   border: 1px solid var(--line);
   box-shadow: 0 20px 48px rgba(0, 0, 0, 0.6);
+}
+.kv button {
+  color: var(--green);
+}
+.kv button[aria-pressed='true'] {
+  color: #e2b6ff;
 }
 .insp-head {
   height: 32px;

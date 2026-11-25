@@ -135,6 +135,9 @@ export interface EditorProps {
   notExecuted: ReadonlySet<number> | null;
   breakpoints: ReadonlySet<number>;
   values: ValueView | null;
+  // A request to put the cursor on a line and focus the editor (a room clicked in the manor).
+  // A new request number moves there again even when the line is the same.
+  jumpTo?: { line: number; request: number } | null;
   onToggleBreakpoint: (line: number) => void;
   // Line-level summary of each edit, so the store can move breakpoints (A1: no CM types).
   onLineEdits: (edits: LineEdit[]) => void;
@@ -268,6 +271,15 @@ export function Editor(props: EditorProps) {
       current.dispatch({ effects: EditorView.scrollIntoView(pos, { y: 'nearest' }) });
     }
   }, [fileId, highlightLine, highlightKind]);
+
+  const jumpTo = props.jumpTo ?? null;
+  useEffect(() => {
+    const current = view.current;
+    if (current === null || jumpTo === null || jumpTo.line > current.state.doc.lines) return;
+    const anchor = current.state.doc.line(jumpTo.line).from;
+    current.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) });
+    current.focus();
+  }, [fileId, jumpTo]);
 
   return <div className="editor" ref={host} />;
 }
