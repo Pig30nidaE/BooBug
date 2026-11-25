@@ -63,3 +63,12 @@ test('a parse error on reset is kept as sourceError and the session stays', () =
   });
   assert.equal(store.getState().session, before);
 });
+
+test('saveOpenFile marks the open file as saved', () => {
+  const { store, actions } = fresh();
+  actions.editOpenFile(`${EXAMPLE_SOURCE}// note\n`);
+  actions.saveOpenFile();
+  const file = openFile(store.getState());
+  assert.equal(file?.savedText, `${EXAMPLE_SOURCE}// note\n`);
+  assert.equal(file?.text, file?.savedText);
+});

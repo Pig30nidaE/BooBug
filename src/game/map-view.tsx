@@ -72,5 +72,14 @@ export function MapView(props: MapViewProps) {
   }, [snapshot, onDrawn]);
 
   if (failed) return <p className="map-failed">Map failed to start</p>;
-  return <div className="map" ref={host} />;
+  // Phaser blocks the default of pointerdown, so move focus here ourselves. This keeps
+  // editor-only shortcuts (Mod+S and others) from firing after the user clicks the map.
+  return (
+    <div
+      className="map"
+      ref={host}
+      tabIndex={-1}
+      onPointerDownCapture={() => host.current?.focus({ preventScroll: true })}
+    />
+  );
 }

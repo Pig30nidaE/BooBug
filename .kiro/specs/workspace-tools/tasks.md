@@ -68,21 +68,21 @@
     - 확인: `pnpm test && pnpm typecheck && pnpm build`. `git status`에 `dist/`나 다른 lockfile이 없다(G8).
     - _Requirements: 11.4, 11.5, 11.7_
 
-- [ ] 2. 에디터 기본 편집과 단축키 (목록 A 확인, `Mod+S`)
-  - [ ] 2.1 들여쓰기, 괄호, 주석, 찾기, 현재 줄, 되돌리기 설정과 목록 A 확인
+- [x] 2. 에디터 기본 편집과 단축키 (목록 A 확인, `Mod+S`)
+  - [x] 2.1 들여쓰기, 괄호, 주석, 찾기, 현재 줄, 되돌리기 설정과 목록 A 확인
     - `src/panels/editor/editor.tsx`에서 `basicSetup`이 이미 켠 기능(`indentOnInput`, `closeBrackets`, `bracketMatching`, `highlightActiveLine`, `history`, 검색 keymap, `Mod-/` 주석 토글, 접기, 다중 커서, 줄 이동·복사·삭제 등)을 확인하고, 빠진 것만 `codemirror`, `@codemirror/state`, `@codemirror/view`, `@codemirror/language`의 export로 채운다. `indentUnit.of('  ')`로 들여쓰기를 2칸으로 맞춘다. 목록 A의 키는 다시 바인딩하지 않는다.
     - 파일 헤더(파일 이름 표시)는 작업 3에서 한다. 이번에는 만들지 않는다.
     - 확인: 브라우저 수동 확인. `{` 뒤 Enter에서 다음 줄이 2칸 들여쓰기됨, 괄호 옆 캐럿에서 짝 괄호 강조, `(` `{` `[` `"` 입력 시 닫는 문자 자동 삽입, 캐럿 줄 강조. 요구사항 4 기준 28 표의 목록 A 키를 하나씩 눌러 동작을 확인한다(`Mod+Z`/`Mod+Y`, `Mod+/`, `Alt+Shift+A`, `Mod+F`, `Mod+G`/`Mod+Shift+G`/`F3`, `Mod+D`, `Mod+Shift+L`, `Mod+Alt+G`, `Alt+Up/Down`, `Shift+Alt+Up/Down`, `Mod+Shift+K`, `Tab`/`Mod+]`/`Mod+[`, `Mod+Shift+\`, `Mod+Alt+Up/Down`, 접기·펼치기, `Esc` 뒤 `Tab`). macOS와 Windows·Linux에서 확인하고 안 되는 키가 있으면 PR 설명에 적는다. `pnpm test`, `pnpm typecheck`.
     - _Requirements: 4.1, 4.2, 4.14, 4.15, 4.16, 4.17, 4.18, 4.28_
 
-  - [ ] 2.2 단축키 목록과 `Mod+S` 저장
+  - [x] 2.2 단축키 목록과 `Mod+S` 저장
     - `src/state/shortcut-list.ts`에 `EDITOR_SHORTCUTS`(`{ group: 'A' | 'B', action, keys }[]`)를 만든다. 목록 A와 B 전부를 담고 CodeMirror를 import하지 않는다. 도움말(작업 12)이 같은 목록을 읽는다.
     - 스토어에 `saveOpenFile` 액션을 더한다. 이번 작업에서는 열린 파일의 `savedText`를 현재 텍스트로 바꾸는 것까지 한다. 디스크 쓰기와 IndexedDB 쓰기는 작업 3에서 이 액션에 이어 붙인다.
     - `src/panels/editor/editor-keymap.ts`에 `Prec.high(keymap.of([...]))`로 `Mod-s` 바인딩을 만든다. 핸들러는 `actions.saveOpenFile()`을 부르고 `true`를 돌려 `preventDefault`가 되게 한다. 이 확장은 에디터 안에만 붙으므로 에디터에 포커스가 없을 때는 불리지 않는다. 목록 B의 나머지 키는 작업 3(`Mod-Alt-n`, `Mod-Alt-w`, `Mod-Alt-o`)과 작업 5(`Mod-Alt-b`)에서 이 파일에 더한다.
     - 확인: `pnpm test`에 단위 테스트 추가(`EDITOR_SHORTCUTS`에 같은 키가 두 번 없음, 목록 B 다섯 키가 모두 있음, `saveOpenFile`이 `savedText`를 바꿈). 브라우저에서 에디터에 포커스를 두고 `Mod+S`를 눌러도 브라우저 "페이지 저장"이 열리지 않고, 에디터 밖(예: 맵)을 클릭한 뒤 `Mod+S`는 브라우저 기본 동작이 일어난다. 마우스를 에디터 위에 올리기만 하면 `Mod+S`가 앱에 먹히지 않는다. `pnpm typecheck`.
     - _Requirements: 4.29, 4.30, 4.32_
 
-  - [ ] 2.3 커밋
+  - [x] 2.3 커밋
     - 체크박스를 `[x]`로 바꾸고 `feat(editor): add basic editing behaviors and save shortcut`으로 커밋한다. `src/state/` 변경이 있으므로 PR 제목은 `[계약]`으로 시작한다.
     - 확인: `pnpm test && pnpm typecheck && pnpm build`.
     - _Requirements: 11.4, 11.5, 11.7_

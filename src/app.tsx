@@ -318,6 +318,7 @@ function Workbench({ state, session, file }: WorkbenchProps) {
                       highlightLine={highlightLine}
                       highlightKind={runtimeError !== null ? 'error' : 'next'}
                       onChange={actions.editOpenFile}
+                      onSave={actions.saveOpenFile}
                     />
                   </div>
                   <div className="regs">

@@ -1,10 +1,11 @@
 import { cpp } from '@codemirror/lang-cpp';
-import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
-import { type Extension, StateEffect, StateField } from '@codemirror/state';
+import { HighlightStyle, indentUnit, syntaxHighlighting } from '@codemirror/language';
+import { EditorState, type Extension, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { basicSetup } from 'codemirror';
 import { useEffect, useRef } from 'react';
+import { type EditorCommands, editorKeymap } from './editor-keymap.ts';
 
 export type HighlightKind = 'next' | 'error';
 
@@ -83,21 +84,29 @@ export interface EditorProps {
   highlightLine: number | null;
   highlightKind: HighlightKind;
   onChange: (text: string) => void;
+  onSave: () => void;
 }
 
-export function Editor({ initialText, highlightLine, highlightKind, onChange }: EditorProps) {
+export function Editor(props: EditorProps) {
+  const { initialText, highlightLine, highlightKind, onChange, onSave } = props;
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const onSaveRef = useRef(onSave);
+  onSaveRef.current = onSave;
 
   useEffect(() => {
     if (host.current === null) return undefined;
+    const commands: EditorCommands = { save: () => onSaveRef.current() };
     const created = new EditorView({
       parent: host.current,
       doc: initialText,
       extensions: [
+        editorKeymap(commands),
         basicSetup,
+        indentUnit.of('  '),
+        EditorState.tabSize.of(2),
         cpp(),
         syntaxHighlighting(CRYPT_HIGHLIGHT),
         highlightField,

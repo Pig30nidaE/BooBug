@@ -12,6 +12,8 @@ export interface SessionActions {
   resumeWithEdits(): void;
   select(step: number): void;
   editOpenFile(text: string): void;
+  // Marks the open file as saved. Disk and IndexedDB writes are added in workspace-tools task 3.
+  saveOpenFile(): void;
   benchmarkRewinds(show: (s: Snapshot) => void, count: number): RewindBench | null;
 }
 
@@ -67,6 +69,14 @@ export function createSessionActions(
         const file = openFile(state);
         if (file === null || file.readOnly || file.text === text) return state;
         const files = state.files.map((f) => (f.id === file.id ? { ...f, text } : f));
+        return { ...state, files };
+      });
+    },
+    saveOpenFile() {
+      target.update((state) => {
+        const file = openFile(state);
+        if (file === null || file.text === file.savedText) return state;
+        const files = state.files.map((f) => (f.id === file.id ? { ...f, savedText: f.text } : f));
         return { ...state, files };
       });
     },
