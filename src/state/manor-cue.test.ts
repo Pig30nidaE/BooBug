@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { EXAMPLE_SOURCE } from '../example-program.ts';
 import { leakedBlocks, peekNextLine, runLog } from '../interp/interpreter.ts';
 import { parseProgram } from '../interp/parser.ts';
-import { createController } from '../session.ts';
+import { createController } from './session.ts';
 import { manorPatchCue, manorStepCue, watchedValue } from './manor-cue.ts';
 
 test('manor cues follow adjacent call and memory transitions', () => {

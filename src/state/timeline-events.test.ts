@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { EXAMPLE_SOURCE } from './example-program.ts';
-import { runLog } from './interp/interpreter.ts';
-import { parseProgram } from './interp/parser.ts';
+import { EXAMPLE_SOURCE } from '../example-program.ts';
+import { runLog } from '../interp/interpreter.ts';
+import { parseProgram } from '../interp/parser.ts';
 import { buildEvents, liveHeapBytes } from './timeline-events.ts';
 
 const parsed = parseProgram(EXAMPLE_SOURCE);

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fc from 'fast-check';
-import { EXAMPLE_SOURCE } from './example-program.ts';
-import { initialSnapshot, runLog, step, validateSnapshot } from './interp/interpreter.ts';
-import { parseProgram } from './interp/parser.ts';
-import type { Program, Snapshot } from './interp/types.ts';
+import { EXAMPLE_SOURCE } from '../example-program.ts';
+import { initialSnapshot, runLog, step, validateSnapshot } from '../interp/interpreter.ts';
+import { parseProgram } from '../interp/parser.ts';
+import type { Program, Snapshot } from '../interp/types.ts';
 import { createController, firstChangedLine, type Session } from './session.ts';
-import { editPairArb, sourceArb } from './test-support/mutate-source.ts';
+import { editPairArb, sourceArb } from '../test-support/mutate-source.ts';
 
 const RUNS = { numRuns: 100 };
 const ctrl = createController();
@@ -330,4 +330,34 @@ test('Property 11: resume and reset with unparsable source return errors only', 
     }),
     RUNS,
   );
+});
+
+test('#include and #pragma lines are skipped when running, line numbers stay', () => {
+  const ctrl = createController();
+  const source = '#include <stdio.h>\n#pragma once\nint main() {\n  int x = ;\n  return 0;\n}\n';
+  const broken = ctrl.createSession(source);
+  assert.equal(broken.ok, false);
+  if (!broken.ok) assert.equal(broken.error.line, 4);
+  const fixed = ctrl.createSession(source.replace('int x = ;', 'int x = 1;'));
+  assert.ok(fixed.ok);
+  if (fixed.ok) assert.equal(fixed.value.source.startsWith('#include'), true);
+});
+
+test('block comments are skipped when running, line numbers stay', () => {
+  const ctrl = createController();
+  const source =
+    '/* game.c: main loop.\n * Notes: v1.2 */\nint main() { /* start */\n  int x = 1; // ok: fine.\n  return x;\n}\n';
+  const created = ctrl.createSession(source);
+  assert.ok(created.ok);
+  const broken = ctrl.createSession(`${source}/* tail\nint y = ;\n*/\nint f( {\n`);
+  assert.equal(broken.ok, false);
+  if (!broken.ok) assert.equal(broken.error.line, 10);
+});
+
+test('blank lines and block comments above #include keep later line numbers', () => {
+  const ctrl = createController();
+  const source = '/* a\n * b\n */\n\n#include <stdio.h>\n\nint main() {\n  int x = ;\n  return 0;\n}\n';
+  const broken = ctrl.createSession(source);
+  assert.equal(broken.ok, false);
+  if (!broken.ok) assert.equal(broken.error.line, 8);
 });

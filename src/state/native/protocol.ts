@@ -1,0 +1,82 @@
+// What the browser and the local bridge server (server/bridge/) exchange to run real C with
+// clang and lldb-dap. Plain data only, so state/ stays free of Node and DOM (A1).
+
+export interface NativeFile {
+  // Path inside the project, '/'-separated ("src/main.c").
+  readonly path: string;
+  readonly text: string;
+}
+
+export interface NativeRunRequest {
+  // The file to compile and run; it must define main.
+  readonly main: NativeFile;
+  // Other project files (headers and sources) so #include "x.h" resolves.
+  readonly files: readonly NativeFile[];
+  readonly stdin: string;
+  readonly maxSteps?: number;
+}
+
+export interface NativeValue {
+  readonly text: string;
+  // Integer value when the variable holds one (int, char, long, pointer as address), else null.
+  readonly num: number | null;
+  readonly type: string;
+}
+
+export interface NativeFrame {
+  readonly fn: string;
+  // Project path of the file this frame is in (the main file, or a header).
+  readonly file: string;
+  // The line this frame is at (the top frame: the line about to run).
+  readonly line: number;
+  readonly vars: Readonly<Record<string, NativeValue>>;
+}
+
+export interface NativeHeapEvent {
+  readonly kind: 'alloc' | 'free';
+  // Address as hex text ("0x6000...").
+  readonly ptr: string;
+  readonly size: number;
+  readonly line: number;
+}
+
+export interface NativeStep {
+  // Frames bottom-first (main first). Only frames in the user's files.
+  readonly frames: readonly NativeFrame[];
+  // Heap events that happened while reaching this step.
+  readonly heap: readonly NativeHeapEvent[];
+  // Program output printed while reaching this step.
+  readonly output: string;
+}
+
+export interface NativeDiagnostic {
+  readonly line: number;
+  readonly column: number;
+  readonly severity: 'error' | 'warning';
+  readonly message: string;
+}
+
+export interface NativeEnd {
+  readonly status: 'terminated' | 'error';
+  readonly exitCode: number | null;
+  // Why it stopped with an error (crash description, step limit).
+  readonly message: string | null;
+  readonly line: number | null;
+}
+
+export type NativeRunResult =
+  | { readonly ok: false; readonly stage: 'compile'; readonly diagnostics: readonly NativeDiagnostic[]; readonly message: string }
+  | { readonly ok: false; readonly stage: 'bridge'; readonly message: string }
+  | {
+      readonly ok: true;
+      readonly steps: readonly NativeStep[];
+      readonly end: NativeEnd;
+      // Compiler warnings on the main file.
+      readonly warnings: readonly NativeDiagnostic[];
+      readonly ms: number;
+    };
+
+export interface NativeHealth {
+  readonly clang: string | null;
+  readonly lldbDap: string | null;
+}

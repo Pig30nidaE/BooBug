@@ -5,9 +5,10 @@ import {
   peekNextStmt,
   step,
   validateSnapshot,
-} from './interp/interpreter.ts';
-import { findFunction, parseProgram } from './interp/parser.ts';
-import type { CallExpr, Program, Result, Snapshot, Stmt } from './interp/types.ts';
+} from '../interp/interpreter.ts';
+import { findFunction, parseProgram } from '../interp/parser.ts';
+import { skipDirectives } from './directives.ts';
+import type { CallExpr, Program, Result, Snapshot, Stmt } from '../interp/types.ts';
 
 export interface Session {
   readonly source: string;
@@ -15,6 +16,9 @@ export interface Session {
   readonly log: readonly Snapshot[];
   readonly selected: number;
   readonly notice: string | null;
+  // A run recorded by the native bridge (clang + lldb-dap): the log is the whole run, and
+  // stepping only moves through it. Edits need a new recording (state/native/).
+  readonly native?: true;
 }
 
 export interface ResumeReport {
@@ -110,7 +114,7 @@ export function createController(stepFn: StepFn = step): Controller {
   }
 
   function createSession(source: string): Result<Session> {
-    const parsed = parseProgram(source);
+    const parsed = parseProgram(skipDirectives(source));
     if (!parsed.ok) return parsed;
     const program = parsed.value;
     return {
@@ -120,6 +124,7 @@ export function createController(stepFn: StepFn = step): Controller {
   }
 
   function advance(s: Session): Session {
+    if (s.native) return s.selected >= s.log.length - 1 ? s : select(s, s.selected + 1);
     const current = s.log[s.selected];
     if (current.status !== 'running') return s;
     const log = [...s.log.slice(0, s.selected + 1), stepFn(current, s.program)];
@@ -127,6 +132,7 @@ export function createController(stepFn: StepFn = step): Controller {
   }
 
   function run(s: Session, stopAt?: number): Session {
+    if (s.native) return select(s, s.log.length - 1);
     if (s.log[s.selected].status !== 'running') return s;
     const log = runFrom(s.log.slice(0, s.selected + 1), s.program, stopAt);
     return { ...s, log, selected: log.length - 1, notice: null };
@@ -152,7 +158,7 @@ export function createController(stepFn: StepFn = step): Controller {
       };
       return { ok: true, value: { session: { ...s, notice: 'No changes' }, report } };
     }
-    const parsed = parseProgram(newSource);
+    const parsed = parseProgram(skipDirectives(newSource));
     if (!parsed.ok) return parsed;
     const program = parsed.value;
     const at = findResumePoint(s.log, s.program, program);

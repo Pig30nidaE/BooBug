@@ -1,5 +1,5 @@
 // Pure mapping from one Snapshot to what the map should draw.
-import type { CallExpr, Expr, Program, Snapshot, Stmt } from './interp/types.ts';
+import type { CallExpr, Expr, Program, Snapshot, Stmt } from '../interp/types.ts';
 
 export const MAP_COLUMNS = 2;
 

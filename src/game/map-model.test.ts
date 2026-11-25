@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fc from 'fast-check';
-import { EXAMPLE_SOURCE } from './example-program.ts';
-import { runLog } from './interp/interpreter.ts';
-import { parseProgram } from './interp/parser.ts';
-import type { Program } from './interp/types.ts';
+import { EXAMPLE_SOURCE } from '../example-program.ts';
+import { runLog } from '../interp/interpreter.ts';
+import { parseProgram } from '../interp/parser.ts';
+import type { Program } from '../interp/types.ts';
 import { buildMapModel, roomLinks } from './map-model.ts';
-import { sourceArb } from './test-support/mutate-source.ts';
+import { sourceArb } from '../test-support/mutate-source.ts';
 
 function parseOk(source: string): Program {
   const result = parseProgram(source);

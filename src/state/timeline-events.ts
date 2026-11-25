@@ -1,6 +1,6 @@
 // Pure: turns consecutive snapshots into one readable event per step for the timeline log.
-import { leakedBlocks, peekNextLine } from './interp/interpreter.ts';
-import type { Program, Snapshot } from './interp/types.ts';
+import { leakedBlocks, peekNextLine } from '../interp/interpreter.ts';
+import type { Program, Snapshot } from '../interp/types.ts';
 
 export type EventKind = 'start' | 'line' | 'call' | 'return' | 'alloc' | 'free' | 'exit' | 'error';
 
@@ -68,6 +68,12 @@ export function describeStep(prev: Snapshot, next: Snapshot, program: Program): 
     return { ...base, kind: 'free', text: `free(block #${freed.id}) · ${freed.size} bytes back` };
   }
   const changes = changedVars(prev, next);
+  // Native runs carry program output: show what this step printed.
+  const printed = (next.stdout ?? '').slice((prev.stdout ?? '').length);
+  if (printed !== '') {
+    const shown = JSON.stringify(printed.length > 60 ? `${printed.slice(0, 60)}…` : printed);
+    return { ...base, kind: 'line', text: `prints ${shown}${changes === '' ? '' : ` · ${changes}`}` };
+  }
   return { ...base, kind: 'line', text: changes === '' ? `${fn}: line ${line}` : changes };
 }
 

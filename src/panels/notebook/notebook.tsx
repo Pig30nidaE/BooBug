@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import type { Snapshot } from './interp/types.ts';
-import type { ManorWatch } from './state/manor-cue.ts';
+import type { Snapshot } from '../../interp/types.ts';
+import type { ManorWatch } from '../../state/manor-cue.ts';
 
 type Tab = 'variables' | 'stack' | 'heap';
 
-export interface InspectorProps {
+export interface NotebookProps {
   snapshot: Snapshot;
   nextLine: number | null;
   hover: string | null;
@@ -19,9 +19,9 @@ function statusLabel(s: Snapshot): string {
   return s.status;
 }
 
-export function Inspector({
+export function Notebook({
   snapshot, nextLine, hover, watch, watchValue, onWatch, onClose,
-}: InspectorProps) {
+}: NotebookProps) {
   const [tab, setTab] = useState<Tab>('variables');
   const top = snapshot.frames[snapshot.frames.length - 1];
   const room = snapshot.status === 'terminated' ? 'exit' : `${top?.fn ?? 'main'}()`;
