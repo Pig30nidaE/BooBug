@@ -5,11 +5,12 @@ import { Editor } from './editor.tsx';
 import { EXAMPLE_SOURCE } from './example-program.ts';
 import { ManorPlay } from './game/manor-play.tsx';
 import { Inspector } from './inspector.tsx';
-import { peekNextLine } from './interp/interpreter.ts';
+import { peekNextLine, peekNextStmt } from './interp/interpreter.ts';
 import type { SourceError } from './interp/types.ts';
 import { roomLinks } from './map-model.ts';
 import { createController, type Session } from './session.ts';
-import { manorStepCue, type ManorCue, type ManorMapHandle } from './state/manor-cue.ts';
+import { manorPatchCue, manorStepCue, watchedValue } from './state/manor-cue.ts';
+import type { ManorCue, ManorMapHandle, ManorWatch } from './state/manor-cue.ts';
 import { Timeline } from './timeline.tsx';
 import { buildEvents, liveHeapBytes } from './timeline-events.ts';
 
@@ -47,6 +48,8 @@ export function App() {
     request: number;
   } | null>(null);
   const manorHandle = useRef<Pick<ManorMapHandle, 'resetView' | 'showSnapshot'> | null>(null);
+  const [breakpoint, setBreakpoint] = useState<number | null>(null);
+  const [watch, setWatch] = useState<ManorWatch | null>(null);
   const [panels, setPanels] = useState<Record<Panel, boolean>>({
     code: true,
     inspector: false,
@@ -81,6 +84,12 @@ export function App() {
   const topFn = current.frames[current.frames.length - 1]?.fn ?? 'main';
   const sourceLine = sourceTarget?.line
     ?? session.program.functions.find(fn => fn.name === sourceTarget?.fn)?.line;
+  const atBreakpoint = !dirty && breakpoint !== null && breakpoint === nextLine;
+  const watchValue = watchedValue(current, watch);
+  const watchInRoom = watch?.fn === topFn && watchValue !== undefined;
+  const statement = peekNextStmt(current, session.program);
+  const route = statement?.kind === 'if' ? 'choice' : statement?.kind === 'while' ? 'loop' : null;
+  const patchState = sourceError !== null ? 'rejected' : dirty ? 'proposed' : null;
 
   const onDrawn = useCallback(() => {
     if (rewindStart.current === null) return;
@@ -119,10 +128,12 @@ export function App() {
     const result = CTRL.reset(session, editorText);
     if (!result.ok) {
       setSourceError(result.error);
+      setCue({ kind: 'patch-rejected' });
       return;
     }
     setSourceError(null);
     setSourceTarget(null);
+    if (dirty) setBreakpoint(null);
     setSession(result.value);
   }
 
@@ -135,13 +146,33 @@ export function App() {
     }
     setSourceError(null);
     setSourceTarget(null);
-    setCue(dirty ? { kind: 'patch' } : null);
-    setSession(result.value.session);
+    const { session: accepted, report } = result.value;
+    const line = report.firstChangedLine;
+    setCue(line === null ? null : manorPatchCue(session.program, accepted.program, line, topFn));
+    if (line !== null) setBreakpoint(null);
+    setSession(accepted);
+  }
+
+  function onEdit(text: string): void {
+    setEditorText(text);
+    setSourceError(null);
+    setCue(null);
   }
 
   function onStep(): void {
     const next = CTRL.advance(session);
-    setCue(manorStepCue(current, next.log[next.selected]));
+    const selected = next.log[next.selected];
+    const stopped = breakpoint !== null && !dirty
+      && peekNextLine(selected, session.program) === breakpoint;
+    setCue(stopped ? { kind: 'breakpoint' } : manorStepCue(current, selected, session.program, watch));
+    setSession(next);
+  }
+
+  function onContinue(): void {
+    if (breakpoint === null || dirty) return;
+    const next = CTRL.runToBreakpoint(session, breakpoint);
+    const stopped = peekNextLine(next.log[next.selected], next.program) === breakpoint;
+    setCue(stopped ? { kind: 'breakpoint' } : null);
     setSession(next);
   }
 
@@ -330,76 +361,90 @@ export function App() {
               </div>
 
               <div className="stage-canvas manor-stage">
-                {view === 'manor' ? (
-                  <ManorPlay
-                    rooms={rooms}
-                    snapshot={current}
-                    mode={manorMode}
-                    zoom={ZOOM_STEPS[zoomIndex]}
-                    onDrawn={onDrawn}
-                    onReady={onManorReady}
-                    onSource={onManorSource}
-                    onInspect={onManorInspect}
-                    onFallback={() => setView('map')}
-                  />
-                ) : <Suspense fallback={<p className="manor-loading" role="status">Opening the call map…</p>}>
-                  <MapView
-                  rooms={rooms}
-                  links={links}
-                  visited={visited}
-                  snapshot={current}
-                  cue={cue}
-                  mode={manorMode}
-                  muted={muted}
-                  zoom={ZOOM_STEPS[zoomIndex]}
-                  onDrawn={onDrawn}
-                  onScene={onScene}
-                  onHover={setHover}
-                  />
-                </Suspense>}
+                <div className="manor-map-frame">
+                  {view === 'manor' ? (
+                    <ManorPlay
+                      rooms={rooms}
+                      snapshot={current}
+                      mode={manorMode}
+                      zoom={ZOOM_STEPS[zoomIndex]}
+                      onDrawn={onDrawn}
+                      onReady={onManorReady}
+                      onSource={onManorSource}
+                      onInspect={onManorInspect}
+                      onFallback={() => setView('map')}
+                    />
+                  ) : (
+                    <Suspense fallback={<p className="manor-loading" role="status">Opening the call map…</p>}>
+                      <MapView
+                        rooms={rooms}
+                        links={links}
+                        visited={visited}
+                        snapshot={current}
+                        cue={cue}
+                        mode={manorMode}
+                        muted={muted}
+                        patchState={patchState}
+                        atBreakpoint={atBreakpoint}
+                        watching={watchInRoom}
+                        route={route}
+                        zoom={ZOOM_STEPS[zoomIndex]}
+                        onDrawn={onDrawn}
+                        onScene={onScene}
+                        onHover={setHover}
+                      />
+                    </Suspense>
+                  )}
 
-                <div className="toasts">
-                  {shownError !== null && (
-                    <div className="toast error" role="alert" data-testid="error">
-                      Line {shownError.line}: {shownError.message}
-                    </div>
-                  )}
-                  {session.notice !== null && (
-                    <div className="toast notice" data-testid="notice">
-                      {session.notice}
-                    </div>
-                  )}
-                  {dirty && (
-                    <div className="toast dirty" data-testid="dirty">
-                      Editor has unapplied edits
+                  <div className="toasts">
+                    {shownError !== null && (
+                      <div className="toast error" role="alert" data-testid="error">
+                        Line {shownError.line}: {shownError.message}
+                      </div>
+                    )}
+                    {session.notice !== null && (
+                      <div className="toast notice" data-testid="notice">
+                        {session.notice}
+                      </div>
+                    )}
+                    {dirty && (
+                      <div className="toast dirty" data-testid="dirty">
+                        Editor has unapplied edits
+                      </div>
+                    )}
+                  </div>
+
+                  {view === 'map' && (
+                    <div className="legend">
+                      <div>
+                        <span className="dot green" />
+                        Lit room: the function running now
+                      </div>
+                      <div>
+                        <span className="dot purple" />
+                        Planks: allocated memory
+                      </div>
+                      <div>
+                        <span className="dot" />
+                        Outline: released memory
+                      </div>
+                      <div>
+                        <span className="dot orange" />
+                        Loose pile: a block still allocated at exit
+                      </div>
                     </div>
                   )}
                 </div>
-
-                {view === 'map' && <div className="legend">
-                  <div>
-                    <span className="dot green" />
-                    Lit room: the function running now
-                  </div>
-                  <div>
-                    <span className="dot purple" />
-                    Planks: allocated memory
-                  </div>
-                  <div>
-                    <span className="dot" />
-                    Outline: released memory
-                  </div>
-                  <div>
-                    <span className="dot orange" />
-                    Loose pile: a block still allocated at exit
-                  </div>
-                </div>}
-
                 {panels.inspector && (
                   <Inspector
                     snapshot={current}
                     nextLine={nextLine}
                     hover={hover}
+                    watch={watch}
+                    watchValue={watchValue}
+                    onWatch={(name) => setWatch(
+                      watch?.fn === topFn && watch.name === name ? null : { fn: topFn, name },
+                    )}
                     onClose={() => togglePanel('inspector')}
                   />
                 )}
@@ -425,6 +470,23 @@ export function App() {
                       </button>
                     </div>
                   </div>
+                  <div className="breakpoint-controls">
+                    <label>
+                      Breakpoint
+                      <input type="number" min={1} max={editorText.split('\n').length}
+                        placeholder="Line" value={breakpoint ?? ''} disabled={dirty}
+                        onChange={(event) => {
+                          const line = event.target.valueAsNumber;
+                          setBreakpoint(event.target.validity.valid && Number.isInteger(line)
+                            ? line
+                            : null);
+                        }} />
+                    </label>
+                    <button type="button" onClick={onContinue}
+                      disabled={dirty || breakpoint === null || !running}>
+                      Continue to breakpoint
+                    </button>
+                  </div>
                   <div className="editor-wrap">
                     <Editor
                       initialText={editorText}
@@ -432,7 +494,8 @@ export function App() {
                       highlightKind={runtimeError !== null ? 'error' : 'next'}
                       sourceLine={sourceLine}
                       sourceRequest={sourceTarget?.request}
-                      onChange={setEditorText}
+                      breakpoint={dirty ? null : breakpoint}
+                      onChange={onEdit}
                     />
                   </div>
                   <div className="regs">

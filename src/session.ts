@@ -29,6 +29,7 @@ export interface Controller {
   createSession(source: string): Result<Session>;
   advance(s: Session): Session;
   runToEnd(s: Session): Session;
+  runToBreakpoint(s: Session, line: number): Session;
   reset(s: Session, source: string): Result<Session>;
   select(s: Session, n: number): Session;
   resume(s: Session, newSource: string): Result<{ session: Session; report: ResumeReport }>;
@@ -98,11 +99,12 @@ export function findResumePoint(
 }
 
 export function createController(stepFn: StepFn = step): Controller {
-  function runFrom(log: Snapshot[], program: Program): Snapshot[] {
+  function runFrom(log: Snapshot[], program: Program, stopAt?: number): Snapshot[] {
     let last = log[log.length - 1];
     while (last.status === 'running') {
       last = stepFn(last, program);
       log.push(last);
+      if (stopAt !== undefined && peekNextLine(last, program) === stopAt) break;
     }
     return log;
   }
@@ -124,9 +126,9 @@ export function createController(stepFn: StepFn = step): Controller {
     return { ...s, log, selected: log.length - 1, notice: null };
   }
 
-  function runToEnd(s: Session): Session {
+  function run(s: Session, stopAt?: number): Session {
     if (s.log[s.selected].status !== 'running') return s;
-    const log = runFrom(s.log.slice(0, s.selected + 1), s.program);
+    const log = runFrom(s.log.slice(0, s.selected + 1), s.program, stopAt);
     return { ...s, log, selected: log.length - 1, notice: null };
   }
 
@@ -208,7 +210,8 @@ export function createController(stepFn: StepFn = step): Controller {
   return {
     createSession,
     advance,
-    runToEnd,
+    runToEnd: (s) => run(s),
+    runToBreakpoint: (s, line) => run(s, line),
     reset: (_s, source) => createSession(source),
     select,
     resume,

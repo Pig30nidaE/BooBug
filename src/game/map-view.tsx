@@ -12,6 +12,10 @@ interface MapViewProps {
   cue: ManorCue | null;
   mode: 'day' | 'night';
   muted: boolean;
+  patchState: 'proposed' | 'rejected' | null;
+  atBreakpoint: boolean;
+  watching: boolean;
+  route: 'choice' | 'loop' | null;
   zoom: number;
   onDrawn: () => void;
   onScene: (scene: ManorMapHandle | null) => void;
@@ -19,7 +23,8 @@ interface MapViewProps {
 }
 
 export function MapView({
-  rooms, links, visited, snapshot, cue, mode, muted, zoom, onDrawn, onScene, onHover,
+  rooms, links, visited, snapshot, cue, mode, muted, patchState, atBreakpoint, watching,
+  route, zoom, onDrawn, onScene, onHover,
 }: MapViewProps) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<ManorScene | null>(null);
@@ -76,10 +81,15 @@ export function MapView({
   useEffect(() => {
     const activeCue = lastCue.current === cue ? null : cue;
     lastCue.current = cue;
-    scene.current?.setPresentation({ rooms, links, visited, mode, muted, reducedMotion });
+    scene.current?.setPresentation({
+      rooms, links, visited, mode, muted, reducedMotion, patchState, atBreakpoint, watching, route,
+    });
     scene.current?.showSnapshot(snapshot, activeCue);
     onDrawn();
-  }, [rooms, links, visited, snapshot, cue, mode, muted, reducedMotion, onDrawn]);
+  }, [
+    rooms, links, visited, snapshot, cue, mode, muted, reducedMotion, patchState,
+    atBreakpoint, watching, route, onDrawn,
+  ]);
 
   if (failed) return <p className="map-failed" role="alert">Manor assets failed to load</p>;
   return <div className="map" ref={host} aria-label="Haunted manor map" role="region" />;

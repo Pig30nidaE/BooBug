@@ -902,6 +902,102 @@
         230
       ],
       "loop": false
+    },
+    "passage-open": {
+      "frames": [
+        "door/passage/0",
+        "door/passage/1",
+        "door/passage/2",
+        "door/passage/3",
+        "door/passage/4"
+      ],
+      "durationMs": [
+        45,
+        45,
+        40,
+        40,
+        35
+      ],
+      "loop": false
+    },
+    "memory-lift": {
+      "frames": [
+        "fx/memory-lift/0",
+        "fx/memory-lift/1",
+        "fx/memory-lift/2",
+        "fx/memory-lift/3",
+        "fx/memory-lift/4"
+      ],
+      "durationMs": [
+        55,
+        70,
+        85,
+        95,
+        110
+      ],
+      "loop": false
+    },
+    "memory-clear": {
+      "frames": [
+        "fx/memory-clear/0",
+        "fx/memory-clear/1",
+        "fx/memory-clear/2",
+        "fx/memory-clear/3",
+        "fx/memory-clear/4"
+      ],
+      "durationMs": [
+        55,
+        80,
+        70,
+        105,
+        110
+      ],
+      "loop": false
+    },
+    "exit-light": {
+      "frames": [
+        "fx/exit-light/0",
+        "fx/exit-light/1",
+        "fx/exit-light/2",
+        "fx/exit-light/3"
+      ],
+      "durationMs": [
+        70,
+        85,
+        100,
+        125
+      ],
+      "loop": false
+    },
+    "exit-lock": {
+      "frames": [
+        "fx/exit-lock/0",
+        "fx/exit-lock/1",
+        "fx/exit-lock/2",
+        "fx/exit-lock/3"
+      ],
+      "durationMs": [
+        65,
+        80,
+        85,
+        110
+      ],
+      "loop": false
+    },
+    "fault-impact": {
+      "frames": [
+        "fx/fault-impact/0",
+        "fx/fault-impact/1",
+        "fx/fault-impact/2",
+        "fx/fault-impact/3"
+      ],
+      "durationMs": [
+        65,
+        80,
+        110,
+        130
+      ],
+      "loop": false
     }
   },
   "torchTips": {
@@ -1313,7 +1409,8 @@
       "door/visited",
       "door/failed-exit",
       "door/hidden",
-      "door/decision"
+      "door/decision",
+      "tile/window-day"
     ],
     "values": [
       "value/value",
@@ -1444,6 +1541,13 @@
       "crew-wait",
       "crew-walk",
       "crew-possessed"
+    ],
+    "execution-motion": [
+      "memory-lift",
+      "memory-clear",
+      "exit-light",
+      "exit-lock",
+      "fault-impact"
     ]
   },
   "sound": {
