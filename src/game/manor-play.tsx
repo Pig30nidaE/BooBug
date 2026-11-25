@@ -10,6 +10,11 @@ interface Props {
   snapshot: Snapshot;
   zoom: number;
   mode: 'day' | 'night';
+  // Room containing the editor cursor (edit or debug-explore mode); explorer walks there
+  // without stealing focus from the editor.
+  cursorRoom?: string | null;
+  // Automatically follows execution while in debug play view.
+  followExecution?: boolean;
   onDrawn: () => void;
   onSource: (fn: string, line?: number) => void;
   onInspect: (text: string) => void;
@@ -18,12 +23,14 @@ interface Props {
 }
 
 export function ManorPlay({
-  rooms, snapshot, zoom, mode, onDrawn, onSource, onInspect, onReady, onFallback,
+  rooms, snapshot, zoom, mode, cursorRoom = null, followExecution = false,
+  onDrawn, onSource, onInspect, onReady, onFallback,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<ManorWorld | null>(null);
+  const lastCursorRoom = useRef<string | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [follow, setFollow] = useState(false);
+  const [follow, setFollow] = useState(followExecution);
   const [hud, setHud] = useState<ManorHud>({ where: '', offer: '', page: 0, pages: 1, heaps: 0 });
 
   useEffect(() => {
@@ -63,8 +70,20 @@ export function ManorPlay({
   }, [state, rooms, snapshot, onDrawn]);
 
   useEffect(() => {
-    if (state === 'ready') scene.current?.setPresentation(follow, zoom, mode);
+    setFollow(followExecution);
+  }, [followExecution]);
+
+  useEffect(() => {
+    if (state !== 'ready') return;
+    scene.current?.setPresentation(follow, zoom, mode);
   }, [state, follow, zoom, mode]);
+
+  useEffect(() => {
+    if (state !== 'ready' || follow || cursorRoom === null) return;
+    if (cursorRoom === lastCursorRoom.current) return;
+    lastCursorRoom.current = cursorRoom;
+    scene.current?.placeInRoom(cursorRoom);
+  }, [state, follow, cursorRoom, rooms]);
 
   return (
     <section className="map manor-play" aria-label="Haunted manor">

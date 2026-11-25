@@ -70,6 +70,9 @@ export interface Frame {
   vars: Record<string, number>;
   cont: ContItem[];
   pending: PendingTarget | null;
+  // Set on frames recorded by the native bridge (clang + lldb-dap).
+  readonly file?: string;
+  readonly line?: number;
 }
 
 export interface Snapshot {
@@ -81,7 +84,8 @@ export interface Snapshot {
   readonly returnValue: number | null;
   readonly error: SourceError | null;
   // Set on snapshots recorded by the native bridge (clang + lldb-dap), which have no
-  // continuation stack: the line about to run, and all program output so far.
+  // continuation stack: the file and line about to run, and all program output so far.
+  readonly file?: string;
   readonly line?: number;
   readonly stdout?: string;
 }

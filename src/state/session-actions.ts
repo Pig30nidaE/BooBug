@@ -33,13 +33,14 @@ import {
 } from './files/local-sources.ts';
 import {
   applyNativeResult,
+  entryFileFor,
   markNativeRunning,
   type NativeRunner,
   nativeRequest,
   wantsNative,
 } from './native/native-run.ts';
 import type { Store } from './store.ts';
-import type { FolderSource, WorkspaceFile, WorkspaceState } from './types.ts';
+import type { DebugView, FolderSource, SelectionTarget, WorkspaceFile, WorkspaceState } from './types.ts';
 
 export type NewFolder = Omit<AddFolder, 'id'>;
 
@@ -58,6 +59,12 @@ export interface DiskBridge {
 }
 
 export interface SessionActions {
+  // Enters debug mode for the active .c file (builds a fresh run session).
+  startDebug(): void;
+  // Leaves debug mode and returns to edit mode (keeps files, edits and breakpoints).
+  stopDebug(): void;
+  setDebugView(view: DebugView): void;
+  toggleDebugView(): void;
   stepOver(): void;
   runToEnd(): void;
   reset(): void;
@@ -68,6 +75,8 @@ export interface SessionActions {
   toggleBreakpoint(line: number): void;
   // Moves breakpoints with an edit of the open file (old-text positions).
   applyLineEdits(edits: readonly LineEdit[]): void;
+  // Reports the editor caret/selection, or (when jump is true) asks the editor to jump to `line`.
+  setCursor(line: number, selection: SelectionTarget | null, jump?: boolean): void;
   // Editing an example makes a user copy and opens it. The example text never changes.
   editOpenFile(text: string): void;
   // Opens a file and rebuilds the run session from its text. Opening an example that has a
@@ -112,6 +121,15 @@ export interface Saver {
   flush(): Promise<void>;
 }
 
+function sameSelection(a: SelectionTarget | null, b: SelectionTarget | null): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || a.kind !== b.kind) return false;
+  if (a.kind === 'variable' && b.kind === 'variable') return a.name === b.name;
+  if (a.kind === 'heapBlock' && b.kind === 'heapBlock') return a.id === b.id;
+  if (a.kind === 'stackFrame' && b.kind === 'stackFrame') return a.index === b.index;
+  return false;
+}
+
 function isRunning(s: Session): boolean {
   return s.log[s.selected].status === 'running';
 }
@@ -136,6 +154,13 @@ export function openFile(state: WorkspaceState): WorkspaceFile | null {
   return state.files.find((f) => f.id === state.openFileId) ?? null;
 }
 
+// The active debug session while in debug mode, even if the user switched to another tab.
+export function activeDebugSession(state: WorkspaceState): Session | null {
+  if (state.mode !== 'debug' || state.debugFileId === null) return null;
+  if (state.openFileId === state.debugFileId) return state.session;
+  return state.parked.get(state.debugFileId)?.session ?? null;
+}
+
 function withSession(state: WorkspaceState, session: Session): WorkspaceState {
   return { ...state, session, sourceError: null };
 }
@@ -150,24 +175,33 @@ export function createSessionActions(
   async function runNative(): Promise<void> {
     if (nativeRunner === null) return;
     const state = target.getState();
-    const file = state.files.find((f) => f.id === state.openFileId);
-    if (file === undefined || file.kind !== 'c' || !state.native.available) return;
-    const request = nativeRequest(state, file);
-    target.update((s) => markNativeRunning(s, file));
+    const active = state.files.find((f) => f.id === state.openFileId);
+    if (active === undefined || active.kind !== 'c' || !state.native.available) return;
+    const entry = entryFileFor(state, active);
+    const request = nativeRequest(state, active);
+    target.update((s) => markNativeRunning(s, active));
     let result: Awaited<ReturnType<NativeRunner['run']>>;
     try {
       result = await nativeRunner.run(request);
     } catch (error) {
       result = { ok: false, stage: 'bridge', message: error instanceof Error ? error.message : String(error) };
     }
-    target.update((s) => applyNativeResult(s, file, request.main.text, result));
+    target.update((s) => applyNativeResult(s, active, entry.text, result));
+  }
+
+  function focusDebugFile(state: WorkspaceState): WorkspaceState {
+    if (state.mode === 'debug' && state.debugFileId !== null && state.openFileId !== state.debugFileId) {
+      return openFileById(state, ctrl, state.debugFileId);
+    }
+    return state;
   }
 
   function onSession(change: (session: Session) => Session): void {
-    target.update((state) => {
+    target.update((raw) => {
+      const state = focusDebugFile(raw);
       if (state.session === null) return state;
       const next = change(state.session);
-      return next === state.session ? state : { ...state, session: next };
+      return next === state.session && state === raw ? raw : { ...state, session: next };
     });
   }
 
@@ -196,14 +230,53 @@ export function createSessionActions(
   }
 
   return {
+    startDebug() {
+      const current = target.getState();
+      const file = openFile(current);
+      if (file === null || file.kind !== 'c') return;
+      target.update((state) => {
+        const active = openFile(state);
+        if (active === null || active.kind !== 'c') return state;
+        const created = ctrl.createSession(active.text);
+        if (created.ok) {
+          return {
+            ...state,
+            mode: 'debug',
+            debugView: 'play',
+            debugFileId: active.id,
+            session: created.value,
+            sourceError: null,
+          };
+        }
+        return { ...state, session: null, sourceError: created.error };
+      });
+      if (wantsNative(target.getState())) void runNative();
+    },
+    stopDebug() {
+      target.update((state) =>
+        state.mode === 'edit' && state.debugFileId === null
+          ? state
+          : { ...state, mode: 'edit', debugView: 'play', debugFileId: null },
+      );
+    },
+    setDebugView(view) {
+      target.update((state) => (state.debugView === view ? state : { ...state, debugView: view }));
+    },
+    toggleDebugView() {
+      target.update((state) => ({
+        ...state,
+        debugView: state.debugView === 'play' ? 'explore' : 'play',
+      }));
+    },
     stepOver: () => onSession((s) => ctrl.advance(s)),
     runToEnd: () => onSession((s) => ctrl.runToEnd(s)),
     select: (step) => onSession((s) => ctrl.select(s, step)),
     continueRun() {
-      target.update((state) => {
+      target.update((raw) => {
+        const state = focusDebugFile(raw);
         if (state.session === null) return state;
         const next = continueTo(ctrl, state.session, state.breakpoints);
-        return next === state.session ? state : { ...state, session: next };
+        return next === state.session && state === raw ? raw : { ...state, session: next };
       });
     },
     toggleBreakpoint: (line) =>
@@ -213,6 +286,18 @@ export function createSessionActions(
         const breakpoints = mapBreakpoints(state.breakpoints, edits);
         return breakpoints === state.breakpoints ? state : { ...state, breakpoints };
       }),
+    setCursor(line, selection, jump = selection?.kind === 'stackFrame') {
+      target.update((state) => {
+        if (!jump && state.cursor.line === line && sameSelection(state.cursor.selection, selection)) {
+          return state;
+        }
+        const request = jump ? (state.cursor.request ?? 0) + 1 : state.cursor.request;
+        return {
+          ...state,
+          cursor: request === undefined ? { line, selection } : { line, selection, request },
+        };
+      });
+    },
     reset() {
       if (target.getState().session?.native) {
         void runNative();
@@ -253,7 +338,19 @@ export function createSessionActions(
       });
       if (wantsNative(target.getState())) void runNative();
     },
-    editOpenFile: (text) => target.update((state) => editOpenFileState(state, text)),
+    editOpenFile: (text) =>
+      target.update((state) => {
+        const next = editOpenFileState(state, text);
+        if (next === state) return state;
+        // Clear stale compile errors once the user edits the file in Edit mode.
+        if (next.mode === 'edit' && next.native.fileId === next.openFileId && next.native.status === 'failed') {
+          return {
+            ...next,
+            native: { ...next.native, status: 'idle', message: null, diagnostics: [] },
+          };
+        }
+        return next;
+      }),
     openFile: (id) => target.update((state) => openFileById(state, ctrl, id)),
     createFile: () => target.update((state) => createUserFile(state, ctrl)),
     closeOpenFile: () => target.update((state) => closeOpenFileState(state, ctrl)),

@@ -9,7 +9,7 @@ import {
 } from './files/persistence.ts';
 import { createController } from './session.ts';
 import type { FileOpResult } from './files/file-ops.ts';
-import { type NativeRunner, wantsNative } from './native/native-run.ts';
+import type { NativeRunner } from './native/native-run.ts';
 import { createSessionActions, type DiskBridge, type SessionActions } from './session-actions.ts';
 import { createStore, initialWorkspace } from './store.ts';
 
@@ -53,22 +53,8 @@ const base = createSessionActions(
   },
 );
 
-// A file the TS interpreter rejects runs on the bridge as soon as it becomes the active tab,
-// once per activation, so a compile error does not loop. Restart runs it again.
-let lastOpen: string | null = null;
-let attempted: string | null = null;
-store.subscribe(() => {
-  const state = store.getState();
-  if (state.openFileId !== lastOpen) {
-    lastOpen = state.openFileId;
-    attempted = null;
-  }
-  if (attempted === state.openFileId || state.native.status === 'running') return;
-  if (state.session === null && wantsNative(state)) {
-    attempted = state.openFileId;
-    void base.runNative();
-  }
-});
+// The native bridge runs only when the user explicitly starts or restarts debugging,
+// never automatically while browsing or editing files in Edit mode.
 
 const RESTORING = { ok: false, reason: 'Restoring saved files. Try again in a moment.' } as const;
 

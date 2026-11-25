@@ -13,9 +13,11 @@ import { Decoration, type DecorationSet, EditorView } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { basicSetup } from 'codemirror';
 import { useEffect, useRef } from 'react';
-import type { Diagnostic } from '../../state/types.ts';
+import type { Diagnostic, SelectionTarget } from '../../state/types.ts';
 import type { LineEdit } from '../../state/breakpoints.ts';
+import { variableAtColumn } from '../../state/changed-lines.ts';
 import { breakpointGutter, setBreakpoints } from './decorations/breakpoint-gutter.ts';
+import { changedLinesExtension, setChangedLines } from './decorations/changed-lines.ts';
 import { diagnosticsExtension, setDiagnostics } from './decorations/diagnostics-field.ts';
 import { executedLinesExtension, setNotExecuted } from './decorations/executed-lines.ts';
 import { setValueView, type ValueView, valueWidgetsExtension } from './decorations/value-widgets.ts';
@@ -94,6 +96,42 @@ const CRYPT_THEME: Extension = EditorView.theme(
       backgroundColor: 'rgba(248, 113, 113, 0.1)',
       boxShadow: 'inset 2px 0 0 #f87171',
     },
+    '.cm-panels': {
+      backgroundColor: '#111623',
+      color: '#cbd5e1',
+      borderColor: '#242b3d',
+    },
+    '.cm-panels.cm-panels-bottom': { borderTop: '1px solid #242b3d' },
+    '.cm-panels.cm-panels-top': { borderBottom: '1px solid #242b3d' },
+    '.cm-search': {
+      display: 'flex',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      gap: '4px 6px',
+      padding: '6px 8px',
+      fontSize: '12px',
+    },
+    '.cm-textfield': {
+      backgroundColor: '#0a0e18',
+      color: '#e2e8f0',
+      border: '1px solid #334155',
+      borderRadius: '4px',
+      padding: '2px 6px',
+      outline: 'none',
+    },
+    '.cm-textfield:focus': { borderColor: '#00ff87' },
+    '.cm-button': {
+      backgroundImage: 'none',
+      backgroundColor: '#1e2536',
+      color: '#e2e8f0',
+      border: '1px solid #334155',
+      borderRadius: '4px',
+      padding: '2px 8px',
+      cursor: 'pointer',
+    },
+    '.cm-button:hover': { backgroundColor: '#283042', borderColor: '#475569' },
+    '.cm-search label': { color: '#94a3b8', fontSize: '11px' },
+    '.cm-panel.cm-search [name=close]': { color: '#94a3b8', cursor: 'pointer' },
   },
   { dark: true },
 );
@@ -121,6 +159,13 @@ function lockFor(readOnly: boolean): Extension {
   return [EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)];
 }
 
+export interface EditorStatus {
+  readonly line: number;
+  readonly col: number;
+  readonly selected: number;
+  readonly lines: number;
+}
+
 export interface EditorProps {
   fileId: string;
   readOnly: boolean;
@@ -133,11 +178,14 @@ export interface EditorProps {
   diagnostics: readonly Diagnostic[];
   // Run view: statement lines not executed yet (null: no run), breakpoints, line-end values.
   notExecuted: ReadonlySet<number> | null;
+  changedLines?: ReadonlySet<number> | null;
   breakpoints: ReadonlySet<number>;
   values: ValueView | null;
-  // A request to put the cursor on a line and focus the editor (a room clicked in the manor).
+  // A request to put the cursor on a line and focus the editor (stack frame or manor click).
   // A new request number moves there again even when the line is the same.
   jumpTo?: { line: number; request: number } | null;
+  onCursor?: (line: number, selection: SelectionTarget | null) => void;
+  onStatus?: (status: EditorStatus) => void;
   onToggleBreakpoint: (line: number) => void;
   // Line-level summary of each edit, so the store can move breakpoints (A1: no CM types).
   onLineEdits: (edits: LineEdit[]) => void;
@@ -150,7 +198,7 @@ export interface EditorProps {
 
 export function Editor(props: EditorProps) {
   const { fileId, readOnly, copyOfId, text, highlightLine, highlightKind, diagnostics } = props;
-  const { notExecuted, breakpoints, values, onChange } = props;
+  const { notExecuted, changedLines = null, breakpoints, values, onChange } = props;
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
@@ -186,13 +234,35 @@ export function Editor(props: EditorProps) {
       highlightField,
       diagnosticsExtension,
       executedLinesExtension,
+      changedLinesExtension,
       valueWidgetsExtension,
       CRYPT_THEME,
       lock.of(lockFor(false)),
       EditorView.updateListener.of((update) => {
-        if (!update.docChanged) return;
-        propsRef.current.onLineEdits(lineEdits(update.changes, update.startState.doc));
-        onChangeRef.current(update.state.doc.toString());
+        if (update.docChanged) {
+          propsRef.current.onLineEdits(lineEdits(update.changes, update.startState.doc));
+          onChangeRef.current(update.state.doc.toString());
+        }
+        if (update.selectionSet || update.docChanged) {
+          const sel = update.state.selection.main;
+          const head = sel.head;
+          const line = update.state.doc.lineAt(head);
+          propsRef.current.onStatus?.({
+            line: line.number,
+            col: head - line.from + 1,
+            selected: Math.abs(sel.to - sel.from),
+            lines: update.state.doc.lines,
+          });
+          const v = propsRef.current.values;
+          const varName =
+            v !== null && line.number >= v.from && line.number <= v.to
+              ? variableAtColumn(line.text, head - line.from, v.vars)
+              : null;
+          propsRef.current.onCursor?.(
+            line.number,
+            varName === null ? null : { kind: 'variable', name: varName },
+          );
+        }
       }),
     ];
     const created = new EditorView({
@@ -255,6 +325,10 @@ export function Editor(props: EditorProps) {
   }, [fileId, notExecuted]);
 
   useEffect(() => {
+    view.current?.dispatch({ effects: setChangedLines.of(changedLines) });
+  }, [fileId, changedLines]);
+
+  useEffect(() => {
     view.current?.dispatch({ effects: setBreakpoints.of(breakpoints) });
   }, [fileId, breakpoints]);
 
@@ -273,9 +347,19 @@ export function Editor(props: EditorProps) {
   }, [fileId, highlightLine, highlightKind]);
 
   const jumpTo = props.jumpTo ?? null;
+  const lastJump = useRef<number | null>(null);
   useEffect(() => {
     const current = view.current;
-    if (current === null || jumpTo === null || jumpTo.line > current.state.doc.lines) return;
+    if (
+      current === null ||
+      jumpTo === null ||
+      jumpTo.request === lastJump.current ||
+      jumpTo.line < 1 ||
+      jumpTo.line > current.state.doc.lines
+    ) {
+      return;
+    }
+    lastJump.current = jumpTo.request;
     const anchor = current.state.doc.line(jumpTo.line).from;
     current.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) });
     current.focus();

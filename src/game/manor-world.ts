@@ -4,6 +4,7 @@ import {
   Points, PointsMaterial, Scene, Vector3, WebGLRenderer,
 } from 'three';
 import type { HeapBlock, Snapshot } from '../interp/types.ts';
+import { KEY_CODE } from '../state/keys.ts';
 import { buildManor, plotPosition } from './manor-architecture.ts';
 import {
   contains, CRYPT_DEPTH, floorHeight, manorLayout, roomExit, roomRoute, walkable,
@@ -12,9 +13,10 @@ import type { Point } from './manor-layout.ts';
 import { disposeModels, loadManorAssets, ManorActor, prop } from './manor-models.ts';
 import type { ManorAssets } from './manor-models.ts';
 
-const KEYS = new Set([
-  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-  'ShiftLeft', 'ShiftRight',
+const KEYS = new Set<string>([
+  KEY_CODE.KeyW, KEY_CODE.KeyA, KEY_CODE.KeyS, KEY_CODE.KeyD,
+  KEY_CODE.ArrowUp, KEY_CODE.ArrowDown, KEY_CODE.ArrowLeft, KEY_CODE.ArrowRight,
+  KEY_CODE.ShiftLeft, KEY_CODE.ShiftRight,
 ]);
 const PLOTS_PER_PAGE = 12;
 const MOTION = '(prefers-reduced-motion: reduce)';
@@ -203,17 +205,36 @@ export class ManorWorld {
     if (onDrawn) this.frameRendered = onDrawn;
   }
 
-  goTo(name: string): void {
+  // Places the explorer directly inside a function room (used when the editor cursor moves
+  // to another function) without walking across the hall or stealing editor focus.
+  placeInRoom(name: string): void {
+    const room = this.layout.rooms.find(item => item.name === name);
+    if (!room) return;
+    this.walkRoute = [];
+    this.keys.clear();
+    this.player.object.position.set(room.x, 0, room.z);
+    this.player.object.rotation.y = Math.PI * 0.16;
+    this.followPoint.copy(this.player.object.position);
+  }
+
+  goTo(name: string, focus = true): void {
     this.actions.explore();
     const room = this.layout.rooms.find(item => item.name === name);
     if (room) {
       const from = this.player.object.position;
-      const hall = { x: this.layout.east, z: 0 };
-      this.walkRoute = from.z > 2
-        ? [{ x: hall.x, z: from.z }, hall, ...roomRoute(hall, room)]
-        : roomRoute(from, room);
+      // For faraway rooms in a multi-file project, step into the hall near the room's door
+      // and walk through the doorway so editor-cursor navigation feels responsive.
+      if (Math.abs(room.x - from.x) > 24 && from.z <= 2) {
+        this.player.object.position.set(room.x - Math.sign(room.x - from.x) * 2.2, 0, 0);
+        this.walkRoute = roomRoute(this.player.object.position, room);
+      } else {
+        const hall = { x: this.layout.east, z: 0 };
+        this.walkRoute = from.z > 2
+          ? [{ x: hall.x, z: from.z }, hall, ...roomRoute(hall, room)]
+          : roomRoute(from, room);
+      }
     }
-    this.host.focus({ preventScroll: true });
+    if (focus) this.host.focus({ preventScroll: true });
   }
 
   goToGraveyard(): void {
@@ -294,9 +315,11 @@ export class ManorWorld {
 
   private keyDown = (e: KeyboardEvent): void => {
     if (e.target !== this.host || e.altKey || e.metaKey || e.ctrlKey) return;
-    if (e.code === 'KeyE') {
+    if (e.code === KEY_CODE.KeyE) {
       e.preventDefault();
       if (!e.repeat) this.interact();
+    } else if (e.code === KEY_CODE.Space) {
+      e.preventDefault();
     } else if (KEYS.has(e.code)) {
       e.preventDefault();
       if (this.follow || this.walkRoute.length) this.actions.explore();
@@ -418,12 +441,12 @@ export class ManorWorld {
       else this.open.delete(door.room.name);
     }
 
-    const forward = Number(this.keys.has('KeyW') || this.keys.has('ArrowUp'));
-    const back = Number(this.keys.has('KeyS') || this.keys.has('ArrowDown'));
-    const left = Number(this.keys.has('KeyA') || this.keys.has('ArrowLeft'));
-    const right = Number(this.keys.has('KeyD') || this.keys.has('ArrowRight'));
+    const forward = Number(this.keys.has(KEY_CODE.KeyW) || this.keys.has(KEY_CODE.ArrowUp));
+    const back = Number(this.keys.has(KEY_CODE.KeyS) || this.keys.has(KEY_CODE.ArrowDown));
+    const left = Number(this.keys.has(KEY_CODE.KeyA) || this.keys.has(KEY_CODE.ArrowLeft));
+    const right = Number(this.keys.has(KEY_CODE.KeyD) || this.keys.has(KEY_CODE.ArrowRight));
     const dx = right - left, dz = back - forward;
-    const jog = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const jog = this.keys.has(KEY_CODE.ShiftLeft) || this.keys.has(KEY_CODE.ShiftRight);
     const speed = (jog ? 5.3 : 3.25) * dt / Math.max(1, Math.hypot(dx, dz));
     const walking = dx || dz ? this.move(this.player, dx * speed, dz * speed, true)
       : this.advanceRoute(this.player, this.walkRoute, 4.3 * dt, true);

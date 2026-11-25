@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { buildExplorerGroups, type ExplorerEntry } from '../../state/files/explorer-model.ts';
 import type { FileOpResult } from '../../state/files/file-ops.ts';
+import { KEY } from '../../state/keys.ts';
 import type { FolderSource, WorkspaceFile } from '../../state/types.ts';
 
 export const READ_ONLY_FOLDER_LABEL = 'Read-only: edits are saved in this browser only';
@@ -167,8 +168,8 @@ export function Explorer({
                     onChange={(e) => setDraft(e.target.value)}
                     onBlur={stopRename}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') commitRename(entry.file.id);
-                      else if (e.key === 'Escape') stopRename();
+                      if (e.key === KEY.Enter) commitRename(entry.file.id);
+                      else if (e.key === KEY.Escape) stopRename();
                     }}
                   />
                 ) : (

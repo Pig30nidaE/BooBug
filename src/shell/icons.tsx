@@ -25,6 +25,11 @@ export const icons = {
       <path d="M5 3.5v9l7-4.5z" fill="currentColor" stroke="none" />
     </Svg>
   ),
+  stop: (
+    <Svg>
+      <rect x="4" y="4" width="8" height="8" rx="1" fill="currentColor" stroke="none" />
+    </Svg>
+  ),
   step: (
     <Svg>
       <path d="M3.5 4v8l5-4z" fill="currentColor" stroke="none" />

@@ -72,3 +72,62 @@ test('saveOpenFile marks the open file as saved', () => {
   assert.equal(file?.savedText, `${EXAMPLE_SOURCE}// note\n`);
   assert.equal(file?.text, file?.savedText);
 });
+
+test('setCursor updates cursor without redundant notifications and bumps request on jump', () => {
+  const { store, actions } = fresh();
+  let calls = 0;
+  store.subscribe(() => {
+    calls += 1;
+  });
+  actions.setCursor(1, null);
+  assert.equal(calls, 0);
+
+  actions.setCursor(12, { kind: 'variable', name: 'sum' });
+  assert.equal(calls, 1);
+  assert.deepEqual(store.getState().cursor, { line: 12, selection: { kind: 'variable', name: 'sum' } });
+
+  actions.setCursor(12, { kind: 'variable', name: 'sum' });
+  assert.equal(calls, 1);
+
+  actions.setCursor(20, { kind: 'stackFrame', index: 0 });
+  assert.equal(calls, 2);
+  assert.deepEqual(store.getState().cursor, {
+    line: 20,
+    selection: { kind: 'stackFrame', index: 0 },
+    request: 1,
+  });
+
+  // Clicking the same stack frame again increments request so the editor scrolls again.
+  actions.setCursor(20, { kind: 'stackFrame', index: 0 });
+  assert.equal(calls, 3);
+  assert.equal(store.getState().cursor.request, 2);
+});
+
+test('startDebug, toggleDebugView, editing in debug, and stopDebug manage app-wide mode', () => {
+  const { store, actions } = fresh();
+  assert.equal(store.getState().mode, 'edit');
+  assert.equal(store.getState().debugFileId, null);
+
+  actions.startDebug();
+  assert.equal(store.getState().mode, 'debug');
+  assert.equal(store.getState().debugView, 'play');
+  assert.equal(store.getState().debugFileId, store.getState().openFileId);
+
+  // Editing while in debug play view switches to explore view and follows the user copy.
+  actions.editOpenFile(`${EXAMPLE_SOURCE}// patch\n`);
+  assert.equal(store.getState().mode, 'debug');
+  assert.equal(store.getState().debugView, 'explore');
+  assert.equal(store.getState().debugFileId, store.getState().openFileId);
+
+  // Switching to another tab keeps debug mode active.
+  actions.createFile();
+  assert.equal(store.getState().mode, 'debug');
+  assert.notEqual(store.getState().debugFileId, store.getState().openFileId);
+
+  actions.toggleDebugView();
+  assert.equal(store.getState().debugView, 'play');
+
+  actions.stopDebug();
+  assert.equal(store.getState().mode, 'edit');
+  assert.equal(store.getState().debugFileId, null);
+});

@@ -181,14 +181,19 @@ async function compile(req: NativeRunRequest, work: string) {
       Number(path.dirname(b) === dir) - Number(path.dirname(a) === dir) || (a < b ? -1 : a > b ? 1 : 0),
   );
   const units: UnitSymbols[] = [];
+  const skipped: string[] = [];
   for (const [i, p] of others.entries()) {
     const file = path.join(work, 'src', p);
     const object = `unit${i}.o`;
     try {
       await exec('clang', [...flags(file), '-c', file, '-o', object], opts);
       units.push(await symbolsOf(object, work));
-    } catch {
-      // Not part of this program, or broken on its own.
+    } catch (error) {
+      const e = error as { stderr?: string; message: string };
+      const firstErr = (e.stderr ?? e.message)
+        .split('\n')
+        .find((l) => /: (?:fatal )?error:/.test(l));
+      skipped.push(firstErr ? `${p} (${firstErr.replace(/^.*?:(\d+):\d+:\s*/, 'line $1: ')})` : p);
     }
   }
   try {
@@ -196,8 +201,15 @@ async function compile(req: NativeRunRequest, work: string) {
     await exec('clang', ['-g', 'main.o', ...linked, 'hooks.o', '-o', binary], opts);
   } catch (error) {
     const e = error as { stderr?: string; message: string };
-    const text = e.stderr ?? e.message;
-    return { ok: false as const, diagnostics: parseDiagnostics(text, mainPath), message: text.trim() };
+    const text = (e.stderr ?? e.message).trim();
+    const missing = [...text.matchAll(/^\s+"([^"]+)", referenced from:/gm)].map((m) => m[1]);
+    let summary = text;
+    if (missing.length > 0) {
+      const list = missing.slice(0, 5).join(', ') + (missing.length > 5 ? ` (+${missing.length - 5} more)` : '');
+      const note = skipped.length > 0 ? ` — failed to compile: ${skipped.slice(0, 3).join('; ')}` : '';
+      summary = `Undefined symbols: ${list}${note}\n${text}`;
+    }
+    return { ok: false as const, diagnostics: parseDiagnostics(text, mainPath), message: summary };
   }
   return { ok: true as const, src, binary, warnings: parseDiagnostics(stderr, mainPath) };
 }

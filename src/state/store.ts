@@ -46,6 +46,9 @@ export function initialWorkspace(
   const opened = createController().createSession(first.text);
   if (!opened.ok) throw new Error(`Example does not parse: ${opened.error.message}`);
   return {
+    mode: 'edit',
+    debugView: 'play',
+    debugFileId: null,
     files,
     openFileId: first.id,
     openTabs: [first.id],

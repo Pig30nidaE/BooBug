@@ -31,13 +31,15 @@ export function functionsOf(source: string): FunctionDef[] {
   return found;
 }
 
-// The line of the main file a step is at: the top frame's line when it is in the main file,
-// else the line of the nearest main-file caller (a function in a header was entered).
-function mainLine(frames: readonly NativeFrame[], mainPath: string): number | undefined {
+// The file and line a step is at: prefer the top frame's own file/line (multi-file project),
+// falling back to mainPath when the top frame is outside the project.
+function topLocation(frames: readonly NativeFrame[], mainPath: string): { file?: string; line?: number } {
+  const top = frames[frames.length - 1];
+  if (top !== undefined && top.file.length > 0) return { file: top.file, line: top.line };
   for (let i = frames.length - 1; i >= 0; i -= 1) {
-    if (frames[i].file === mainPath) return frames[i].line;
+    if (frames[i].file === mainPath) return { file: frames[i].file, line: frames[i].line };
   }
-  return frames[frames.length - 1]?.line;
+  return { line: top?.line };
 }
 
 interface HeapState {
@@ -72,7 +74,7 @@ function frameOf(f: NativeFrame, byPtr: ReadonlyMap<string, number>): Frame {
     if (block !== undefined) vars[name] = block;
     else if (Number.isSafeInteger(v.num)) vars[name] = v.num;
   }
-  return { fn: f.fn, vars, cont: [], pending: null };
+  return { fn: f.fn, vars, cont: [], pending: null, file: f.file, line: f.line };
 }
 
 export function nativeSession(source: string, mainPath: string, run: OkResult): Session {
@@ -85,6 +87,7 @@ export function nativeSession(source: string, mainPath: string, run: OkResult): 
     const top = step.frames[step.frames.length - 1];
     applyHeap(heap, step, top?.fn ?? 'main');
     stdout += step.output.replace(/\r\n/g, '\n');
+    const loc = topLocation(step.frames, mainPath);
     log.push({
       step: i,
       status: 'running',
@@ -93,7 +96,8 @@ export function nativeSession(source: string, mainPath: string, run: OkResult): 
       nextBlockId: heap.nextId,
       returnValue: null,
       error: null,
-      line: mainLine(step.frames, mainPath),
+      file: loc.file,
+      line: loc.line,
       stdout,
     });
   });

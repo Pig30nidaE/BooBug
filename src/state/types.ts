@@ -85,9 +85,20 @@ export interface LineChange {
 export interface CursorState {
   readonly line: number;
   readonly selection: SelectionTarget | null;
+  // Incremented when another panel (Notebook stack, Manor) asks the editor to jump to `line`.
+  readonly request?: number;
 }
 
+export type WorkspaceMode = 'edit' | 'debug';
+export type DebugView = 'play' | 'explore';
+
 export interface WorkspaceState {
+  // App-wide mode: 'edit' (day, writing code) or 'debug' (night, running a session).
+  readonly mode: WorkspaceMode;
+  // Sub-view inside debug mode: 'play' (map-focused) or 'explore' (editor-focused).
+  readonly debugView: DebugView;
+  // The file being debugged while mode === 'debug' (null in edit mode).
+  readonly debugFileId: string | null;
   readonly files: readonly WorkspaceFile[];
   // The active tab. Always one of openTabs, or null when no tab is open.
   readonly openFileId: string | null;

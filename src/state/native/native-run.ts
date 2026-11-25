@@ -7,19 +7,34 @@ export interface NativeRunner {
   run(request: NativeRunRequest): Promise<NativeRunResult>;
 }
 
+const DEFINES_MAIN = /^[ \t]*(?:int|void)[ \t]+main[ \t]*\(/m;
+
 // The file's project path: its folder path, else its name.
 export function projectPath(file: WorkspaceFile): string {
   return file.path ?? file.name;
 }
 
-// The open file plus the other files of its folder (headers and sources for #include).
+// For a folder project, if the active .c file has no main(), pick the folder's entry file
+// (preferring main.c or any sibling .c that defines main()) so Start Debug works from any tab.
+export function entryFileFor(state: WorkspaceState, file: WorkspaceFile): WorkspaceFile {
+  if (!file.origin.startsWith('folder:') || DEFINES_MAIN.test(file.text)) return file;
+  const siblings = state.files.filter(
+    (f) => f.origin === file.origin && f.kind === 'c' && f.id !== file.id,
+  );
+  const byMain = siblings.filter((f) => DEFINES_MAIN.test(f.text));
+  if (byMain.length === 0) return file;
+  return byMain.find((f) => f.name === 'main.c') ?? byMain[0];
+}
+
+// The entry file plus the other files of its folder (headers and sources for #include / link).
 export function nativeRequest(state: WorkspaceState, file: WorkspaceFile): NativeRunRequest {
+  const entry = entryFileFor(state, file);
   const siblings =
-    file.origin.startsWith('folder:')
-      ? state.files.filter((f) => f.origin === file.origin && f.id !== file.id && f.path !== undefined)
+    entry.origin.startsWith('folder:')
+      ? state.files.filter((f) => f.origin === entry.origin && f.id !== entry.id && f.path !== undefined)
       : [];
   return {
-    main: { path: projectPath(file), text: file.text },
+    main: { path: projectPath(entry), text: entry.text },
     files: siblings.map((f) => ({ path: f.path as string, text: f.text })),
     stdin: '',
   };
@@ -43,6 +58,20 @@ export function compilerDiagnostics(text: string, found: readonly NativeDiagnost
   });
 }
 
+// Turns multi-line clang/ld stderr into a useful single-line summary when there is no
+// line-specific diagnostic (for example macOS "Undefined symbols for architecture arm64:\n  \"_foo\"...").
+export function summarizeCompileError(message: string): string {
+  const lines = message.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (lines.length === 0) return 'Compile failed';
+  if (/^Undefined symbols\b/i.test(lines[0])) {
+    const symbols = [...message.matchAll(/^\s+"([^"]+)", referenced from:/gm)].map((m) => m[1]);
+    if (symbols.length > 0) {
+      const list = symbols.slice(0, 5).join(', ') + (symbols.length > 5 ? ` (+${symbols.length - 5} more)` : '');
+      return `Undefined symbols: ${list}`;
+    }
+  }
+  return lines[0];
+}
 export function markNativeRunning(state: WorkspaceState, file: WorkspaceFile): WorkspaceState {
   return { ...state, native: { ...state.native, status: 'running', fileId: file.id, message: null } };
 }
@@ -64,8 +93,13 @@ export function applyNativeResult(
     return {
       ...state,
       native,
+      mode: 'edit',
+      debugFileId: null,
       session: null,
-      sourceError: { line: first?.line ?? 1, message: first?.message ?? result.message.split('\n')[0] },
+      sourceError: {
+        line: first?.line ?? 1,
+        message: first?.message ?? summarizeCompileError(result.message),
+      },
     };
   }
   if (!result.ok) {
@@ -82,6 +116,9 @@ export function applyNativeResult(
   return {
     ...state,
     native,
+    mode: 'debug',
+    debugView: 'play',
+    debugFileId: file.id,
     session: nativeSession(text, projectPath(file), result),
     sourceError: null,
   };
