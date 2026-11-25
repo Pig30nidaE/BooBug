@@ -1,12 +1,14 @@
 // Send the artwork directly to Pixelbolt's local stdio MCP server.
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { copyFile, mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crypt } from './crypt.mjs';
 
+import {applyEdition, cast, interior} from './nightshift/edition.mjs';
+applyEdition(crypt);
 const root = fileURLToPath(new URL('../', import.meta.url));
 const temp = await mkdtemp(
   path.join(process.env.KIROCREW_SCRATCH || tmpdir(), 'boobug-art-'),
@@ -57,6 +59,12 @@ try {
     clientInfo: { name: 'BooBug art', version: '1' },
   });
   send({ method: 'notifications/initialized' });
+  for(const project of [cast,interior]) {
+    await writeFile(path.join(root,'art/nightshift',project.name+'.pixel.json'),JSON.stringify(project,null,2)+'\n');
+  }
+  const room = await call('pixel_validate',{project:interior});
+  const roomBundle = await call('pixel_render',{revision:room.revision});
+  await copyFile(path.join(roomBundle.directory,roomBundle.sheet),path.join(root,'media',roomBundle.sheet));
   const { revision } = await call('pixel_validate', { project: crypt });
   const render = await call('pixel_render', { revision });
   for (const file of [render.sheet, render.atlas]) {

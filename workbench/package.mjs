@@ -151,6 +151,7 @@ try {
     'src/store-observations.cjs',
     'src/leaks.cjs',
     'src/map-edit.cjs',
+    'media/vesper-room.png',
     'media/lantern-crypt.png',
     'media/lantern-crypt.atlas.json',
     'examples/lantern.c',

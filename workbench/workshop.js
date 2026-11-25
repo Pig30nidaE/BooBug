@@ -1,6 +1,6 @@
 import {WorkshopJournal, byteLabel, parseReport, reportBindings} from './workshop-journal.js';
 import './workshop.css';
-import {inlay} from '../desktop/room-design.js';
+import {PressRoom} from './press-room.js';
 
 const $ = id => document.getElementById(id);
 function el(tag, value, cls) {
@@ -27,6 +27,7 @@ export class Workshop {
     this.actions = actions;
     this.root = $('workshop');
     this.stage = this.root.firstElementChild;
+    this.press = new PressRoom(map,this.stage.querySelector('.press-room'));
     this.journal = new WorkshopJournal();
     this.watches = new Set();
     for (const b of $('shopSteps').children)
@@ -83,6 +84,7 @@ export class Workshop {
     delete document.body.dataset.diagnostic;
     this.root.scrollTop=0;
     this.fn = null;
+    this.press.clear();
     this.detail = null;
     this.root.hidden = true;
     Object.assign(this.map,saved,{viewGoal:null,roomTarget:null,followZoom:null});
@@ -196,7 +198,14 @@ export class Workshop {
   }
   render() {
     if (!this.fn) return;
-    if (this.report) { this.reportScene(); this.draw(); return; }
+    if (this.report) {
+      this.reportScene();
+      const report=this.report, closed=report.phase!=='origin';
+      this.press.update({key:'report:'+report.phase,active:false,storage:{
+        label:(report.bytes??'?')+' B · '+(closed?'freed':'allocated'),fault:closed,
+        sprite:closed?'grave':'spool',inspect:()=>this.stage.querySelector('.shop-yard').scrollIntoView({block:'nearest'})}});
+      this.draw(); return;
+    }
     const s = this.actions.position(), room = this.map.rooms.get(this.fn);
     $('shopSteps').hidden=s.replay || s.state !== 'paused';
     if (!room) return this.close();
@@ -216,11 +225,11 @@ export class Workshop {
     $('shopPosition').textContent = (s.replay ? 'Replay' : s.state === 'paused' ? 'Paused' : s.state) +
       (line ? ' · '+room.file.split('/').pop()+':'+line : '') +
       (cap ? ' · stop '+stopLabel(cap) : ' · event '+s.cursor);
-    const entry = this.station('entry','Entrance','harvestGate');
+    const entry = this.station('entry','Call frame','harvestGate');
     if (parent) entry.append(button('↳ '+short(parent.fn)+'() → #'+frame.at, () => this.open(parent.fn,parent.at)));
     else entry.append(el('p',frame ? 'Call #'+frame.at : sampled ? 'LLDB frame '+sampled.id : 'Function definition'));
-    const local = this.station('shelf','Local shelf','shelf');
-    const related = new Set();
+    const local = this.station('shelf','Local slots','book');
+    const related = new Set(), props=[];
     const slots = frame?.vars || new Map();
     const aggregateRefs = new Map();
     for(const item of sampled?.items || []) {
@@ -264,7 +273,10 @@ export class Workshop {
         this.actions.object(room.name,'variable',{name:v.name,line:v.line});
         this.toggle('v:'+v.name);
       }, 'slot');
-      b.append(this.icon(v.pointer?'crystal':'book'),v.name+' '+value);
+      const sprite=v.pointer?(target?.free?'looseHook':'crystal'):v.array?'typeCase':'book';
+      b.append(this.icon(sprite),v.name+' '+value);
+      props.push({v,value,target,sprite,label:v.name+(v.pointer?' ':' = ')+value,title:v.type+' '+v.name+' · '+value,
+        selected:this.detail==='v:'+v.name,inspect:()=>b.click()});
       const watchKey='slot:'+frame?.at+':'+v.name;
       if(this.watches.has(watchKey)) b.prepend('◉ ');
       if(slot && slot.at===j.cursor || cap?.changed?.includes(v.name)) b.classList.add('shop-changed');
@@ -306,7 +318,7 @@ export class Workshop {
     const copy=frame?.copy;
     if(copy && !this.report)
       bench.append(el('p','Last copy · '+storage(copy.src)+'['+copy.read+'] → '+storage(copy.dst)+'['+copy.index+'] · '+byteLabel(copy.value)+' · #'+copy.at));
-    this.copy=copy?.at===j.cursor ? copy : null;
+    this.copy=!cap && copy?.at===j.cursor ? copy : null;
     const guard = room.branches.findLast(b => b.line <= line && b.end >= line);
     if (guard) bench.append(el('p',guard.kind+' · line '+guard.line));
     const edge = frame?.['branch-edge'];
@@ -327,7 +339,7 @@ export class Workshop {
     pick.onchange=()=>{if(pick.value)this.actions.send('breakpoint',{fn:room.name,line:Number(pick.value)});};
     bench.append(pick);
     if (frame?.['alloc-failed']) bench.append(el('p','Allocation failed · '+frame['alloc-failed'].e.bytes+' B','shop-alarm'));
-    const ret = this.station('exit','Return gate','door');
+    const ret = this.station('exit','Return path','door');
     const debuggerReturn = cap?.fn === this.fn && point && cap.returned;
     const result = debuggerReturn || frame?.returned;
     const exit = observed?.e.kind === 'exit' ? observed.e : null;
@@ -340,7 +352,7 @@ export class Workshop {
       ret.append(el('p','Callee slots ended'+(result.exit?' · recorded #'+result.exit:' at this stop')+'. Receiver updates on its own store.'));
     } else ret.append(el('p',exit?.returnTo?.fn === this.fn ? '↩ '+short(exit.fn)+' → '+room.label :
       parent ? '→ '+short(parent.fn)+'()' : 'Return value not observed'));
-    const yard = this.station('yard','Referenced storage','grave');
+    const yard = this.station('yard','Storage','spool');
     const range = room.copies?.find(c => slots.get(c.src)?.target && Number.isSafeInteger(read(c.offset)) &&
       Number.isSafeInteger(read(c.bound)));
     if (range) {
@@ -367,6 +379,37 @@ export class Workshop {
     }
     if (!objects.children.length) objects.textContent = 'No observed storage';
     yard.append(objects);
+    const event=!cap && observed?.at===j.cursor && observed.e.fn===this.fn ? observed.e : null;
+    const returning=!cap && observed?.at===j.cursor && observed.e.kind==='exit' && observed.e.returnTo?.fn===this.fn;
+    const kind=returning?'returned':event?.kind;
+    const candidates=props.filter(p=>p.v.pointer);
+    const pointer=candidates.find(p=>p.selected) || candidates.find(p=>p.v.name===event?.name) ||
+      candidates.find(p=>p.v.kind!=='parameter' && p.target) || candidates.find(p=>p.v.kind!=='parameter') || candidates[0];
+    const number=props.find(p=>!p.v.pointer && p.selected) || props.find(p=>p.v.name===event?.name && !p.v.pointer) ||
+      props.find(p=>p.v.kind!=='parameter' && !p.v.pointer) || props.find(p=>!p.v.pointer);
+    const selected=/^[hc]:(-?\d+)/.exec(this.detail||'');
+    const heap=ordered.find(b=>selected && b.id===Number(selected[1])) ||
+      (kind==='alloc'?j.live.get(event.ptr):kind==='free'?ordered.find(b=>b.free?.at===j.cursor):null) ||
+      pointer?.target || ordered.at(-1);
+    const linked=!!heap && pointer?.target===heap;
+    const station=cap && point && op==='Return'?'exit':kind==='enter'?'entry':kind==='exit'||kind==='returned'||kind==='return-pointer'?'exit':
+      kind==='pointer-store'?'reference':kind==='slot-store'?'number':
+      ['alloc','free','byte-store'].includes(kind)?'storage':'press';
+    const active=!!point && (!frame || frame===chain.at(-1)) && (s.replay || ['paused','running'].includes(s.state));
+    const actualTarget=station==='number'?number?.v.name===event?.name:
+      station==='reference'?pointer?.v.name===event?.name:
+      station==='storage'?!!heap && (kind==='byte-store'?j.block(event.ptr)===heap:
+        kind==='alloc'?heap.at===j.cursor:heap.free?.at===j.cursor):true;
+    this.press.update({halted:!!cap,key:this.fn+'#'+(frame?.at??'')+'/'+s.thread, active, thread:s.thread, fitting:room.design.landmark, cursor:j.cursor,
+      playing:s.playing||s.state==='running'&&!s.replay,replay:s.replay,kind,station:actualTarget?station:'press',
+      touch:active && actualTarget && ['byte-store','slot-store','pointer-store'].includes(kind),
+      number,reference:pointer && {...pointer,related:linked,fault:!!pointer.target?.free},
+      storage:heap && {label:storage(heap.id)+' · '+heap.e.bytes+' B',title:heap.e.ptr+' · '+
+        (heap.free?'freed':heap.leak?'confirmed leak':heap.constant?'read-only':'live'),
+        sprite:heap.free?'grave':heap.leak?'leakingSpool':heap.constant?'typeCase':'spool',fault:!!(heap.free||heap.leak),
+        selected:!!selected&&heap.id===Number(selected[1]),spirit:!heap.constant&&!heap.free,
+        inspect:()=>objects.querySelector('[data-block="'+heap.id+'"] > button')?.click()},
+      lifecycle:!!heap && (heap.at===j.cursor || heap.free?.at===j.cursor)});
     this.draw();
   }
   eventLink(text,at) {
@@ -418,22 +461,31 @@ export class Workshop {
       this.actions.object(this.fn,b.constant?'literal':'heap',{ptr:b.e.ptr,line:b.e.line});
       this.toggle('h:'+b.id);
     });
-    title.append(this.icon(b.constant?'book':b.free?'grave':'ghost-idle0'),storage(b.id)+' · '+b.e.bytes+' B · '+(b.constant?'read-only':b.free?'† freed':'live'));
+    title.append(this.icon(b.constant?'book':b.free?'grave':b.leak?'leakingSpool':'spool'),storage(b.id)+' · '+b.e.bytes+' B · '+(b.constant?'read-only':b.free?'† freed':b.leak?'confirmed leak':'live'));
     obj.append(title);
+    if(b.leak) obj.classList.add('leaking');
+    if(b.e.allocator) title.title=b.e.allocator+(b.e.allocator==='malloc'?' · initially uninitialized':' · initially zero-filled');
     let nul = 0;
     while (b.cells.has(nul) && b.cells.get(nul) !== 0) nul++;
     if (b.cells.get(nul) === 0) obj.append(el('span',' · '+nul+' bytes before NUL'));
     const cells = el('div',undefined,'shop-cells');
     const opened = this.detail === 'h:'+b.id || this.detail?.startsWith('c:'+b.id+':');
     const start = opened ? this.page || 0 : 0;
+    let unknown=false, blank=false;
     const last = [...(frame?.writes.values() || [])].sort((a,b)=>b.at-a.at)[0];
     for (let i=start;i<Math.min(b.e.bytes,start+24);i++) {
       const v = b.cells.get(i), key = 'c:'+b.id+':'+i;
       const box = button('',()=>{this.detail=key;this.render();});
       box.dataset.cell=i;
       box.append(el('small',String(i)),el('b',byteLabel(v)));
-      box.title = v === undefined ? 'No observed initialization' : hex(v);
-      box.setAttribute('aria-label',storage(b.id)+'['+i+'] '+byteLabel(v)+' '+box.title);
+      const fresh=j.cursor===b.at && b.e.allocator;
+      if(v===undefined && fresh==='calloc')box.lastChild.textContent='NUL';
+      if(v===undefined && fresh==='malloc')box.lastChild.textContent='∅';
+      box.dataset.byte=v!==undefined?'known':fresh==='malloc'?'uninitialized':fresh==='calloc'?'known':'unknown';
+      if(box.dataset.byte==='unknown')unknown=true;
+      if(box.dataset.byte==='uninitialized')blank=true;
+      box.title = v!==undefined?hex(v):fresh==='malloc'?'Uninitialized at allocation':fresh==='calloc'?'0x00':'No observed initialization';
+      box.setAttribute('aria-label',storage(b.id)+'['+i+'] '+box.lastChild.textContent+' '+box.title);
       if(this.watches.has(key)) box.classList.add('watched');
       if (range && slots.get(range.src)?.target === b) {
         const start=Number(BigInt(slots.get(range.src).bits)-b.base)+read(range.offset);
@@ -445,6 +497,7 @@ export class Workshop {
       cells.append(box);
     }
     obj.append(cells);
+    if(blank || unknown)obj.append(el('small',blank?'∅ Uninitialized at malloc':'? No byte observed','shop-byte-key'));
     if (b.e.bytes>24) {
       for(const [label,delta] of [['‹',-24],['›',24]]) {
         const p=button(label,()=>{this.detail='h:'+b.id;this.page=start+delta;this.render();});
@@ -470,44 +523,12 @@ export class Workshop {
   draw() {
     if (!this.fn || !this.map.atlas || !this.map.image.naturalWidth) return;
     const span = this.stage.getBoundingClientRect(), w=this.stage.clientWidth,h=this.stage.clientHeight;
-    const floor=this.stage.querySelector('.shop-floor'), links=this.stage.querySelector('.shop-links');
-    floor.width=links.width=w; floor.height=links.height=h;
-    const c=floor.getContext('2d'), ctx=links.getContext('2d');
-    c.imageSmoothingEnabled=false;
-    const stamp=(key,x,y,size)=>{
-      const f=this.map.atlas.frames[key]?.frame;
-      if(f)c.drawImage(this.map.image,f.x,f.y,f.w,f.h,Math.round(x-size/2),Math.round(y-size),size,size);
-    };
-    const room=this.map.rooms.get(this.fn), design=room.design;
-    const paving=design.key==='hall'?'oxbloodRunner':design.key==='water'?'cryptWater':'ritualSlate';
-    const tile=56, rows=Math.ceil(h/(tile/4));
-    for(let y=0;y<rows;y++) for(let x=0;x<=w/tile+1;x++){
-      const cx=x*tile+(y%2)*tile/2, cy=y*tile/4;
-      if (cy < 44 + Math.abs(cx-w*.5)*.10 || cy>h-Math.abs(cx-w*.5)*.11) continue;
-      const accent=inlay(design.pattern,(x+Math.floor(y/2))%7,(Math.ceil(y/2)-x+70)%7);
-      stamp(accent?paving:'isoFloor'+((x*7+y*3)%4),cx,cy+tile/2,tile);
-      if(cy<58+Math.abs(cx-w*.5)*.10) stamp(cx<w*.5?'chapelWallleft':'chapelWallright',cx,cy+5,tile);
-    }
-    const stations={};
-    for(const part of ['entry','shelf','bench','exit']){
-      const rect=this.stage.querySelector('.shop-'+part).getBoundingClientRect();
-      stations[part]={x:rect.left-span.left-14,y:rect.top-span.top+31};
-    }
-    c.strokeStyle='#cbac717d';c.lineWidth=3;c.setLineDash([5,7]);
-    c.beginPath();
-    for(const [i,part] of ['entry','bench','exit'].entries()){
-      const {x,y}=stations[part];
-      if(!i)c.moveTo(x,y);else c.lineTo(x,y);
-    }
-    c.stroke();c.setLineDash([]);
-    for(const [part,key] of [['entry','harvestGate'],['shelf','cabinet'],['exit','door']]){
-      const {x,y}=stations[part]; stamp(key,x,y,55);
-    }
-    const {x,y}=stations.bench;
-    stamp(this.map.clip(room.design.landmark,0),x+9,y+7,60);
-    stamp('thread-interact0',x-11,y+13,54);
+    const links=this.stage.querySelector('.shop-links');
+    links.width=w; links.height=h;
+    const ctx=links.getContext('2d');
     ctx.setLineDash([3,4]);ctx.lineWidth=1.5;ctx.strokeStyle='#9dddc4aa';
     for(const slot of this.stage.querySelectorAll('[data-ref]')){
+      if(!this.report && slot.getAttribute('aria-pressed')!=='true')continue;
       const end=this.stage.querySelector('[data-block="'+slot.dataset.ref+'"]');
       if(!end)continue;
       const a=slot.getBoundingClientRect(), b=end.getBoundingClientRect();

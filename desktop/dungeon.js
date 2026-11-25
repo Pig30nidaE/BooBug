@@ -1309,7 +1309,7 @@ export class Dungeon {
         const pixels = context.getImageData(0, 0, sheet.width, sheet.height),
           data = pixels.data;
         for (let i = 0; i < data.length; i += 4) {
-          const pos = [0x4c336f, 0x7853a0, 0xb78ee0].indexOf(
+          const pos = [0x613b43, 0x9c4d48, 0xe37559].indexOf(
             (data[i] << 16) | (data[i + 1] << 8) | data[i + 2],
           );
           if (pos >= 0) {

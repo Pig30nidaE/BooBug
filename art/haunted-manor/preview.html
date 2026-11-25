@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BooBug Manor · Asset Preview</title>
+<style>
+  :root { color-scheme:dark; font:15px system-ui,sans-serif; color:#ecdfda; background:#17151e; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:32px clamp(14px,4vw,64px); }
+  main { max-width:1100px; margin:auto; }
+  header,.bar { display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap; }
+  header { margin-bottom:18px; }
+  h1 { margin:0; font:clamp(44px,8vw,86px)/.93 Georgia,serif; letter-spacing:-.065em; }
+  h1 em { color:#e7aa80; font-weight:400; }
+  small { display:block; color:#d0aab1; letter-spacing:.16em; font:12px ui-monospace,monospace; margin-bottom:12px; }
+  .stage { position:relative; border:1px solid #705368; padding:5px; background:#241c29; }
+  canvas { display:block; width:100%; height:auto; image-rendering:pixelated; }
+  .labels { position:absolute; inset:5px; pointer-events:none; font:11px ui-monospace,monospace; }
+  .labels span { position:absolute; transform:translateX(-50%); padding:3px 5px; background:#211a2b; color:#f4d7b9; white-space:nowrap; }
+  .labels [hidden] { display:none; }
+  .labels .record { transform:none; right:3%; top:8%; color:#ff9d8e; }
+  .bar { margin:14px 0; }
+  .controls { display:flex; flex-wrap:wrap; gap:6px; }
+  button { font:inherit; color:inherit; background:#2c2434; border:1px solid #534255; padding:6px 10px; }
+  button:hover, button:focus-visible { border-color:#e7aa80; }
+  button[aria-pressed=true] { color:#211a23; background:#efba8d; border-color:#efba8d; }
+  #status { margin:0; color:#d8b6bd; min-height:1.6em; }
+  @media(max-width:650px) { .labels { font-size:8px; } .labels span { padding:1px 2px; } }
+</style>
+<main>
+  <header>
+    <div><small>BOOBUG / ART PREVIEW</small><h1>Haunted <em>Manor</em></h1></div>
+    <div class="controls" aria-label="장면">
+      <button data-mode="day" aria-pressed="true">낮 · 수정</button>
+      <button data-mode="night" aria-pressed="false">밤 · 탐색</button>
+    </div>
+  </header>
+  <div class="stage">
+    <canvas width="400" height="224" aria-label="판자 다리와 지하실이 있는 저택 단면"></canvas>
+    <div class="labels">
+      <span style="left:13%;top:32%">main()</span>
+      <span style="left:88%;top:32%">미호출 방</span>
+      <span style="left:29%;top:72%">NULL</span>
+      <span style="left:43%;top:72%">초기화 전</span>
+      <span style="left:58%;top:72%">해제 자국</span>
+      <span style="left:68%;top:78%" id="allocation">미해제</span>
+      <span style="left:80%;top:72%">줄 없는 판자</span>
+      <span class="record" hidden>● REC</span>
+    </div>
+  </div>
+  <div class="bar">
+    <div class="controls" aria-label="애니메이션">
+      <button data-action="addLine">줄 추가</button>
+      <button data-action="replaceLine">줄 수정</button>
+      <button data-action="removeLine">줄 삭제</button>
+      <button data-action="addFunction">방 추가</button>
+      <button data-action="skipLine">뛰어넘기</button>
+      <button data-action="freeAllocation">판자 회수</button>
+      <button data-action="reset">초기화</button>
+    </div>
+    <p id="status" aria-live="polite">낮 · 수정</p>
+  </div>
+</main>
+<script>
+const [atlas, motion] = [{"frames": {"map/day": {"frame": {"x": 2, "y": 2, "w": 400, "h": 224}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 400, "h": 224}, "sourceSize": {"w": 400, "h": 224}}, "map/night": {"frame": {"x": 406, "y": 2, "w": 400, "h": 224}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 400, "h": 224}, "sourceSize": {"w": 400, "h": 224}}, "map/structure": {"frame": {"x": 2, "y": 230, "w": 400, "h": 224}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 400, "h": 224}, "sourceSize": {"w": 400, "h": 224}}, "tile/wood": {"frame": {"x": 406, "y": 230, "w": 24, "h": 12}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 24, "h": 12}, "sourceSize": {"w": 24, "h": 12}}, "tile/new": {"frame": {"x": 434, "y": 230, "w": 24, "h": 12}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 24, "h": 12}, "sourceSize": {"w": 24, "h": 12}}, "tile/fixed": {"frame": {"x": 462, "y": 230, "w": 24, "h": 12}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 24, "h": 12}, "sourceSize": {"w": 24, "h": 12}}, "room/active": {"frame": {"x": 490, "y": 230, "w": 94, "h": 76}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 94, "h": 76}, "sourceSize": {"w": 94, "h": 76}}, "door/active": {"frame": {"x": 588, "y": 230, "w": 51, "h": 61}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 51, "h": 61}, "sourceSize": {"w": 51, "h": 61}}, "room/dormant": {"frame": {"x": 643, "y": 230, "w": 94, "h": 76}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 94, "h": 76}, "sourceSize": {"w": 94, "h": 76}}, "door/dormant": {"frame": {"x": 741, "y": 230, "w": 51, "h": 61}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 51, "h": 61}, "sourceSize": {"w": 51, "h": 61}}, "memory/null": {"frame": {"x": 796, "y": 230, "w": 48, "h": 28}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 48, "h": 28}, "sourceSize": {"w": 48, "h": 28}}, "memory/puddle": {"frame": {"x": 848, "y": 230, "w": 48, "h": 28}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 48, "h": 28}, "sourceSize": {"w": 48, "h": 28}}, "memory/released": {"frame": {"x": 900, "y": 230, "w": 48, "h": 28}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 48, "h": 28}, "sourceSize": {"w": 48, "h": 28}}, "memory/allocated": {"frame": {"x": 952, "y": 230, "w": 48, "h": 28}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 48, "h": 28}, "sourceSize": {"w": 48, "h": 28}}, "memory/unlinked": {"frame": {"x": 2, "y": 458, "w": 48, "h": 28}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 48, "h": 28}, "sourceSize": {"w": 48, "h": 28}}, "memory/rope": {"frame": {"x": 54, "y": 458, "w": 48, "h": 28}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 48, "h": 28}, "sourceSize": {"w": 48, "h": 28}}, "prop/salt": {"frame": {"x": 106, "y": 458, "w": 48, "h": 28}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 48, "h": 28}, "sourceSize": {"w": 48, "h": 28}}, "prop/note": {"frame": {"x": 158, "y": 458, "w": 48, "h": 28}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 48, "h": 28}, "sourceSize": {"w": 48, "h": 28}}, "prop/talisman": {"frame": {"x": 210, "y": 458, "w": 48, "h": 28}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 48, "h": 28}, "sourceSize": {"w": 48, "h": 28}}, "prop/ribbon": {"frame": {"x": 262, "y": 458, "w": 48, "h": 28}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 48, "h": 28}, "sourceSize": {"w": 48, "h": 28}}, "light/torch": {"frame": {"x": 314, "y": 458, "w": 105, "h": 78}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 105, "h": 78}, "sourceSize": {"w": 105, "h": 78}}, "ghost/idle/0": {"frame": {"x": 423, "y": 458, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "ghost/idle/1": {"frame": {"x": 477, "y": 458, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "ghost/idle/2": {"frame": {"x": 531, "y": 458, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "ghost/walk/0": {"frame": {"x": 585, "y": 458, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "ghost/walk/1": {"frame": {"x": 639, "y": 458, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "ghost/walk/2": {"frame": {"x": 693, "y": 458, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "ghost/walk/3": {"frame": {"x": 747, "y": 458, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "ghost/walk/4": {"frame": {"x": 801, "y": 458, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "ghost/walk/5": {"frame": {"x": 855, "y": 458, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "ghost/work/0": {"frame": {"x": 909, "y": 458, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "ghost/work/1": {"frame": {"x": 963, "y": 458, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "ghost/work/2": {"frame": {"x": 2, "y": 540, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "ghost/work/3": {"frame": {"x": 56, "y": 540, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "ghost/work/4": {"frame": {"x": 110, "y": 540, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "ghost/jump/0": {"frame": {"x": 164, "y": 540, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "ghost/jump/1": {"frame": {"x": 218, "y": 540, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "ghost/jump/2": {"frame": {"x": 272, "y": 540, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "ghost/jump/3": {"frame": {"x": 326, "y": 540, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "ghost/jump/4": {"frame": {"x": 380, "y": 540, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "ghost/jump/5": {"frame": {"x": 434, "y": 540, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "explorer/idle/0": {"frame": {"x": 488, "y": 540, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "explorer/idle/1": {"frame": {"x": 542, "y": 540, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "explorer/idle/2": {"frame": {"x": 596, "y": 540, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "explorer/walk/0": {"frame": {"x": 650, "y": 540, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "explorer/walk/1": {"frame": {"x": 704, "y": 540, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "explorer/walk/2": {"frame": {"x": 758, "y": 540, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "explorer/walk/3": {"frame": {"x": 812, "y": 540, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "explorer/walk/4": {"frame": {"x": 866, "y": 540, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "explorer/walk/5": {"frame": {"x": 920, "y": 540, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "explorer/jump/0": {"frame": {"x": 2, "y": 592, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "explorer/jump/1": {"frame": {"x": 56, "y": 592, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "explorer/jump/2": {"frame": {"x": 110, "y": 592, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "explorer/jump/3": {"frame": {"x": 164, "y": 592, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "explorer/jump/4": {"frame": {"x": 218, "y": 592, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "explorer/jump/5": {"frame": {"x": 272, "y": 592, "w": 50, "h": 48}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 50, "h": 48}, "sourceSize": {"w": 50, "h": 48}}, "fx/stamp/0": {"frame": {"x": 326, "y": 592, "w": 72, "h": 52}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 72, "h": 52}, "sourceSize": {"w": 72, "h": 52}}, "fx/stamp/1": {"frame": {"x": 402, "y": 592, "w": 72, "h": 52}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 72, "h": 52}, "sourceSize": {"w": 72, "h": 52}}, "fx/stamp/2": {"frame": {"x": 478, "y": 592, "w": 72, "h": 52}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 72, "h": 52}, "sourceSize": {"w": 72, "h": 52}}, "fx/stamp/3": {"frame": {"x": 554, "y": 592, "w": 72, "h": 52}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 72, "h": 52}, "sourceSize": {"w": 72, "h": 52}}, "fx/dust/0": {"frame": {"x": 630, "y": 592, "w": 72, "h": 52}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 72, "h": 52}, "sourceSize": {"w": 72, "h": 52}}, "fx/dust/1": {"frame": {"x": 706, "y": 592, "w": 72, "h": 52}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 72, "h": 52}, "sourceSize": {"w": 72, "h": 52}}, "fx/dust/2": {"frame": {"x": 782, "y": 592, "w": 72, "h": 52}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 72, "h": 52}, "sourceSize": {"w": 72, "h": 52}}, "fx/dust/3": {"frame": {"x": 858, "y": 592, "w": 72, "h": 52}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 72, "h": 52}, "sourceSize": {"w": 72, "h": 52}}, "fx/build/0": {"frame": {"x": 934, "y": 592, "w": 72, "h": 52}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 72, "h": 52}, "sourceSize": {"w": 72, "h": 52}}, "fx/build/1": {"frame": {"x": 2, "y": 648, "w": 72, "h": 52}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 72, "h": 52}, "sourceSize": {"w": 72, "h": 52}}, "fx/build/2": {"frame": {"x": 78, "y": 648, "w": 72, "h": 52}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 72, "h": 52}, "sourceSize": {"w": 72, "h": 52}}, "fx/build/3": {"frame": {"x": 154, "y": 648, "w": 72, "h": 52}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 72, "h": 52}, "sourceSize": {"w": 72, "h": 52}}, "fx/release/0": {"frame": {"x": 230, "y": 648, "w": 72, "h": 52}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 72, "h": 52}, "sourceSize": {"w": 72, "h": 52}}, "fx/release/1": {"frame": {"x": 306, "y": 648, "w": 72, "h": 52}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 72, "h": 52}, "sourceSize": {"w": 72, "h": 52}}, "fx/release/2": {"frame": {"x": 382, "y": 648, "w": 72, "h": 52}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 72, "h": 52}, "sourceSize": {"w": 72, "h": 52}}, "fx/release/3": {"frame": {"x": 458, "y": 648, "w": 72, "h": 52}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 72, "h": 52}, "sourceSize": {"w": 72, "h": 52}}}, "meta": {"image": "manor.png", "format": "RGBA8888", "size": {"w": 1024, "h": 702}, "scale": "1"}}, {"size": [400, 224], "anchors": {"ghost": [22, 42], "fx": [35, 35], "room": [0, 72], "memory": [0, 21], "torch": [0, 39]}, "facing": "right", "flipX": true, "clips": {"idle": {"frames": ["ghost/idle/0", "ghost/idle/1", "ghost/idle/2"], "durationMs": [550, 540, 110], "loop": true}, "walk": {"frames": ["ghost/walk/0", "ghost/walk/1", "ghost/walk/2", "ghost/walk/3", "ghost/walk/4", "ghost/walk/5"], "durationMs": [75, 75, 75, 75, 75, 75], "loop": true}, "work": {"frames": ["ghost/work/0", "ghost/work/1", "ghost/work/2", "ghost/work/3", "ghost/work/4"], "durationMs": [80, 90, 45, 75, 145], "loop": false}, "jump": {"frames": ["ghost/jump/0", "ghost/jump/1", "ghost/jump/2", "ghost/jump/3", "ghost/jump/4", "ghost/jump/5"], "durationMs": [90, 80, 145, 90, 75, 130], "loop": false}, "explorer-idle": {"frames": ["explorer/idle/0", "explorer/idle/1", "explorer/idle/2"], "durationMs": [550, 540, 110], "loop": true}, "explorer-walk": {"frames": ["explorer/walk/0", "explorer/walk/1", "explorer/walk/2", "explorer/walk/3", "explorer/walk/4", "explorer/walk/5"], "durationMs": [75, 75, 75, 75, 75, 75], "loop": true}, "explorer-jump": {"frames": ["explorer/jump/0", "explorer/jump/1", "explorer/jump/2", "explorer/jump/3", "explorer/jump/4", "explorer/jump/5"], "durationMs": [90, 80, 145, 90, 75, 130], "loop": false}, "stamp": {"frames": ["fx/stamp/0", "fx/stamp/1", "fx/stamp/2", "fx/stamp/3"], "durationMs": [45, 55, 70, 90], "loop": false}, "dust": {"frames": ["fx/dust/0", "fx/dust/1", "fx/dust/2", "fx/dust/3"], "durationMs": [45, 55, 70, 90], "loop": false}, "build": {"frames": ["fx/build/0", "fx/build/1", "fx/build/2", "fx/build/3"], "durationMs": [45, 55, 70, 90], "loop": false}, "release": {"frames": ["fx/release/0", "fx/release/1", "fx/release/2", "fx/release/3"], "durationMs": [45, 55, 70, 90], "loop": false}}, "torchTips": {"explorer/idle/0": [38, 33], "explorer/idle/1": [38, 33], "explorer/idle/2": [38, 33], "explorer/walk/0": [40, 33], "explorer/walk/1": [40, 33], "explorer/walk/2": [38, 32], "explorer/walk/3": [39, 33], "explorer/walk/4": [40, 35], "explorer/walk/5": [39, 32], "explorer/jump/0": [32, 39], "explorer/jump/1": [43, 13], "explorer/jump/2": [47, 22], "explorer/jump/3": [44, 34], "explorer/jump/4": [41, 42], "explorer/jump/5": [38, 34]}, "editContactMs": 170, "fxLifeMs": 260, "jumpLandMs": 405, "actions": {"addLine": {"actor": "work", "effect": "stamp", "end": "tile/new"}, "replaceLine": {"actor": "work", "effect": "stamp", "end": "tile/fixed"}, "removeLine": {"actor": "work", "effect": "dust", "end": null}, "addFunction": {"actor": "work", "effect": "build", "end": "room/active"}, "skipLine": {"actor": "jump", "effect": "dust", "end": null}, "freeAllocation": {"actor": "work", "effect": "release", "end": "memory/released"}}, "states": {"functionUncalled": "room/dormant", "allocationOutstanding": "memory/allocated", "leak": "memory/unlinked", "null": "memory/null", "uninitialized": "memory/puddle", "released": "memory/released"}}];
+const canvas = document.querySelector('canvas');
+const ctx = canvas.getContext('2d');
+const status = document.querySelector('#status');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const record = document.querySelector('.record');
+const allocation = document.querySelector('#allocation');
+const texture = new Image();
+const actionNames = {
+  addLine:'새 판자 설치', replaceLine:'판자 교체', removeLine:'판자 제거',
+  addFunction:'새 함수 방', skipLine:'건너뛰기 착지', freeAllocation:'판자 회수 완료',
+};
+const initial = () => ({ plank:null, room:false, released:false, x:87 });
+let world = initial();
+let mode = 'day';
+let action;
+let started = 0;
+let epoch = 0;
+
+function sprite(key, x, y, opacity = 1) {
+  if (!key) return;
+  const {frame:f} = atlas.frames[key];
+  ctx.globalAlpha = opacity;
+  ctx.drawImage(texture, f.x, f.y, f.w, f.h, Math.round(x), Math.round(y), f.w, f.h);
+  ctx.globalAlpha = 1;
+}
+
+function clip(name, elapsed) {
+  const {frames,durationMs,loop} = motion.clips[name];
+  const total = durationMs.reduce((a,b) => a+b, 0);
+  let t = loop ? elapsed % total : Math.min(elapsed, total - 1);
+  for (let i = 0; i < frames.length; i++) {
+    if (t < durationMs[i]) return frames[i];
+    t -= durationMs[i];
+  }
+}
+
+function commit(name) {
+  if (name === 'addLine') world.plank = 'tile/new';
+  if (name === 'replaceLine') world.plank = 'tile/fixed';
+  if (name === 'removeLine') world.plank = null;
+  if (name === 'addFunction') world.room = true;
+  if (name === 'skipLine') world.x = 170;
+  if (name === 'freeAllocation') {
+    world.released = true;
+    allocation.textContent = '회수됨';
+  }
+  status.textContent = actionNames[name];
+}
+
+function render(now) {
+  const elapsed = now - started;
+  const kind = action?.name;
+  const jump = kind === 'skipLine';
+  const contact = jump ? motion.jumpLandMs : motion.editContactMs;
+  if (action && elapsed >= contact && !action.applied) {
+    commit(kind);
+    action.applied = true;
+  }
+  const night = mode === 'night';
+  let x = action?.x ?? world.x;
+  let foot = action?.foot ?? 144;
+  if (jump) {
+    const t = Math.min(1, Math.max(0, (elapsed - 90) / (contact - 90)));
+    x = 101 + 69 * (t*t*(3-2*t));
+    foot = 144 - 35 * Math.sin(Math.PI*t);
+  }
+  ctx.imageSmoothingEnabled = false;
+  sprite(night ? 'map/night' : 'map/day', 0, 0);
+  sprite('door/active', 26, 84);
+  sprite('door/dormant', 327, 84);
+  if (world.room) {
+    const settle = kind === 'addFunction' ? Math.max(0, 1 - (elapsed - contact) / 95) : 0;
+    sprite('room/active', 181, 72 - 8 * settle * settle);
+  }
+  sprite('prop/note', 41, 111);
+  sprite('prop/ribbon', 224, 109);
+  sprite('prop/salt', 252, 126);
+  sprite('map/structure', 0, 0);
+  sprite('tile/wood', 110, 144);
+  sprite(world.plank, 134, 144);
+  sprite('memory/rope', 82, 172);
+  sprite('memory/null', 94, 176);
+  sprite('memory/puddle', 147, 176);
+  sprite('memory/released', 207, 176);
+  sprite('memory/unlinked', 296, 176);
+  sprite(world.released ? 'memory/released' : 'memory/allocated', 246, 175);
+  const actor = jump ? (night ? 'explorer-jump' : 'jump') :
+    action ? 'work' : night ? 'explorer-idle' : 'idle';
+  const poseTime = action ? elapsed : reduced.matches ? 0 : now - epoch;
+  const frame = clip(actor, poseTime);
+  const tip = motion.torchTips[frame];
+  if (tip) sprite('light/torch', x - 22 + tip[0], foot - 42 + tip[1] - 39);
+  sprite(frame, x - 22, foot - 42);
+  if (action && elapsed >= contact && elapsed - contact < motion.fxLifeMs) {
+    const fx = motion.actions[kind].effect;
+    const tx = jump ? 170 : kind === 'addFunction' ? 222 :
+      kind === 'freeAllocation' ? 269 : 145;
+    sprite(clip(fx, elapsed - contact), tx - 35, (action.foot || 144) - 35);
+  }
+  if (action && elapsed >= contact + motion.fxLifeMs) {
+    action = undefined;
+    epoch = now;
+  }
+  requestAnimationFrame(render);
+}
+
+function play(name) {
+  if (name === 'reset') {
+    world = initial();
+    action = undefined;
+    allocation.textContent = '미해제';
+    status.textContent = mode === 'day' ? '낮 · 수정' : '밤 · 탐색';
+    return;
+  }
+  if (name === 'removeLine' || name === 'replaceLine') world.plank ??= 'tile/new';
+  if (name === 'freeAllocation') {
+    world.released = false;
+    allocation.textContent = '미해제';
+  }
+  if (name === 'addFunction') world.room = false;
+  if (reduced.matches) {
+    commit(name);
+    return;
+  }
+  const target = {
+    addLine:[119,144], replaceLine:[119,144], removeLine:[119,144],
+    addFunction:[192,144], skipLine:[101,144], freeAllocation:[245,198],
+  }[name];
+  started = performance.now();
+  action = { name, x:target[0], foot:target[1], applied:false };
+}
+
+document.querySelectorAll('[data-mode]').forEach(button => button.onclick = () => {
+  mode = button.dataset.mode;
+  record.hidden = mode !== 'night';
+  if (!action) status.textContent = button.textContent;
+  document.querySelectorAll('[data-mode]').forEach(other =>
+    other.setAttribute('aria-pressed', String(other === button)));
+});
+document.querySelectorAll('[data-action]').forEach(button => button.onclick = () => {
+  action = undefined;
+  play(button.dataset.action);
+});
+reduced.addEventListener('change', () => {
+  if (reduced.matches && action) {
+    commit(action.name);
+    action = undefined;
+  }
+});
+texture.onload = () => {
+  canvas.dataset.ready = 'true';
+  epoch = performance.now();
+  requestAnimationFrame(render);
+};
+texture.src = 'manor.png';
+</script>

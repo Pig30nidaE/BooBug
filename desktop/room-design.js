@@ -1,17 +1,17 @@
 // Room silhouettes keep all four door axes open. Floor inlays and landmarks
 // share the atlas used for the program's characters and interactive objects.
 const designs = {
-  hall:      ['Jack-o’-lantern Hall', '#f8ac62', 'nave',     'aisle',     'harvestIdol',    'banner',     'emberPost'],
-  water:     ['Drowned Crypt',        '#85c5b5', 'stepped',  'channel',   'sluice',         'ironFence',  'urn'],
-  alchemy:   ['Witch’s Kitchen',      '#c3c98a', 'octagon',  'ring',      'cauldron',       'witchHutch', 'pumpkins'],
-  ossuary:   ['Skull Chapel',         '#c3b3c6', 'cloister', 'shelves',   'skullReliquary', 'candleRing', 'grave'],
-  treasury:  ['Buried Treasury',      '#d9a383', 'stepped',  'vein',      'boneCoffer',     'crystal',    'urn'],
-  recursion: ['Serpent Sanctum',      '#bd9cce', 'octagon',  'ring',      'ouroboros',      'witchHutch', 'candleRing'],
-  vault:     ['Sealed Mausoleum',     '#d6ac78', 'nave',     'threshold', 'boneCoffer',     'ironFence',  'grave'],
-  loop:      ['Harvest Observatory',  '#b8adc9', 'octagon',  'orbit',     'lunarDial',      'candleRing', 'obelisk'],
-  guard:     ['Hanged Lantern Gate',  '#e39c74', 'stepped',  'threshold', 'emberPost',      'ironFence',  'pumpkins'],
-  sync:      ['Keeper’s Lock', '#89bbba', 'cloister', 'threshold', 'interlock', 'ironFence', 'emberPost'],
-  study:     ['Spellbook Library',    '#c4a2bd', 'gallery',  'shelves',   'witchHutch',     'inkwell',    'candleRing'],
+  hall:      ['Composing Hall', '#f8ac62', 'nave',     'aisle',     'proofPress',    'dryingRack', 'emberPost'],
+  water:     ['Ink Mill',        '#85c5b5', 'stepped',  'channel',   'inkVat',        'typeWheel',  'urn'],
+  alchemy:   ['Ink Kitchen',      '#c3c98a', 'octagon',  'ring',      'inkVat',        'dryingRack', 'spool'],
+  ossuary:   ['Spent Type Foundry',         '#c3b3c6', 'cloister', 'shelves',   'forme',         'inkVat',     'grave'],
+  treasury:  ['Spool Vault',      '#d9a383', 'stepped',  'vein',      'spool',         'typeWheel',  'inkVat'],
+  recursion: ['Nested Formes',      '#bd9cce', 'octagon',  'ring',      'forme',         'dryingRack', 'typeCase'],
+  vault:     ['Bindery',     '#d6ac78', 'nave',     'threshold', 'dryingRack',    'forme',      'spool'],
+  loop:      ['Rotary Press',  '#b8adc9', 'octagon',  'orbit',     'typeWheel',     'forme',      'proofPress'],
+  guard:     ['Sorting Gate',  '#e39c74', 'stepped',  'threshold', 'harvestGate',   'forme',      'typeCase'],
+  sync:      ['Locking Chase', '#89bbba', 'cloister', 'threshold', 'interlock', 'forme', 'emberPost'],
+  study:     ['Type Archive',    '#c4a2bd', 'gallery',  'shelves',   'dryingRack',    'inkVat',     'typeCase'],
 };
 export function roomDesign(r) {
   let key = {

@@ -74,14 +74,14 @@ void __sanitizer_cov_trace_pc_guard(uint32_t *guard) { record("execute", CALL_SI
 void *bb_allocate(size_t bytes) {
     pthread_mutex_lock(&heap_lock);
     void *ptr = malloc(bytes);
-    record(ptr ? "alloc" : "alloc-failed", CALL_SITE, (uintptr_t)ptr, bytes);
+    record_detail(ptr ? "alloc" : "alloc-failed", CALL_SITE, (uintptr_t)ptr, bytes, 1, 0);
     pthread_mutex_unlock(&heap_lock);
     return ptr;
 }
 void *bb_allocate_zeroed(size_t count, size_t size) {
     pthread_mutex_lock(&heap_lock);
     void *ptr = calloc(count, size);
-    record(ptr ? "alloc" : "alloc-failed", CALL_SITE, (uintptr_t)ptr, count * size);
+    record_detail(ptr ? "alloc" : "alloc-failed", CALL_SITE, (uintptr_t)ptr, count * size, 2, 0);
     pthread_mutex_unlock(&heap_lock);
     return ptr;
 }

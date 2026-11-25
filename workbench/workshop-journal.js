@@ -53,6 +53,10 @@ export class WorkshopJournal {
       this.statics.set(e.ptr,{id:-1-this.statics.size,at,e:{...e,bytes:e.storageBytes},
         base,end:base+BigInt(e.storageBytes),cells,history:[],constant:true});
     }
+    if (e.kind === 'leak') {
+      const b=this.live.get(e.ptr);
+      if(b)b.leak=at;
+    }
     if (e.kind === 'free') {
       const b = this.live.get(e.ptr);
       if (b) { b.free = {at,e}; this.live.delete(e.ptr); }

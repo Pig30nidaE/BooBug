@@ -1,0 +1,316 @@
+{
+  "size": [
+    400,
+    224
+  ],
+  "anchors": {
+    "ghost": [
+      22,
+      42
+    ],
+    "fx": [
+      35,
+      35
+    ],
+    "room": [
+      0,
+      72
+    ],
+    "memory": [
+      0,
+      21
+    ],
+    "torch": [
+      0,
+      39
+    ]
+  },
+  "facing": "right",
+  "flipX": true,
+  "clips": {
+    "idle": {
+      "frames": [
+        "ghost/idle/0",
+        "ghost/idle/1",
+        "ghost/idle/2"
+      ],
+      "durationMs": [
+        550,
+        540,
+        110
+      ],
+      "loop": true
+    },
+    "walk": {
+      "frames": [
+        "ghost/walk/0",
+        "ghost/walk/1",
+        "ghost/walk/2",
+        "ghost/walk/3",
+        "ghost/walk/4",
+        "ghost/walk/5"
+      ],
+      "durationMs": [
+        75,
+        75,
+        75,
+        75,
+        75,
+        75
+      ],
+      "loop": true
+    },
+    "work": {
+      "frames": [
+        "ghost/work/0",
+        "ghost/work/1",
+        "ghost/work/2",
+        "ghost/work/3",
+        "ghost/work/4"
+      ],
+      "durationMs": [
+        80,
+        90,
+        45,
+        75,
+        145
+      ],
+      "loop": false
+    },
+    "jump": {
+      "frames": [
+        "ghost/jump/0",
+        "ghost/jump/1",
+        "ghost/jump/2",
+        "ghost/jump/3",
+        "ghost/jump/4",
+        "ghost/jump/5"
+      ],
+      "durationMs": [
+        90,
+        80,
+        145,
+        90,
+        75,
+        130
+      ],
+      "loop": false
+    },
+    "explorer-idle": {
+      "frames": [
+        "explorer/idle/0",
+        "explorer/idle/1",
+        "explorer/idle/2"
+      ],
+      "durationMs": [
+        550,
+        540,
+        110
+      ],
+      "loop": true
+    },
+    "explorer-walk": {
+      "frames": [
+        "explorer/walk/0",
+        "explorer/walk/1",
+        "explorer/walk/2",
+        "explorer/walk/3",
+        "explorer/walk/4",
+        "explorer/walk/5"
+      ],
+      "durationMs": [
+        75,
+        75,
+        75,
+        75,
+        75,
+        75
+      ],
+      "loop": true
+    },
+    "explorer-jump": {
+      "frames": [
+        "explorer/jump/0",
+        "explorer/jump/1",
+        "explorer/jump/2",
+        "explorer/jump/3",
+        "explorer/jump/4",
+        "explorer/jump/5"
+      ],
+      "durationMs": [
+        90,
+        80,
+        145,
+        90,
+        75,
+        130
+      ],
+      "loop": false
+    },
+    "stamp": {
+      "frames": [
+        "fx/stamp/0",
+        "fx/stamp/1",
+        "fx/stamp/2",
+        "fx/stamp/3"
+      ],
+      "durationMs": [
+        45,
+        55,
+        70,
+        90
+      ],
+      "loop": false
+    },
+    "dust": {
+      "frames": [
+        "fx/dust/0",
+        "fx/dust/1",
+        "fx/dust/2",
+        "fx/dust/3"
+      ],
+      "durationMs": [
+        45,
+        55,
+        70,
+        90
+      ],
+      "loop": false
+    },
+    "build": {
+      "frames": [
+        "fx/build/0",
+        "fx/build/1",
+        "fx/build/2",
+        "fx/build/3"
+      ],
+      "durationMs": [
+        45,
+        55,
+        70,
+        90
+      ],
+      "loop": false
+    },
+    "release": {
+      "frames": [
+        "fx/release/0",
+        "fx/release/1",
+        "fx/release/2",
+        "fx/release/3"
+      ],
+      "durationMs": [
+        45,
+        55,
+        70,
+        90
+      ],
+      "loop": false
+    }
+  },
+  "torchTips": {
+    "explorer/idle/0": [
+      38,
+      33
+    ],
+    "explorer/idle/1": [
+      38,
+      33
+    ],
+    "explorer/idle/2": [
+      38,
+      33
+    ],
+    "explorer/walk/0": [
+      40,
+      33
+    ],
+    "explorer/walk/1": [
+      40,
+      33
+    ],
+    "explorer/walk/2": [
+      38,
+      32
+    ],
+    "explorer/walk/3": [
+      39,
+      33
+    ],
+    "explorer/walk/4": [
+      40,
+      35
+    ],
+    "explorer/walk/5": [
+      39,
+      32
+    ],
+    "explorer/jump/0": [
+      32,
+      39
+    ],
+    "explorer/jump/1": [
+      43,
+      13
+    ],
+    "explorer/jump/2": [
+      47,
+      22
+    ],
+    "explorer/jump/3": [
+      44,
+      34
+    ],
+    "explorer/jump/4": [
+      41,
+      42
+    ],
+    "explorer/jump/5": [
+      38,
+      34
+    ]
+  },
+  "editContactMs": 170,
+  "fxLifeMs": 260,
+  "jumpLandMs": 405,
+  "actions": {
+    "addLine": {
+      "actor": "work",
+      "effect": "stamp",
+      "end": "tile/new"
+    },
+    "replaceLine": {
+      "actor": "work",
+      "effect": "stamp",
+      "end": "tile/fixed"
+    },
+    "removeLine": {
+      "actor": "work",
+      "effect": "dust",
+      "end": null
+    },
+    "addFunction": {
+      "actor": "work",
+      "effect": "build",
+      "end": "room/active"
+    },
+    "skipLine": {
+      "actor": "jump",
+      "effect": "dust",
+      "end": null
+    },
+    "freeAllocation": {
+      "actor": "work",
+      "effect": "release",
+      "end": "memory/released"
+    }
+  },
+  "states": {
+    "functionUncalled": "room/dormant",
+    "allocationOutstanding": "memory/allocated",
+    "leak": "memory/unlinked",
+    "null": "memory/null",
+    "uninitialized": "memory/puddle",
+    "released": "memory/released"
+  }
+}

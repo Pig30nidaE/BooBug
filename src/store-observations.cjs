@@ -65,6 +65,8 @@ function instrumentStores(ir, sites) {
   return result + '\ndeclare void @__boobug_store(ptr, i64, ptr, i32)\n';
 }
 function observation(kind, site, value, from, sites) {
+  if (kind === 'alloc' && (value === '1' || value === '2'))
+    return {kind, allocator:value === '1' ? 'malloc' : 'calloc'};
   if (kind !== 'store') return {kind};
   const info=sites?.[Number(site)];
   return info ? {...info, bits:'0x'+value, from:from && from!=='0' ? '0x'+from : undefined} : {kind};

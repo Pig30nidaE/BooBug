@@ -659,6 +659,7 @@ function activate(context) {
       ARCANE: uri(base, 'arcane.css'),
       CSS: uri(base, 'map.css'),
       PNG: uri(media, 'lantern-crypt.png'),
+      PRESSROOM: uri(media, 'vesper-room.png'),
     }))
       html = html.replaceAll('{{' + k + '}}', v);
     web.html = html;

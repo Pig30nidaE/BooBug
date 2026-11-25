@@ -94,7 +94,19 @@ module.exports = async function verifyWorkshop({f, page, evidence, root, worksho
   const cells=await block.locator('.shop-cells b').allTextContents();
   assert.deepEqual(cells,alternate?['!','m','n','NUL']:[...'0123456789','LF','NUL']);
   assert.match(await f.locator('.shop-yard').innerText(),alternate?/s\[2…4\]/:/s\[0…10\]/);
+  const storageTag=f.locator('.press-tag').filter({hasText:size+' B'}).first();
+  await storageTag.waitFor();
+  assert.match(await f.locator('.press-room').innerText(),/str → H\d+/);
+  await f.locator('.press-room').evaluate(el=>new Promise(r=>setTimeout(r,550)));
   await evidence(page,alternate?'workshop-alternate':'workshop-live');
+  if(!alternate && process.env.BOOBUG_CAPTURE_DIR){
+    await f.locator('#foldCode').click();
+    await evidence(page,'workshop-with-source');
+    await f.locator('#foldCode').click();
+    await f.locator('#shopBack').click();
+    await evidence(page,'workshop-map');
+    await room('ft_substr');
+  }
   if(alternate) {
     await f.locator('#liveContinue').click();
     await f.waitForFunction(()=>document.querySelector('#mode').textContent==='Recorded session');
@@ -134,6 +146,14 @@ module.exports = async function verifyWorkshop({f, page, evidence, root, worksho
   const paused=await f.locator('#cursor').textContent();
   await f.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   assert.equal(await f.locator('#cursor').textContent(),paused);
+  const allocation=await f.evaluate(()=>{
+    const i=window.observed.findIndex(e=>e.kind==='alloc' && e.bytes===12 && e.fn.endsWith('::ft_substr'));
+    if(i<0)throw Error('Missing ft_substr allocation');
+    return i+1+window.samples.filter(s=>s.cursor<i+1).length;
+  });
+  await f.locator('#time').evaluate((el,n)=>{el.value=n;el.dispatchEvent(new Event('input'));},allocation);
+  assert.equal(await block.locator('[data-byte="uninitialized"]').count(),12);
+  assert.equal(await f.locator('.press-tag').filter({hasText:'str → H3'}).count(),0);
   const copy=await f.evaluate(()=>{
     const writes=window.observed.map((e,i)=>({e,i})).filter(({e})=>e.kind==='byte-store' && e.from && e.fn.endsWith('::ft_substr'));
     const at=writes[3].i+1;
@@ -145,6 +165,8 @@ module.exports = async function verifyWorkshop({f, page, evidence, root, worksho
   await f.getByRole('button',{name:'◎ Watch value'}).click();
   assert.match(await block.innerText(),/\[3\] 3 · 0x33/);
   await evidence(page,'workshop-copy');
+  if(process.env.BOOBUG_WORKSHOP_MOVIE)
+    await require('./record-workshop.cjs')(f,page,process.env.BOOBUG_WORKSHOP_MOVIE);
   await f.locator('#shopBack').click();
   await f.locator('#shopReport').click();
   const input=page.locator('.quick-input-widget input:visible').first();
