@@ -25,7 +25,6 @@ tsc는 `tsconfig.json`(strict)으로 `pnpm typecheck`에서 돈다. `biome.json`
 - 자동 수정이 '예'인 규칙만 묻지 않고 고친다. '아니요'는 고치기 전에 알린다.
 - PR 설명은 `.github/pull_request_template.md`를 채운다 (G5).
 - 사람이 읽고 이해한 뒤 PR을 올린다 (K3). Kiro가 혼자 merge하지 않는다.
-- `## 확인 중` 파일은 규칙 검사에서 제외한다.
 - `examples/`는 포맷 검사에서 제외한다.
 
 #[[file:README.ko.md]]

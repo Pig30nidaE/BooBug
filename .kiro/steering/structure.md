@@ -12,7 +12,7 @@ inclusion: always
 
 ```
 package.json, pnpm-lock.yaml, tsconfig.json, vite.config.ts, index.html
-examples/        interp/(새 해석기로 도는 예제와 기대 결과), legacy/(아직 안 도는 옛 C 예제)
+examples/        interp/(해석기로 도는 예제와 기대 결과)
 public/assets/   Pixelbolt 스프라이트 아틀라스
 src/
   interp/        해석기: 파서, 실행, 타입 (순수 TS)
@@ -39,7 +39,3 @@ src/
 - 새 모듈이나 큰 기능은 `.kiro/specs/<기능>/`에 이 세 파일을 먼저 만든다 (K1)
 - 작업을 끝내면 같은 PR에서 `tasks.md`의 상태를 바꾼다 (K2)
 - 지금 있는 spec 중 `live-sync`, `execution-state`, `map-edit`, `room-state`, `replay-limit-notice`는 옛 방향 기준이다. 근거로 쓰지 않는다
-
-## 규칙 검사에서 빼는 파일
-
-옛 코드는 2026-11-24에 지웠다. 정리하지 않은 옛 파일(`examples/legacy/`)은 규칙 검사에서 뺀다.

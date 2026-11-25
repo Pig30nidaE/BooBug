@@ -29,11 +29,13 @@ interface Draft {
 }
 
 class RuntimeError extends Error {
-  line: number;
+  readonly line: number;
+  readonly hazard: SourceError['hazard'];
 
-  constructor(line: number, message: string) {
+  constructor(line: number, message: string, hazard?: SourceError['hazard']) {
     super(message);
     this.line = line;
+    this.hazard = hazard;
   }
 }
 
@@ -266,14 +268,14 @@ function runRhs(
     const id = evaluate(rhs.args[0], frame);
     const block = draft.heap.find((b) => b.id === id);
     if (block === undefined) throw new RuntimeError(line, `Invalid free of block #${id}`);
-    if (block.freed) throw new RuntimeError(line, `Double free of block #${id}`);
+    if (block.freed) throw new RuntimeError(line, `Double free of block #${id}`, 'double-free');
     block.freed = true;
     return 0;
   }
   const callee = findFunction(program, rhs.callee);
   if (callee === undefined) throw new Error(`Unknown function "${rhs.callee}"`);
   if (draft.frames.length >= MAX_CALL_DEPTH) {
-    throw new RuntimeError(line, `Call depth limit exceeded (${MAX_CALL_DEPTH})`);
+    throw new RuntimeError(line, `Call depth limit exceeded (${MAX_CALL_DEPTH})`, 'stack-overflow');
   }
   const vars: Record<string, number> = {};
   callee.params.forEach((param, i) => {
@@ -325,11 +327,13 @@ function execute(draft: Draft, stmt: Stmt, program: Program): void {
   }
 }
 
-function errorSnapshot(prev: Snapshot, line: number, message: string): Snapshot {
+function errorSnapshot(
+  prev: Snapshot, line: number, message: string, hazard?: SourceError['hazard'],
+): Snapshot {
   const draft = structuredClone(prev) as Draft;
   draft.step = prev.step + 1;
   draft.status = 'error';
-  draft.error = { line, message };
+  draft.error = { line, message, ...(hazard === undefined ? {} : { hazard }) };
   return deepFreeze(draft);
 }
 
@@ -347,7 +351,7 @@ export function step(prev: Snapshot, program: Program): Snapshot {
   try {
     execute(draft, stmt, program);
   } catch (err) {
-    if (err instanceof RuntimeError) return errorSnapshot(prev, err.line, err.message);
+    if (err instanceof RuntimeError) return errorSnapshot(prev, err.line, err.message, err.hazard);
     throw err;
   }
   return deepFreeze(draft);
