@@ -111,6 +111,7 @@ export function applyNativeResult(
       debugFileId: null,
       session: null,
       sourceError: {
+        ...(first?.file === undefined ? {} : { file: first.file }),
         line: first?.line ?? 1,
         message: first?.message ?? summarizeCompileError(result.message),
       },

@@ -956,7 +956,21 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                 )}
                 {shownError !== null && !compiling && (
                   <div className="toast error" role="alert" data-testid="error">
-                    Line {shownError.line}: {shownError.message}
+                    <button
+                      type="button"
+                      className="console-line-link"
+                      onClick={() => {
+                        if (shownError.file !== undefined) {
+                          const target = projectFileByPath(store.getState(), file, shownError.file);
+                          if (target !== null && target.id !== file.id) actions.openFile(target.id);
+                        }
+                        actions.setCursor(shownError.line, null, true);
+                        showPanel('code');
+                      }}
+                    >
+                      {shownError.file !== undefined ? `${shownError.file}:${shownError.line}` : `Line ${shownError.line}`}
+                    </button>
+                    : {shownError.message}
                   </div>
                 )}
                 <StorageNotice notice={state.notice} />

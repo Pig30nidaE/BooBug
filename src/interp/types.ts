@@ -34,6 +34,7 @@ export interface Program {
 }
 
 export interface SourceError {
+  readonly file?: string;
   line: number;
   message: string;
   hazard?: 'double-free' | 'stack-overflow';
