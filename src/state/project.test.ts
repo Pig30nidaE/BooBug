@@ -42,3 +42,52 @@ test('buildProjectIndex indexes all .c files in an opened folder and disambiguat
   assert.equal(symbolByRoom(index, 'main')?.fileId, mainFile.id);
   assert.equal(projectFileByPath(state, mainFile, 'agents.c')?.id, agentsFile.id);
 });
+
+test('symbolAtCursor returns null on global variable declarations outside function bodies', () => {
+  const store = createStore(initialWorkspace());
+  const actions = createSessionActions(store);
+  actions.addFolder(
+    {
+      name: 'guard-test',
+      access: 'readwrite',
+      notice: null,
+      entries: [
+        {
+          path: 'guard.c',
+          text: [
+            '#include <stddef.h>',
+            'static const char *guard_default[] = {',
+            '  "rm -rf", "sudo ", NULL',
+            '};',
+            '',
+            'int first_fn() {',
+            '  return 1;',
+            '}',
+            '',
+            'static int between_global = 42;',
+            '',
+            'int main() {',
+            '  return first_fn();',
+            '}',
+            '',
+          ].join('\n'),
+        },
+      ],
+    },
+    null,
+  );
+  const state = store.getState();
+  const guardFile = state.files.find((f) => f.name === 'guard.c')!;
+  const index = buildProjectIndex(state, guardFile);
+
+  // Global array above first function -> null
+  assert.equal(symbolAtCursor(index, guardFile.id, 2), null);
+  assert.equal(symbolAtCursor(index, guardFile.id, 3), null);
+  // Inside first_fn (lines 6..8)
+  assert.equal(symbolAtCursor(index, guardFile.id, 6)?.room, 'first_fn');
+  assert.equal(symbolAtCursor(index, guardFile.id, 7)?.room, 'first_fn');
+  // Global variable between functions (line 10) -> null
+  assert.equal(symbolAtCursor(index, guardFile.id, 10), null);
+  // Inside main (lines 12..14)
+  assert.equal(symbolAtCursor(index, guardFile.id, 13)?.room, 'main');
+});

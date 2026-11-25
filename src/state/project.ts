@@ -1,5 +1,7 @@
 // Project-level symbol index: treats an opened folder's .c files as one unified project
 // (or a single file when no folder is open), mapping between functions, files, lines, and manor rooms.
+import { blankBlockComments } from './directives.ts';
+import { maskLine } from './diagnostics.ts';
 import { functionsOf } from './native/to-session.ts';
 import { entryFileFor, projectPath } from './native/native-run.ts';
 import type { WorkspaceFile, WorkspaceState } from './types.ts';
@@ -14,6 +16,8 @@ export interface ProjectSymbol {
   readonly fileName: string;
   readonly path: string;
   readonly line: number;
+  // Inclusive 1-based closing-brace line of the function body.
+  readonly endLine: number;
 }
 
 export interface ProjectIndex {
@@ -39,6 +43,26 @@ export function projectFilesOf(state: WorkspaceState, activeFile: WorkspaceFile)
   });
 }
 
+// Finds the inclusive 1-based closing-brace line for a function starting at `startLine`.
+function findFunctionEndLine(maskedLines: readonly string[], startLine: number): number {
+  let depth = 0;
+  let opened = false;
+  for (let i = startLine - 1; i < maskedLines.length; i += 1) {
+    const line = maskedLines[i];
+    for (let j = 0; j < line.length; j += 1) {
+      const ch = line[j];
+      if (ch === '{') {
+        depth += 1;
+        opened = true;
+      } else if (ch === '}') {
+        depth -= 1;
+        if (opened && depth === 0) return i + 1;
+      }
+    }
+  }
+  return maskedLines.length;
+}
+
 export function buildProjectIndex(state: WorkspaceState, activeFile: WorkspaceFile): ProjectIndex {
   const isFolder = activeFile.origin.startsWith('folder:');
   const folderName = isFolder
@@ -47,11 +71,17 @@ export function buildProjectIndex(state: WorkspaceState, activeFile: WorkspaceFi
   const files = projectFilesOf(state, activeFile);
   const entry = activeFile.kind === 'c' ? entryFileFor(state, activeFile) : (files[0] ?? null);
 
-  const raw: { fn: string; line: number; file: WorkspaceFile }[] = [];
+  const raw: { fn: string; line: number; endLine: number; file: WorkspaceFile }[] = [];
   const counts = new Map<string, number>();
   for (const f of files) {
+    const maskedLines = blankBlockComments(f.text).split('\n').map(maskLine);
     for (const def of functionsOf(f.text)) {
-      raw.push({ fn: def.name, line: def.line, file: f });
+      raw.push({
+        fn: def.name,
+        line: def.line,
+        endLine: findFunctionEndLine(maskedLines, def.line),
+        file: f,
+      });
       counts.set(def.name, (counts.get(def.name) ?? 0) + 1);
     }
   }
@@ -74,6 +104,7 @@ export function buildProjectIndex(state: WorkspaceState, activeFile: WorkspaceFi
       fileName: item.file.name,
       path: projectPath(item.file),
       line: item.line,
+      endLine: item.endLine,
     });
   }
 
@@ -103,21 +134,19 @@ export function buildProjectIndex(state: WorkspaceState, activeFile: WorkspaceFi
   };
 }
 
-// Finds the function symbol holding `line` in `fileId` (or the first function in that file if
-// the cursor is above all function definitions).
+// Finds the function symbol whose body contains `line` in `fileId`.
+// Returns null for top-level declarations (globals, #include, structs, blank lines outside functions).
 export function symbolAtCursor(
   index: ProjectIndex,
   fileId: string,
   line: number,
 ): ProjectSymbol | null {
-  const inFile = index.symbols.filter((s) => s.fileId === fileId);
-  if (inFile.length === 0) return null;
-  let found = inFile[0];
-  for (const sym of inFile) {
-    if (sym.line <= line) found = sym;
-    else break;
+  for (const sym of index.symbols) {
+    if (sym.fileId === fileId && line >= sym.line && line <= sym.endLine) {
+      return sym;
+    }
   }
-  return found;
+  return null;
 }
 
 export function symbolByRoom(index: ProjectIndex, roomOrFn: string): ProjectSymbol | null {
