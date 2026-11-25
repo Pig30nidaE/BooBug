@@ -3,7 +3,7 @@ import type { IncomingMessage } from 'node:http';
 import { test } from 'node:test';
 import { nativeSession } from '../../src/state/native/to-session.ts';
 import { isTrustedRequest } from './plugin.ts';
-import { parseDiagnostics, runNative, toValue, tools } from './trace.ts';
+import { objectSymbols, parseDiagnostics, pickObjects, runNative, toValue, tools } from './trace.ts';
 
 const req = (headers: Record<string, string>) => ({ headers }) as unknown as IncomingMessage;
 
@@ -114,4 +114,53 @@ test('a crash ends the run with an error at its line', { timeout: 60_000 }, asyn
   if (!result.ok) return;
   assert.equal(result.end.status, 'error');
   assert.equal(result.end.line, 4);
+});
+
+test('nm output splits into defined and undefined symbols', () => {
+  const out = '0000000000000000 T _push\n                 U _malloc\n0000000000000040 S _table\n';
+  const { defined, undefined: undef } = objectSymbols(out);
+  assert.deepEqual([...defined], ['_push', '_table']);
+  assert.deepEqual([...undef], ['_malloc']);
+});
+
+test('only the objects main needs are linked, and a bonus copy is left out', () => {
+  const unit = (object: string, defined: string[], undef: string[] = []) => ({
+    object,
+    defined: new Set(defined),
+    undefined: new Set(undef),
+  });
+  const main = unit('main.o', ['_main'], ['_push', '_printf']);
+  const picked = pickObjects(main, [
+    unit('list.o', ['_push'], ['_node_new']),
+    unit('list_bonus.o', ['_push']),
+    unit('node.o', ['_node_new']),
+    unit('unused.o', ['_other']),
+  ]);
+  assert.deepEqual(picked, ['list.o', 'node.o']);
+});
+
+test('a folder program links its other .c files', { timeout: 60_000 }, async (t) => {
+  const have = await tools();
+  if (have.clang === null || have.lldbDap === null) {
+    t.skip('clang or lldb-dap is not installed');
+    return;
+  }
+  const main = '#include <stdlib.h>\n#include "list.h"\n\nint main(void)\n{\n  int *p = make(5);\n  int v = *p;\n  free(p);\n  return v;\n}\n';
+  const result = await runNative({
+    main: { path: 'main.c', text: main },
+    files: [
+      { path: 'list.h', text: 'int *make(int v);\n' },
+      { path: 'list.c', text: '#include <stdlib.h>\n#include "list.h"\n\nint *make(int v)\n{\n  int *p = malloc(sizeof(int));\n  *p = v;\n  return p;\n}\n' },
+      { path: 'list_bonus.c', text: '#include <stdlib.h>\nint *make(int v)\n{\n  return 0;\n}\n' },
+      { path: 'tests/test_main.c', text: 'int main(void)\n{\n  return 1;\n}\n' },
+    ],
+    stdin: '',
+  });
+  assert.ok(result.ok, JSON.stringify(result));
+  if (!result.ok) return;
+  assert.equal(result.end.exitCode, 5, JSON.stringify(result.end));
+  const session = nativeSession(main, 'main.c', result);
+  assert.ok(session.log.some((s) => s.frames.at(-1)?.fn === 'make'));
+  const end = session.log[session.log.length - 1];
+  assert.deepEqual(end.heap.map((b) => [b.size, b.freed]), [[4, true]]);
 });

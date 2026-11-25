@@ -1,4 +1,4 @@
-// Compiles one C file with clang and records its run under lldb-dap, one source line per step:
+// Compiles a C program (the main file plus the folder's .c files it needs) with clang and records its run under lldb-dap, one source line per step:
 // the user's stack frames with their variables, heap events from the malloc shim, and output.
 import { execFile } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
@@ -92,35 +92,108 @@ interface DapVariable {
   type?: string;
 }
 
+// A .c file with its own main() is another program (a test, a bonus driver), never linked in.
+const DEFINES_MAIN = /^[ \t]*(?:int|void)[ \t]+main[ \t]*\(/m;
+
+// "nm -g" lines: "0000000000000000 T _push" (defined) and "                 U _malloc".
+export function objectSymbols(nmOutput: string): { defined: Set<string>; undefined: Set<string> } {
+  const defined = new Set<string>();
+  const undef = new Set<string>();
+  for (const line of nmOutput.split('\n')) {
+    const m = /^\s*(?:[0-9a-f]+\s+)?([A-Za-z])\s+(\S+)$/.exec(line);
+    if (m === null) continue;
+    if (m[1] === 'U') undef.add(m[2]);
+    else if (m[1] !== m[1].toLowerCase() || m[1] === 'b' || m[1] === 'd') defined.add(m[2]);
+  }
+  return { defined, undefined: undef };
+}
+
+interface UnitSymbols {
+  object: string;
+  defined: Set<string>;
+  undefined: Set<string>;
+}
+
+// The objects to link with main: start from main's undefined symbols and add, in order, the
+// first object that defines one of them, unless it would define a symbol twice (a bonus copy
+// of the same functions). Objects nothing asks for are left out.
+export function pickObjects(main: UnitSymbols, candidates: readonly UnitSymbols[]): string[] {
+  const defined = new Set(main.defined);
+  const needed = new Set(main.undefined);
+  const picked: string[] = [];
+  const left = [...candidates];
+  for (;;) {
+    const i = left.findIndex(
+      (c) =>
+        [...c.defined].some((sym) => needed.has(sym) && !defined.has(sym)) &&
+        ![...c.defined].some((sym) => defined.has(sym)),
+    );
+    if (i < 0) return picked;
+    const [unit] = left.splice(i, 1);
+    picked.push(unit.object);
+    for (const sym of unit.defined) defined.add(sym);
+    for (const sym of unit.undefined) needed.add(sym);
+  }
+}
+
+async function symbolsOf(object: string, cwd: string): Promise<UnitSymbols> {
+  const r = await exec('nm', ['-g', object], { cwd, maxBuffer: 4 * 2 ** 20 });
+  return { object, ...objectSymbols(r.stdout) };
+}
+
 async function compile(req: NativeRunRequest, work: string) {
   const mainPath = safePath(req.main.path);
   if (mainPath === null) throw new Error(`Bad file path "${req.main.path}"`);
+  const others: string[] = [];
   for (const f of [...req.files, req.main]) {
     const p = safePath(f.path);
     if (p === null) continue;
     await mkdir(path.join(work, 'src', path.dirname(p)), { recursive: true });
     await writeFile(path.join(work, 'src', p), f.text);
+    if (p !== mainPath && p.endsWith('.c') && !DEFINES_MAIN.test(f.text)) others.push(p);
   }
   await writeFile(path.join(work, 'boobug_hooks.h'), HOOKS_H);
   await writeFile(path.join(work, 'boobug_hooks.c'), HOOKS_C);
   const src = path.join(work, 'src', mainPath);
   const binary = path.join(work, 'program');
   const opts = { cwd: work, timeout: 30_000, maxBuffer: 4 * 2 ** 20 };
+  const flags = (file: string) => [
+    '-g', '-O0', '-fno-omit-frame-pointer', '-fno-color-diagnostics', '-Wall',
+    '-iquote', path.join(work, 'src'), '-iquote', path.dirname(file),
+    '-include', path.join(work, 'boobug_hooks.h'),
+  ];
   let stderr = '';
   try {
-    const r = await exec(
-      'clang',
-      [
-        '-g', '-O0', '-fno-omit-frame-pointer', '-fno-color-diagnostics', '-w', '-Wall',
-        '-iquote', path.join(work, 'src'), '-iquote', path.dirname(src),
-        '-include', path.join(work, 'boobug_hooks.h'),
-        '-c', src, '-o', 'main.o',
-      ].filter((a) => a !== '-w'),
-      opts,
-    );
+    const r = await exec('clang', [...flags(src), '-c', src, '-o', 'main.o'], opts);
     stderr = r.stderr;
     await exec('clang', ['-O0', '-c', 'boobug_hooks.c', '-o', 'hooks.o'], opts);
-    await exec('clang', ['-g', 'main.o', 'hooks.o', '-o', binary], opts);
+  } catch (error) {
+    const e = error as { stderr?: string; message: string };
+    const text = e.stderr ?? e.message;
+    return { ok: false as const, diagnostics: parseDiagnostics(text, mainPath), message: text.trim() };
+  }
+  // Other .c files of the folder: files next to main come first, then the rest by path. A file
+  // that does not compile is skipped; if main needed it, the link error below says so.
+  const dir = path.dirname(mainPath);
+  // Plain code-point order, so "list.c" comes before "list_bonus.c".
+  others.sort(
+    (a, b) =>
+      Number(path.dirname(b) === dir) - Number(path.dirname(a) === dir) || (a < b ? -1 : a > b ? 1 : 0),
+  );
+  const units: UnitSymbols[] = [];
+  for (const [i, p] of others.entries()) {
+    const file = path.join(work, 'src', p);
+    const object = `unit${i}.o`;
+    try {
+      await exec('clang', [...flags(file), '-c', file, '-o', object], opts);
+      units.push(await symbolsOf(object, work));
+    } catch {
+      // Not part of this program, or broken on its own.
+    }
+  }
+  try {
+    const linked = units.length === 0 ? [] : pickObjects(await symbolsOf('main.o', work), units);
+    await exec('clang', ['-g', 'main.o', ...linked, 'hooks.o', '-o', binary], opts);
   } catch (error) {
     const e = error as { stderr?: string; message: string };
     const text = e.stderr ?? e.message;
