@@ -55,7 +55,6 @@ Phaser 4 + CodeMirror 6 + React + Vite + TypeScript 해석기로 만들고, pnpm
 | 런타임 행동(free, kill, reap, close)을 해석기 상태에 적용하는 방법 | 미정 |
 | 좀비 프로세스·교착 상태 예제에 필요한 `fork`, 스레드 | 범위 밖. 나중에 정함 |
 | Kiro 훅 | `post-task-verify`, `examples-regression`, `biome-on-save`(새 구조 `src`·`scripts`, `.tsx` 포함으로 수정함), `kiro-usage-log`, `ui-english-check`를 `.kiro/hooks/`에 만들었다. 프롬프트 훅 둘은 실제 발동을 아직 확인하지 못했다 |
-| `typecheck-on-stop` 훅 | 꺼 둔 채 남아 있다. `post-task-verify`와 겹치므로 지울지 정함 |
 | 예제 회귀의 출력 비교 | 해석기에 `printf`가 없어 종료 값·상태·누수 개수·오류·단계 수만 비교한다. `interpreter-pointers`에서 출력 필드를 더함 |
 | `biome.json` 작성 | 준비 중 |
 | 스프라이트 다시 만드는 방법(`art/`를 지웠으므로) | 미정. 지금 파일은 `public/assets/lantern-crypt.*` 하나뿐이다 |
