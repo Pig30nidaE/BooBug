@@ -142,7 +142,8 @@ test('closeFolder removes its files and tabs; refreshFolder merges a new scan', 
   state = store.getState();
   assert.equal(state.folders.length, 0);
   assert.ok(!state.files.some((f) => f.origin === `folder:${id}`));
-  assert.deepEqual(state.openTabs, ['example:lantern-sample.c']);
+  // Opening the folder closed the example tabs, so no tab is left; the examples are back in Files.
+  assert.deepEqual(state.openTabs, []);
 });
 
 test('folders, local files, tabs and handles survive a reload', async () => {

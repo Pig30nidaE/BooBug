@@ -57,7 +57,8 @@ function entryOf(
 }
 
 // Order: Examples, My files, Opened files (when any), then one group per folder.
-// Examples and My files always appear so "New file" stays reachable. Folders come from
+// My files always appears so "New file" stays reachable. Examples appear only while no folder
+// is open: an opened folder is the project, and the examples step aside until it is closed. Folders come from
 // `folders` when given (so an empty folder still shows), else from the file origins.
 // Files on disk are not created, renamed or deleted from here; a local file can only be
 // removed from the workspace (canDelete).
@@ -77,7 +78,7 @@ export function buildExplorerGroups(
       folderNames.push(f.origin);
     }
   }
-  const groups: ExplorerGroup[] = [
+  const exampleGroup: ExplorerGroup[] = folderNames.length > 0 ? [] : [
     {
       id: 'example',
       label: EXAMPLES_LABEL,
@@ -87,6 +88,9 @@ export function buildExplorerGroups(
       folder: null,
       entries: examples.map((f) => entryOf(f, openFileId, true, tabs)),
     },
+  ];
+  const groups: ExplorerGroup[] = [
+    ...exampleGroup,
     {
       id: 'user',
       label: USER_LABEL,
