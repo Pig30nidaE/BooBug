@@ -1875,6 +1875,143 @@ button:disabled {
 .editor-status .saved {
   color: var(--green);
 }
+
+/* ---------- console panel (task 9) ---------- */
+.console-panel {
+  border-top: 1px solid var(--border);
+  background: var(--lowest);
+  display: flex;
+  flex-direction: column;
+  max-height: 150px;
+  min-height: 84px;
+}
+.console-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 11px;
+}
+.console-body {
+  padding: 8px 12px;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.console-stdout {
+  margin: 0;
+  white-space: pre-wrap;
+  color: var(--text);
+}
+.console-exit {
+  color: var(--green);
+}
+.console-error {
+  color: #fecaca;
+}
+.console-warn {
+  color: var(--gold);
+}
+.console-empty {
+  color: var(--muted);
+}
+.console-line-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--green);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* ---------- notebook stack & heap buttons (task 10) ---------- */
+.stack-frame-btn.active {
+  color: var(--green);
+  font-weight: 700;
+}
+.heap-row-btn.leak {
+  color: var(--orange);
+}
+
+/* ---------- help modal (task 12) ---------- */
+.help-modal {
+  width: min(760px, 92vw);
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+}
+.help-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.help-body {
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.help-section h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--green);
+}
+.help-section h4 {
+  margin: 0 0 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.help-section p {
+  margin: 0 0 6px;
+  color: var(--text);
+}
+.help-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+}
+.help-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+.help-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+.help-table td:last-child {
+  text-align: right;
+  white-space: nowrap;
+}
+.help-note {
+  margin-top: 8px !important;
+  font-size: 11px;
+  color: var(--muted) !important;
+}
+.help-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.help-chip {
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--gold);
+}
 .cm-bp-gutter {
   width: 14px;
   cursor: pointer;

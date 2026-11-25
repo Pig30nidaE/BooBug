@@ -46,9 +46,12 @@ export interface RunControls {
   dirty: boolean;
   debugView: DebugView;
   onRun(): void;
+  onRunToEnd(): void;
   // Tooltip of the run button ("Run to end", or Continue when breakpoints are set).
   runLabel?: string;
   onStep(): void;
+  onStepIn(): void;
+  onStepOut(): void;
   onStepBack(): void;
   onResume(): void;
   onToggleView(): void;
@@ -60,12 +63,13 @@ interface TopBarProps {
   fileName: string | null;
   canDebug: boolean;
   onStartDebug: (() => void) | null;
+  onOpenHelp?: () => void;
   // null in edit mode.
   run: RunControls | null;
   onReset: (() => void) | null;
 }
 
-export function TopBar({ mode, fileName, canDebug, onStartDebug, run, onReset }: TopBarProps) {
+export function TopBar({ mode, fileName, canDebug, onStartDebug, onOpenHelp, run, onReset }: TopBarProps) {
   const modeLabel =
     mode === 'edit' ? 'EDIT · DAY' : run?.debugView === 'explore' ? 'DEBUG · EXPLORE' : 'DEBUG · PLAY';
   const modeTone = mode === 'edit' ? 'edit' : run?.debugView === 'explore' ? 'explore' : 'play';
@@ -115,7 +119,7 @@ export function TopBar({ mode, fileName, canDebug, onStartDebug, run, onReset }:
             className="btn-run"
             onClick={run?.onRun}
             disabled={run === null || !run.running}
-            title={run?.runLabel ?? 'Run to end'}
+            title={run?.runLabel ?? 'Continue / Run to end'}
           >
             {icons.play}
             <span>{run?.runLabel?.startsWith('Continue') ? 'CONTINUE' : 'RUN'}</span>
@@ -125,11 +129,42 @@ export function TopBar({ mode, fileName, canDebug, onStartDebug, run, onReset }:
             className="btn-step"
             onClick={run?.onStep}
             disabled={run === null || !run.running}
-            title="Run one statement"
+            title="Step over (run next statement, treating function calls as one step)"
           >
             {icons.step}
             <span>STEP</span>
           </button>
+          <button
+            type="button"
+            className="btn-icon"
+            onClick={run?.onStepIn}
+            disabled={run === null || !run.running}
+            title="Step in (enter function call)"
+            aria-label="Step in"
+          >
+            {icons.stepIn}
+          </button>
+          <button
+            type="button"
+            className="btn-icon"
+            onClick={run?.onStepOut}
+            disabled={run === null || !run.running}
+            title="Step out (return to caller)"
+            aria-label="Step out"
+          >
+            {icons.stepOut}
+          </button>
+          {run?.runLabel?.startsWith('Continue') && (
+            <button
+              type="button"
+              className="btn-mode"
+              onClick={run.onRunToEnd}
+              disabled={!run.running}
+              title="Run to end (ignore breakpoints)"
+            >
+              <span>END</span>
+            </button>
+          )}
           <div className="divider short" />
           <button
             type="button"
@@ -185,6 +220,17 @@ export function TopBar({ mode, fileName, canDebug, onStartDebug, run, onReset }:
             <span>Resume with edits</span>
           </button>
         )}
+        {onOpenHelp !== undefined && (
+          <button
+            type="button"
+            className="btn-icon"
+            title="Help & shortcuts (F1)"
+            aria-label="Help"
+            onClick={onOpenHelp}
+          >
+            {icons.help}
+          </button>
+        )}
       </div>
     </header>
   );
@@ -200,6 +246,7 @@ interface RailProps {
 const RAIL: { name: PanelName; label: string; icon: ReactNode; tone: string }[] = [
   { name: 'code', label: 'Code panel', icon: icons.code, tone: '' },
   { name: 'inspector', label: 'Inspector', icon: icons.inspect, tone: 'purple' },
+  { name: 'console', label: 'Console', icon: icons.console, tone: '' },
   { name: 'timeline', label: 'Timeline', icon: icons.history, tone: 'gold' },
 ];
 

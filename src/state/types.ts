@@ -58,6 +58,8 @@ export interface ParkedRun {
 
 // A problem shown in the editor (requirements 4.3, 4.4, 4.19).
 export interface Diagnostic {
+  // Project-relative path of the file (for multi-file compiler diagnostics).
+  readonly file?: string;
   // 1-based line.
   readonly line: number;
   // Column range on that line, 0-based, end exclusive.

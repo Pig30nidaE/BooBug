@@ -15,10 +15,10 @@ test('subscribe fires on change and stops after unsubscribe', () => {
   const stop = store.subscribe(() => {
     calls += 1;
   });
-  actions.stepOver();
+  actions.stepIn();
   assert.equal(calls, 1);
   stop();
-  actions.stepOver();
+  actions.stepIn();
   assert.equal(calls, 1);
   assert.equal(store.getState().session?.selected, 2);
 });
@@ -130,4 +130,27 @@ test('startDebug, toggleDebugView, editing in debug, and stopDebug manage app-wi
   actions.stopDebug();
   assert.equal(store.getState().mode, 'edit');
   assert.equal(store.getState().debugFileId, null);
+});
+
+test('stepIn enters calls, stepOver returns to start depth, stepOut returns to caller', () => {
+  const { store, actions } = fresh();
+  // Step 0 is `int total = fill(3);` in main (depth 1).
+  actions.stepIn();
+  const s1 = store.getState().session!;
+  assert.equal(s1.log[s1.selected].frames.at(-1)?.fn, 'fill');
+  assert.equal(s1.log[s1.selected].frames.length, 2);
+
+  // Step out from fill returns to main (depth 1).
+  actions.stepOut();
+  const s2 = store.getState().session!;
+  assert.equal(s2.log[s2.selected].frames.at(-1)?.fn, 'main');
+  assert.equal(s2.log[s2.selected].frames.length, 1);
+
+  // From step 0, stepOver executes fill(3) as a single step and stays in main.
+  actions.reset();
+  actions.stepOver();
+  const s3 = store.getState().session!;
+  assert.equal(s3.log[s3.selected].frames.at(-1)?.fn, 'main');
+  assert.equal(s3.log[s3.selected].frames.length, 1);
+  assert.ok(s3.selected > 1);
 });

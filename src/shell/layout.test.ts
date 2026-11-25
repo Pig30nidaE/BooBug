@@ -4,6 +4,7 @@ import {
   clampDockWidth,
   clampTimelineHeight,
   DEFAULT_LAYOUT,
+  dockWidthForDebugView,
   parseLayout,
   togglePanel,
 } from './layout.ts';
@@ -18,12 +19,20 @@ test('parseLayout keeps valid fields and defaults the rest', () => {
 });
 
 test('the code panel and timeline never squeeze the map or each other away', () => {
-  assert.equal(clampDockWidth(900, 1000), 760);
-  assert.equal(clampDockWidth(100, 1000), 280);
-  // A window too small for both keeps the code panel minimum.
-  assert.equal(clampDockWidth(400, 300), 280);
-  assert.equal(clampTimelineHeight(600, 700), 500);
+  assert.equal(clampDockWidth(900, 1000), 880);
+  assert.equal(clampDockWidth(100, 1000), 120);
+  // Narrow window (600 px) keeps both editor and map >= 120 px.
+  assert.equal(clampDockWidth(550, 600), 480);
+  assert.equal(clampDockWidth(400, 200), 120);
+  assert.equal(clampTimelineHeight(600, 700), 520);
   assert.equal(clampTimelineHeight(20, 700), 110);
+});
+
+test('dockWidthForDebugView gives map >= 60% in play and editor >= 60% in explore', () => {
+  const playDock = dockWidthForDebugView('play', 1000);
+  const exploreDock = dockWidthForDebugView('explore', 1000);
+  assert.ok(1000 - playDock >= 600, `expected map >= 600, got ${1000 - playDock}`);
+  assert.ok(exploreDock >= 600, `expected editor >= 600, got ${exploreDock}`);
 });
 
 test('togglePanel flips one panel', () => {

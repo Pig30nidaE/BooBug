@@ -7,6 +7,7 @@ export const KEY = {
   Tab: 'Tab',
   Space: ' ',
   Delete: 'Delete',
+  F1: 'F1',
   ArrowUp: 'ArrowUp',
   ArrowDown: 'ArrowDown',
   ArrowLeft: 'ArrowLeft',

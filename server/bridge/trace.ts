@@ -56,6 +56,27 @@ export function parseDiagnostics(stderr: string, file: string): NativeDiagnostic
   for (const m of stderr.matchAll(re)) {
     if (path.basename(m[1]) !== path.basename(file) && !m[1].endsWith(file)) continue;
     out.push({
+      file,
+      line: Number(m[2]),
+      column: Number(m[3]),
+      severity: m[4] === 'warning' ? 'warning' : 'error',
+      message: m[5],
+    });
+  }
+  return out;
+}
+
+// Parses diagnostics for any project file under `srcRoot`, preserving its relative path.
+export function parseProjectDiagnostics(stderr: string, srcRoot: string): NativeDiagnostic[] {
+  const prefix = `${srcRoot.replace(/\/$/, '')}/`;
+  const out: NativeDiagnostic[] = [];
+  const re = /^(.+?):(\d+):(\d+): (error|warning|fatal error): (.*)$/gm;
+  for (const m of stderr.matchAll(re)) {
+    const raw = m[1];
+    const rel = raw.startsWith(prefix) ? raw.slice(prefix.length) : path.basename(raw);
+    if (rel === 'boobug_hooks.h' || rel === 'boobug_hooks.c') continue;
+    out.push({
+      file: rel,
       line: Number(m[2]),
       column: Number(m[3]),
       severity: m[4] === 'warning' ? 'warning' : 'error',
@@ -180,17 +201,21 @@ async function compile(req: NativeRunRequest, work: string) {
     (a, b) =>
       Number(path.dirname(b) === dir) - Number(path.dirname(a) === dir) || (a < b ? -1 : a > b ? 1 : 0),
   );
+  const srcRoot = path.join(work, 'src');
   const units: UnitSymbols[] = [];
   const skipped: string[] = [];
+  const siblingDiags: NativeDiagnostic[] = [];
   for (const [i, p] of others.entries()) {
-    const file = path.join(work, 'src', p);
+    const file = path.join(srcRoot, p);
     const object = `unit${i}.o`;
     try {
       await exec('clang', [...flags(file), '-c', file, '-o', object], opts);
       units.push(await symbolsOf(object, work));
     } catch (error) {
       const e = error as { stderr?: string; message: string };
-      const firstErr = (e.stderr ?? e.message)
+      const errText = e.stderr ?? e.message;
+      siblingDiags.push(...parseProjectDiagnostics(errText, srcRoot));
+      const firstErr = errText
         .split('\n')
         .find((l) => /: (?:fatal )?error:/.test(l));
       skipped.push(firstErr ? `${p} (${firstErr.replace(/^.*?:(\d+):\d+:\s*/, 'line $1: ')})` : p);
@@ -209,9 +234,13 @@ async function compile(req: NativeRunRequest, work: string) {
       const note = skipped.length > 0 ? ` — failed to compile: ${skipped.slice(0, 3).join('; ')}` : '';
       summary = `Undefined symbols: ${list}${note}\n${text}`;
     }
-    return { ok: false as const, diagnostics: parseDiagnostics(text, mainPath), message: summary };
+    return {
+      ok: false as const,
+      diagnostics: [...parseProjectDiagnostics(text, srcRoot), ...siblingDiags],
+      message: summary,
+    };
   }
-  return { ok: true as const, src, binary, warnings: parseDiagnostics(stderr, mainPath) };
+  return { ok: true as const, src, binary, warnings: parseProjectDiagnostics(stderr, srcRoot) };
 }
 
 export async function runNative(req: NativeRunRequest): Promise<NativeRunResult> {

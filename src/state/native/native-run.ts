@@ -41,13 +41,20 @@ export function nativeRequest(state: WorkspaceState, file: WorkspaceFile): Nativ
 }
 
 // clang columns are 1-based and name one spot; underline the word that starts there.
-export function compilerDiagnostics(text: string, found: readonly NativeDiagnostic[]): Diagnostic[] {
-  const lines = text.split('\n');
+export function compilerDiagnostics(
+  text: string,
+  found: readonly NativeDiagnostic[],
+  filesByPath?: ReadonlyMap<string, string>,
+): Diagnostic[] {
+  const defaultLines = text.split('\n');
   return found.map((d) => {
+    const source = d.file !== undefined && filesByPath?.has(d.file) ? filesByPath.get(d.file)! : null;
+    const lines = source === null ? defaultLines : source.split('\n');
     const line = lines[d.line - 1] ?? '';
     const from = Math.max(0, d.column - 1);
     const word = /^[A-Za-z_0-9]+/.exec(line.slice(from))?.[0].length ?? 1;
     return {
+      ...(d.file === undefined ? {} : { file: d.file }),
       line: d.line,
       from,
       to: from + word,
@@ -84,9 +91,16 @@ export function applyNativeResult(
   text: string,
   result: NativeRunResult,
 ): WorkspaceState {
+  const filesByPath = new Map<string, string>();
+  for (const f of state.files) {
+    if (f.origin === file.origin) {
+      filesByPath.set(projectPath(f), f.text);
+      filesByPath.set(f.name, f.text);
+    }
+  }
   const active = state.openFileId === file.id;
   if (!result.ok && result.stage === 'compile') {
-    const diagnostics = compilerDiagnostics(text, result.diagnostics);
+    const diagnostics = compilerDiagnostics(text, result.diagnostics, filesByPath);
     const first = diagnostics.find((d) => d.severity === 'error');
     const native = { ...state.native, status: 'failed' as const, fileId: file.id, message: 'Compile failed', diagnostics };
     if (!active) return { ...state, native };
@@ -110,7 +124,7 @@ export function applyNativeResult(
     status: 'idle' as const,
     fileId: file.id,
     message: null,
-    diagnostics: compilerDiagnostics(text, result.warnings),
+    diagnostics: compilerDiagnostics(text, result.warnings, filesByPath),
   };
   if (!active) return { ...state, native };
   return {

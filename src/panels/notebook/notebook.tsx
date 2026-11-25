@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Snapshot } from '../../interp/types.ts';
+import { heapRows } from '../../state/heap-ledger.ts';
 import type { ManorWatch } from '../../state/manor-cue.ts';
 
 type Tab = 'variables' | 'stack' | 'heap';
@@ -13,6 +14,7 @@ export interface NotebookProps {
   watchValue: number | undefined;
   onWatch: (name: string) => void;
   onSelectFrame?: (line: number, frameIndex: number) => void;
+  onSelectHeap?: (blockId: number, allocLine: number) => void;
   onClose: () => void;
 }
 
@@ -22,12 +24,25 @@ function statusLabel(s: Snapshot): string {
 }
 
 export function Notebook({
-  snapshot, nextLine, frameLines = [], hover, watch, watchValue, onWatch, onSelectFrame, onClose,
+  snapshot, nextLine, frameLines = [], hover, watch, watchValue, onWatch, onSelectFrame, onSelectHeap, onClose,
 }: NotebookProps) {
   const [tab, setTab] = useState<Tab>('variables');
-  const top = snapshot.frames[snapshot.frames.length - 1];
-  const room = snapshot.status === 'terminated' ? 'exit' : `${top?.fn ?? 'main'}()`;
-  const leaks = snapshot.status === 'terminated' ? snapshot.heap.filter((b) => !b.freed) : [];
+  const [selectedFrame, setSelectedFrame] = useState<number | null>(null);
+  // Reset inspected frame to the active top frame whenever the snapshot changes.
+  useEffect(() => {
+    setSelectedFrame(null);
+  }, [snapshot]);
+
+  const topIndex = snapshot.frames.length - 1;
+  const activeFrameIndex =
+    selectedFrame !== null && selectedFrame >= 0 && selectedFrame < snapshot.frames.length
+      ? selectedFrame
+      : topIndex;
+  const inspected = snapshot.frames[activeFrameIndex];
+  const top = snapshot.frames[topIndex];
+  const room = snapshot.status === 'terminated' ? 'exit' : `${inspected?.fn ?? top?.fn ?? 'main'}()`;
+  const ledger = heapRows(snapshot);
+  const leaks = ledger.filter((b) => b.status === 'leak');
 
   interface Row {
     key: string;
@@ -35,11 +50,14 @@ export function Notebook({
     detail: string;
     frameIndex?: number;
     frameLine?: number | null;
+    heapId?: number;
+    allocLine?: number;
+    isLeak?: boolean;
   }
 
   let rows: Row[] = [];
-  if (tab === 'variables' && top !== undefined && snapshot.status !== 'terminated') {
-    rows = Object.entries(top.vars).map(([name, value]) => ({
+  if (tab === 'variables' && inspected !== undefined && snapshot.status !== 'terminated') {
+    rows = Object.entries(inspected.vars).map(([name, value]) => ({
       key: name,
       label: name,
       detail: String(value),
@@ -51,23 +69,29 @@ export function Notebook({
       const line = frameLines[frameIndex] ?? null;
       const varCount = Object.keys(frame.vars).length;
       const varsPart = varCount === 0 ? '—' : `${varCount} vars`;
+      const loc =
+        line === null
+          ? varsPart
+          : frame.file
+            ? `${frame.file}:${line} · ${varsPart}`
+            : `L${line} · ${varsPart}`;
       return {
         key: `${frameIndex}-${frame.fn}`,
         label: `#${i} ${frame.fn}()`,
-        detail: line === null ? varsPart : `L${line} · ${varsPart}`,
+        detail: loc,
         frameIndex,
         frameLine: line,
       };
     });
   } else if (tab === 'heap') {
-    rows = snapshot.heap.map((b) => {
-      const state = b.freed ? 'freed' : snapshot.status === 'terminated' ? 'LEAK' : 'live';
-      return {
-        key: `heap-${b.id}`,
-        label: `#${b.id} ${b.size} B · L${b.allocLine}`,
-        detail: `${b.allocFn} · ${state}`,
-      };
-    });
+    rows = ledger.map((b) => ({
+      key: `heap-${b.id}`,
+      label: `#${b.id} ${b.size} B · L${b.allocLine}`,
+      detail: `${b.allocFn} · ${b.status === 'leak' ? 'LEAK' : b.status}`,
+      heapId: b.id,
+      allocLine: b.allocLine,
+      isLeak: b.status === 'leak',
+    }));
   }
 
   return (
@@ -121,12 +145,24 @@ export function Notebook({
                   >
                     {row.label}
                   </button>
-                ) : tab === 'stack' && row.frameLine !== null && row.frameLine !== undefined && onSelectFrame !== undefined ? (
+                ) : tab === 'stack' && row.frameLine !== null && row.frameLine !== undefined ? (
                   <button
                     type="button"
-                    className="stack-frame-btn"
-                    title={`Jump to line ${row.frameLine}`}
-                    onClick={() => onSelectFrame(row.frameLine!, row.frameIndex!)}
+                    className={`stack-frame-btn ${row.frameIndex === activeFrameIndex ? 'active' : ''}`}
+                    title={`Inspect frame & jump to line ${row.frameLine}`}
+                    onClick={() => {
+                      setSelectedFrame(row.frameIndex!);
+                      onSelectFrame?.(row.frameLine!, row.frameIndex!);
+                    }}
+                  >
+                    {row.label}
+                  </button>
+                ) : tab === 'heap' && row.heapId !== undefined && onSelectHeap !== undefined ? (
+                  <button
+                    type="button"
+                    className={`heap-row-btn ${row.isLeak ? 'leak' : ''}`}
+                    title={`Inspect heap block #${row.heapId} (allocated on line ${row.allocLine})`}
+                    onClick={() => onSelectHeap(row.heapId!, row.allocLine!)}
                   >
                     {row.label}
                   </button>

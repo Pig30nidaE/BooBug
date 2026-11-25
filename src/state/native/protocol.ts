@@ -50,6 +50,8 @@ export interface NativeStep {
 }
 
 export interface NativeDiagnostic {
+  // Project-relative path of the file this diagnostic belongs to (when known).
+  readonly file?: string;
   readonly line: number;
   readonly column: number;
   readonly severity: 'error' | 'warning';

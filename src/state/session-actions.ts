@@ -65,7 +65,12 @@ export interface SessionActions {
   stopDebug(): void;
   setDebugView(view: DebugView): void;
   toggleDebugView(): void;
+  // Runs one statement; enters a user function call if the next statement is a call.
+  stepIn(): void;
+  // Runs until the next statement at the same or shallower call depth (or a breakpoint).
   stepOver(): void;
+  // Runs until the current function returns to its caller (or a breakpoint / end).
+  stepOut(): void;
   runToEnd(): void;
   reset(): void;
   resumeWithEdits(): void;
@@ -134,15 +139,85 @@ function isRunning(s: Session): boolean {
   return s.log[s.selected].status === 'running';
 }
 
+function callDepth(s: Session): number {
+  return s.log[s.selected].frames.length;
+}
+
+// Resolves breakpoints for the file a snapshot is currently executing (supports multi-file runs).
+function breakpointsForSnapshot(state: WorkspaceState, snap: Snapshot): ReadonlySet<number> {
+  if (snap.file === undefined) return state.breakpoints;
+  const active = openFile(state);
+  if (active !== null && (active.path === snap.file || active.name === snap.file)) {
+    return state.breakpoints;
+  }
+  const match = state.files.find(
+    (f) =>
+      (active === null || f.origin === active.origin) &&
+      (f.path === snap.file || f.name === snap.file),
+  );
+  if (match === undefined) return state.breakpoints;
+  return state.parked.get(match.id)?.breakpoints ?? new Set<number>();
+}
+
+function atBreakpoint(
+  s: Session,
+  hasBreakpoint: (snap: Snapshot, line: number) => boolean,
+): boolean {
+  const snap = s.log[s.selected];
+  const at = peekNextLine(snap, s.program);
+  return typeof at === 'number' && hasBreakpoint(snap, at);
+}
+
 // Steps until the next line to run holds a breakpoint. The first step always runs, so
 // pressing it again at a breakpoint moves on.
-export function continueTo(ctrl: Controller, s: Session, breakpoints: ReadonlySet<number>): Session {
+export function continueTo(
+  ctrl: Controller,
+  s: Session,
+  breakpoints: ReadonlySet<number> | ((snap: Snapshot, line: number) => boolean),
+): Session {
   if (!isRunning(s)) return s;
-  if (breakpoints.size === 0) return ctrl.runToEnd(s);
+  const check =
+    typeof breakpoints === 'function' ? breakpoints : (_snap: Snapshot, line: number) => breakpoints.has(line);
+  if (typeof breakpoints !== 'function' && breakpoints.size === 0) return ctrl.runToEnd(s);
   let cur = ctrl.advance(s);
   while (isRunning(cur)) {
-    const at = peekNextLine(cur.log[cur.selected], cur.program);
-    if (typeof at === 'number' && breakpoints.has(at)) break;
+    if (atBreakpoint(cur, check)) break;
+    const next = ctrl.advance(cur);
+    if (next === cur) break;
+    cur = next;
+  }
+  return cur;
+}
+
+// Steps over a statement: if it enters a callee, runs until returning to the starting depth
+// (or hitting a breakpoint inside the callee).
+export function stepOverSession(
+  ctrl: Controller,
+  s: Session,
+  hasBreakpoint: (snap: Snapshot, line: number) => boolean,
+): Session {
+  if (!isRunning(s)) return s;
+  const startDepth = callDepth(s);
+  let cur = ctrl.advance(s);
+  while (isRunning(cur) && callDepth(cur) > startDepth && !atBreakpoint(cur, hasBreakpoint)) {
+    const next = ctrl.advance(cur);
+    if (next === cur) break;
+    cur = next;
+  }
+  return cur;
+}
+
+// Steps out of the current function: runs until depth shrinks below the starting depth
+// (or hitting a breakpoint / reaching program end).
+export function stepOutSession(
+  ctrl: Controller,
+  s: Session,
+  hasBreakpoint: (snap: Snapshot, line: number) => boolean,
+): Session {
+  if (!isRunning(s)) return s;
+  const startDepth = callDepth(s);
+  let cur = ctrl.advance(s);
+  while (isRunning(cur) && callDepth(cur) >= startDepth && !atBreakpoint(cur, hasBreakpoint)) {
     const next = ctrl.advance(cur);
     if (next === cur) break;
     cur = next;
@@ -268,14 +343,41 @@ export function createSessionActions(
         debugView: state.debugView === 'play' ? 'explore' : 'play',
       }));
     },
-    stepOver: () => onSession((s) => ctrl.advance(s)),
+    stepIn: () => onSession((s) => ctrl.advance(s)),
+    stepOver() {
+      target.update((raw) => {
+        const state = focusDebugFile(raw);
+        if (state.session === null) return state;
+        const next = stepOverSession(ctrl, state.session, (snap, line) =>
+          breakpointsForSnapshot(state, snap).has(line),
+        );
+        return next === state.session && state === raw ? raw : { ...state, session: next };
+      });
+    },
+    stepOut() {
+      target.update((raw) => {
+        const state = focusDebugFile(raw);
+        if (state.session === null) return state;
+        const next = stepOutSession(ctrl, state.session, (snap, line) =>
+          breakpointsForSnapshot(state, snap).has(line),
+        );
+        return next === state.session && state === raw ? raw : { ...state, session: next };
+      });
+    },
     runToEnd: () => onSession((s) => ctrl.runToEnd(s)),
     select: (step) => onSession((s) => ctrl.select(s, step)),
     continueRun() {
       target.update((raw) => {
         const state = focusDebugFile(raw);
         if (state.session === null) return state;
-        const next = continueTo(ctrl, state.session, state.breakpoints);
+        const hasAny =
+          state.breakpoints.size > 0 ||
+          [...state.parked.values()].some((p) => p.breakpoints.size > 0);
+        const next = hasAny
+          ? continueTo(ctrl, state.session, (snap, line) =>
+              breakpointsForSnapshot(state, snap).has(line),
+            )
+          : ctrl.runToEnd(state.session);
         return next === state.session && state === raw ? raw : { ...state, session: next };
       });
     },
