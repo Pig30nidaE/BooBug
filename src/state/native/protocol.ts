@@ -91,11 +91,23 @@ export type LiveCommand =
   | { readonly kind: 'jump'; readonly line: number }
   | { readonly kind: 'until'; readonly line: number }
   | { readonly kind: 'return'; readonly value?: string }
-  | { readonly kind: 'expr'; readonly expression: string };
+  | { readonly kind: 'expr'; readonly expression: string }
+  | { readonly kind: 'breakpoints'; readonly breakpoints: Readonly<Record<string, readonly number[]>> };
+
+export interface LiveReenterTarget {
+  readonly file: string;
+  readonly line: number;
+  // 1-based arrival count at file:line (used with DAP hitCondition for native-speed re-entry).
+  readonly hitCount: number;
+}
 
 export interface LiveStartRequest {
   readonly request: NativeRunRequest;
-  // Fast-forward this many steps from main() entry before pausing live (for tape re-entry).
+  // User breakpoints by project-relative file path.
+  readonly breakpoints?: Readonly<Record<string, readonly number[]>>;
+  // Fast native-speed re-entry target via temporary breakpoint + hitCondition (§6-5).
+  readonly target?: LiveReenterTarget;
+  // Fallback step-count fast-forward when `target` is not provided.
   readonly targetStep?: number;
 }
 

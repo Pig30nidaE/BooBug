@@ -2,6 +2,7 @@
 import { actions } from '../state/app-store.ts';
 import type {
   LiveCommand,
+  LiveReenterTarget,
   LiveSessionResult,
   NativeHealth,
   NativeRunRequest,
@@ -35,15 +36,19 @@ export async function connectBridge(): Promise<void> {
   actions.setNativeAvailable(health !== null && health.clang !== null && health.lldbDap !== null);
 }
 
-// Live interactive LLDB endpoints (jump, until, thread return, expr, tape re-entry).
+// Live interactive LLDB endpoints (jump, until, thread return, expr, breakpoints, hitCondition re-entry).
 export async function startLiveLldb(
   request: NativeRunRequest,
-  targetStep = 0,
+  options: {
+    targetStep?: number;
+    target?: LiveReenterTarget;
+    breakpoints?: Readonly<Record<string, readonly number[]>>;
+  } = {},
 ): Promise<LiveSessionResult> {
   const res = await fetch('/bridge/live/start', {
     method: 'POST',
     headers: HEADERS,
-    body: JSON.stringify({ request, targetStep }),
+    body: JSON.stringify({ request, ...options }),
   });
   if (!res.ok) return { ok: false, stage: 'bridge', message: `Bridge answered ${res.status}` };
   return (await res.json()) as LiveSessionResult;

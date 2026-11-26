@@ -48,8 +48,8 @@ import { computeDiagnostics } from './state/diagnostics.ts';
 import { unsavedDiskFiles } from './state/files/local-sources.ts';
 import { KEY } from './state/keys.ts';
 import { appendLiveSteps, functionsOf, liveNativeSession } from './state/native/to-session.ts';
-import { nativeRequest, projectPath } from './state/native/native-run.ts';
-import type { LiveCommand } from './state/native/protocol.ts';
+import { applyNativeResult, markNativeRunning, nativeRequest, projectPath } from './state/native/native-run.ts';
+import type { LiveCommand, LiveReenterTarget } from './state/native/protocol.ts';
 import {
   buildProjectIndex,
   projectFileByPath,
@@ -730,30 +730,68 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     );
   }
 
+  // Collects breakpoints across all files of the current project for LLDB setBreakpoints.
+  function projectBreakpoints(s: WorkspaceState, active: WorkspaceFile): Record<string, number[]> {
+    const out: Record<string, number[]> = {};
+    for (const f of s.files) {
+      if (f.kind !== 'c') continue;
+      if (active.origin.startsWith('folder:') ? f.origin !== active.origin : f.id !== active.id) continue;
+      const bps = f.id === s.openFileId ? s.breakpoints : s.parked.get(f.id)?.breakpoints;
+      if (bps !== undefined && bps.size > 0) out[projectPath(f)] = [...bps].sort((a, b) => a - b);
+    }
+    return out;
+  }
+
   function onStep(): void {
+    if (liveIdRef.current !== null) {
+      void runLiveCommand({ kind: 'step', mode: 'over' }, 'step over');
+      return;
+    }
     stepWithCue(actions.stepOver);
   }
 
   function onStepIn(): void {
+    if (liveIdRef.current !== null) {
+      void runLiveCommand({ kind: 'step', mode: 'in' }, 'step in');
+      return;
+    }
     stepWithCue(actions.stepIn);
   }
 
   function onStepOut(): void {
+    if (liveIdRef.current !== null) {
+      void runLiveCommand({ kind: 'step', mode: 'out' }, 'step out');
+      return;
+    }
     stepWithCue(actions.stepOut);
   }
 
   function onRun(): void {
+    if (liveIdRef.current !== null) {
+      void runLiveCommand({ kind: 'step', mode: 'continue' }, 'continue');
+      return;
+    }
     if (hasBreakpoints) actions.continueRun();
     else actions.runToEnd();
     setCue(stoppedAtBreakpoint(store.getState().session) ? { kind: 'breakpoint' } : null);
   }
 
   function onRunToEnd(): void {
+    if (liveIdRef.current !== null) {
+      void runLiveCommand({ kind: 'breakpoints', breakpoints: {} }, 'clear breakpoints').then(() =>
+        runLiveCommand({ kind: 'step', mode: 'continue' }, 'run to end'),
+      );
+      return;
+    }
     actions.runToEnd();
     setCue(null);
   }
 
   function onReset(): void {
+    if (liveIdRef.current !== null || session?.native) {
+      void startLiveAt({ targetStep: 0 });
+      return;
+    }
     actions.reset();
     setCue(store.getState().sourceError !== null ? { kind: 'patch-rejected' } : null);
   }
@@ -824,9 +862,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     if (liveIdRef.current !== null) void stopLiveLldb(liveIdRef.current);
   }, []);
 
-  const ensureLiveLldb = useCallback(
-    async (targetStep?: number): Promise<string | null> => {
-      if (liveIdRef.current !== null && targetStep === undefined) return liveIdRef.current;
+  const startLiveAt = useCallback(
+    async (opts: { targetStep?: number; target?: LiveReenterTarget } = {}): Promise<string | null> => {
       const s = store.getState();
       const active = openFile(s);
       if (active === null || active.kind !== 'c') {
@@ -838,21 +875,60 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
         return null;
       }
       const req = nativeRequest(s, active);
-      const step = targetStep ?? (s.session?.selected ?? 0);
-      actions.appendConsoleLine(`Starting live LLDB at step ${step}…`);
-      const res = await startLiveLldb(req, step);
-      if (!res.ok) {
-        actions.appendConsoleLine(`LLDB error: ${res.message}`);
-        return null;
+      const breakpoints = projectBreakpoints(s, active);
+      setLiveBusy(true);
+      store.update((cur) => markNativeRunning(cur, active));
+      try {
+        const res = await startLiveLldb(req, { ...opts, breakpoints });
+        if (!res.ok) {
+          if (res.stage === 'compile') {
+            store.update((cur) => applyNativeResult(cur, active, req.main.text, res));
+          } else {
+            store.update((cur) => applyNativeResult(cur, active, req.main.text, { ok: false, stage: 'bridge', message: res.message }));
+          }
+          actions.appendConsoleLine(`LLDB error: ${res.message}`);
+          return null;
+        }
+        setLiveId(res.sessionId);
+        liveIdRef.current = res.sessionId;
+        const nextSession = liveNativeSession(req.main.text, req.main.path, res.steps, res.end);
+        store.update((cur) => ({
+          ...cur,
+          native: { ...cur.native, status: 'idle', fileId: active.id, message: null, diagnostics: [] },
+        }));
+        actions.replaceSession(nextSession, active.id);
+        return res.sessionId;
+      } finally {
+        setLiveBusy(false);
       }
-      setLiveId(res.sessionId);
-      liveIdRef.current = res.sessionId;
-      const nextSession = liveNativeSession(req.main.text, req.main.path, res.steps, res.end);
-      actions.replaceSession(nextSession, active.id);
-      actions.appendConsoleLine(`Live LLDB ready (${res.steps.length} step(s) recorded).`);
-      return res.sessionId;
     },
     [],
+  );
+
+  // Sync user breakpoint changes to the active live LLDB session.
+  useEffect(() => {
+    const sid = liveIdRef.current;
+    if (sid === null) return;
+    const s = store.getState();
+    const active = openFile(s);
+    if (active === null) return;
+    void sendLiveLldbCommand(sid, { kind: 'breakpoints', breakpoints: projectBreakpoints(s, active) });
+  }, [state.breakpoints, state.openFileId]);
+
+  const onStartDebug = useCallback(() => {
+    actions.startDebug();
+    const after = store.getState();
+    if (after.mode !== 'debug' && after.native.available) {
+      void startLiveAt({ targetStep: 0 });
+    }
+  }, [startLiveAt]);
+
+  const ensureLiveLldb = useCallback(
+    async (targetStep?: number): Promise<string | null> => {
+      if (liveIdRef.current !== null && targetStep === undefined) return liveIdRef.current;
+      return startLiveAt({ targetStep: targetStep ?? store.getState().session?.selected ?? 0 });
+    },
+    [startLiveAt],
   );
 
   const runLiveCommand = useCallback(
@@ -898,14 +974,24 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
         actions.appendConsoleLine(`Re-entered built-in session at step ${step}.`);
         return;
       }
-      setLiveBusy(true);
-      try {
-        await ensureLiveLldb(step);
-      } finally {
-        setLiveBusy(false);
+      const snap = s.session.log[step];
+      const fileRel = snap?.file ?? snap?.frames.at(-1)?.file;
+      const lineNo = snap?.line ?? snap?.frames.at(-1)?.line;
+      if (fileRel !== undefined && lineNo !== undefined) {
+        let hitCount = 0;
+        for (let i = 0; i <= step; i += 1) {
+          const item = s.session.log[i];
+          const f = item.file ?? item.frames.at(-1)?.file;
+          const l = item.line ?? item.frames.at(-1)?.line;
+          if (f === fileRel && l === lineNo) hitCount += 1;
+        }
+        actions.appendConsoleLine(`Re-entering live LLDB at ${fileRel}:${lineNo} (hit #${Math.max(1, hitCount)})…`);
+        await startLiveAt({ target: { file: fileRel, line: lineNo, hitCount: Math.max(1, hitCount) } });
+        return;
       }
+      await startLiveAt({ targetStep: step });
     },
-    [ensureLiveLldb],
+    [startLiveAt],
   );
 
   const onConsoleCommand = useCallback(
@@ -1021,7 +1107,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
           mode={state.mode}
           fileName={file.name}
           canDebug={file.kind === 'c'}
-          onStartDebug={file.kind === 'c' ? actions.startDebug : null}
+          onStartDebug={file.kind === 'c' ? onStartDebug : null}
           onOpenHelp={frame.onOpenHelp}
           run={isDebug ? run : null}
           onReset={isDebug ? onReset : null}

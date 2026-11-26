@@ -330,7 +330,6 @@ export function createSessionActions(
         }
         return { ...state, session: null, sourceError: created.error };
       });
-      if (wantsNative(target.getState())) void runNative();
     },
     stopDebug() {
       target.update((state) =>

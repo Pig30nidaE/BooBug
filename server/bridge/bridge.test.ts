@@ -210,3 +210,43 @@ test('LiveLldbManager supports targetStep re-entry, expr mutation, and thread ju
     await mgr.stop();
   }
 });
+
+test('LiveLldbManager supports native-speed hitCondition re-entry and breakpoints on Continue', { timeout: 60_000 }, async (t) => {
+  const have = await tools();
+  if (have.clang === null || have.lldbDap === null) {
+    t.skip('clang or lldb-dap is not installed');
+    return;
+  }
+  const source = [
+    'int main(void) {',
+    '  int sum = 0;',
+    '  for (int i = 1; i <= 5000; i++) {',
+    '    sum += i;',
+    '  }',
+    '  return sum > 0 ? 7 : 0;',
+    '}',
+    '',
+  ].join('\n');
+  const mgr = new LiveLldbManager();
+  try {
+    // Re-enter directly at the 100th arrival on line 4 (`sum += i;`) at native speed via hitCondition.
+    const started = await mgr.start({
+      request: { main: { path: 'main.c', text: source }, files: [], stdin: '' },
+      target: { file: 'main.c', line: 4, hitCount: 100 },
+      breakpoints: { 'main.c': [6] },
+    });
+    assert.ok(started.ok, JSON.stringify(started));
+    if (!started.ok) return;
+    assert.equal(started.steps[0]?.frames.at(-1)?.line, 4);
+    assert.equal(started.steps[0]?.frames.at(-1)?.vars.i?.num, 100);
+
+    // Continue at native speed past all 5,000 loop iterations straight to breakpoint on line 6.
+    const hitBp = await mgr.command(started.sessionId, { kind: 'step', mode: 'continue' });
+    assert.ok(hitBp.ok, JSON.stringify(hitBp));
+    if (hitBp.ok) {
+      assert.equal(hitBp.steps[0]?.frames.at(-1)?.line, 6);
+    }
+  } finally {
+    await mgr.stop();
+  }
+});

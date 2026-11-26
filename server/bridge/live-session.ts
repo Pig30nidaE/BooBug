@@ -42,6 +42,7 @@ interface ActiveSession {
   exitCode: number | null;
   ended: NativeEnd | null;
   lastFrames: DapFrame[];
+  breakpointFiles: Set<string>;
 }
 
 const IDLE_MS = 10 * 60_000;
@@ -198,6 +199,7 @@ export class LiveLldbManager {
       exitCode: null,
       ended: null,
       lastFrames: [],
+      breakpointFiles: new Set(),
     };
     dap.on('event', (name: string, body: Record<string, unknown>) => {
       if (name === 'output' && (body.category === 'stdout' || body.category === 'stderr')) {
@@ -228,7 +230,18 @@ export class LiveLldbManager {
         initCommands: ['settings set target.process.thread.step-avoid-regexp ^(bb_|__)'],
       });
       await initialized;
-      await dap.request('setFunctionBreakpoints', { breakpoints: [{ name: 'main' }] });
+      if (req.target !== undefined) {
+        // Fast native-speed re-entry (§6-5): temporary breakpoint with hitCondition.
+        await dap.request('setBreakpoints', {
+          source: { path: path.join(session.srcRoot, req.target.file) },
+          breakpoints: [{ line: req.target.line, hitCondition: String(Math.max(1, req.target.hitCount)) }],
+        });
+      } else {
+        await dap.request('setFunctionBreakpoints', { breakpoints: [{ name: 'main' }] });
+        if (req.breakpoints !== undefined) {
+          await this.applyBreakpoints(session, req.breakpoints);
+        }
+      }
       const firstStop = dap.waitFor(['stopped', 'exited', 'terminated']);
       await dap.request('configurationDone');
       await launch;
@@ -237,18 +250,45 @@ export class LiveLldbManager {
       let settled = await this.settleStop(session, await firstStop);
       if (settled.step !== null) steps.push(settled.step);
 
-      const target = Math.max(0, req.targetStep ?? 0);
-      while (settled.end === null && steps.length <= target) {
-        const next = dap.waitFor(['stopped', 'exited', 'terminated']);
-        await dap.request('stepIn', { threadId: session.threadId, granularity: 'line' });
-        settled = await this.settleStop(session, await next);
-        if (settled.step !== null) steps.push(settled.step);
+      if (req.target !== undefined) {
+        // Clear the temporary re-entry breakpoint and restore user breakpoints.
+        await dap.request('setBreakpoints', {
+          source: { path: path.join(session.srcRoot, req.target.file) },
+          breakpoints: [],
+        }).catch(() => {});
+        if (req.breakpoints !== undefined) {
+          await this.applyBreakpoints(session, req.breakpoints);
+        }
+      } else {
+        const target = Math.max(0, req.targetStep ?? 0);
+        while (settled.end === null && steps.length <= target) {
+          const next = dap.waitFor(['stopped', 'exited', 'terminated']);
+          await dap.request('stepIn', { threadId: session.threadId, granularity: 'line' });
+          settled = await this.settleStop(session, await next);
+          if (settled.step !== null) steps.push(settled.step);
+        }
       }
 
       return { ok: true, sessionId: id, steps, end: settled.end };
     } catch (error) {
       await this.stop(id);
       return { ok: false, stage: 'bridge', message: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  private async applyBreakpoints(
+    s: ActiveSession,
+    byFile: Readonly<Record<string, readonly number[]>>,
+  ): Promise<void> {
+    const allFiles = new Set([...s.breakpointFiles, ...Object.keys(byFile)]);
+    for (const rel of allFiles) {
+      const lines = byFile[rel] ?? [];
+      await s.dap.request('setBreakpoints', {
+        source: { path: path.join(s.srcRoot, rel) },
+        breakpoints: lines.map((line) => ({ line })),
+      });
+      if (lines.length > 0) s.breakpointFiles.add(rel);
+      else s.breakpointFiles.delete(rel);
     }
   }
 
@@ -264,6 +304,11 @@ export class LiveLldbManager {
     const frameId = s.lastFrames[0]?.id;
 
     try {
+      if (cmd.kind === 'breakpoints') {
+        await this.applyBreakpoints(s, cmd.breakpoints);
+        return { ok: true, sessionId: s.id, steps: [], end: null };
+      }
+
       if (cmd.kind === 'step') {
         const dapCmd =
           cmd.mode === 'in'
