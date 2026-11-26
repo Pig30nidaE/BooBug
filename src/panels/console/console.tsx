@@ -1,32 +1,120 @@
-// Program console: stdout (from native bridge or future printf), exit value, runtime error
-// with clickable line jump, and unfreed-block leak warnings (requirements 6.3, 6.4, 6.7-6.9).
+// Program console + interactive LLDB/debugger command bar (boobug-game-concept.md §6-1, §6-2).
+// Supports: c/n/s/finish, jump <line>, until <line>, return [val], expr <expr>, help.
+import { useEffect, useRef, useState } from 'react';
 import type { Snapshot } from '../../interp/types.ts';
+import { KEY } from '../../state/keys.ts';
 import { formatError, formatExit, formatLeakWarning } from './format.ts';
 
 export interface ConsoleProps {
   snapshot: Snapshot;
   output: readonly string[];
+  cursorLine: number;
+  isDebug: boolean;
+  liveActive: boolean;
+  nativeAvailable: boolean;
+  busy?: boolean;
+  onCommand?: (raw: string) => void;
   onJumpToLine(line: number): void;
+  onClear?: () => void;
   onClose(): void;
 }
 
-export function ConsolePanel({ snapshot, output, onJumpToLine, onClose }: ConsoleProps) {
-  const stdout = snapshot.stdout ?? output.join('');
-  const exitText = formatExit(snapshot);
-  const errorInfo = snapshot.status === 'error' && snapshot.error !== null ? formatError(snapshot.error) : null;
-  const leakText = snapshot.status === 'terminated' ? formatLeakWarning(snapshot.heap) : null;
-  const empty = stdout.length === 0 && exitText === null && errorInfo === null && leakText === null;
+export function ConsolePanel({
+  snapshot,
+  output,
+  cursorLine,
+  isDebug,
+  liveActive,
+  nativeAvailable,
+  busy = false,
+  onCommand,
+  onJumpToLine,
+  onClear,
+  onClose,
+}: ConsoleProps) {
+  const [input, setInput] = useState('');
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const stdout = snapshot.stdout ?? '';
+  const exitText = isDebug ? formatExit(snapshot) : null;
+  const errorInfo =
+    isDebug && snapshot.status === 'error' && snapshot.error !== null ? formatError(snapshot.error) : null;
+  const leakText = isDebug && snapshot.status === 'terminated' ? formatLeakWarning(snapshot.heap) : null;
+  const empty =
+    stdout.length === 0 &&
+    output.length === 0 &&
+    exitText === null &&
+    errorInfo === null &&
+    leakText === null;
+
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (el !== null) el.scrollTop = el.scrollHeight;
+  }, [stdout, output.length, exitText, errorInfo]);
+
+  function submit(cmd: string): void {
+    const trimmed = cmd.trim();
+    if (trimmed.length === 0 || onCommand === undefined) return;
+    onCommand(trimmed);
+    setInput('');
+  }
 
   return (
     <section className="console-panel" aria-label="Console" data-testid="console">
       <div className="console-head">
-        <span className="pixel">Console</span>
-        <button type="button" className="btn-icon" title="Close console" onClick={onClose}>
-          ×
-        </button>
+        <div className="group">
+          <span className="pixel">Console</span>
+          {liveActive && <span className="badge green">LLDB LIVE</span>}
+          {!liveActive && nativeAvailable && <span className="badge cyan">LLDB ready</span>}
+        </div>
+        <div className="group">
+          {onCommand !== undefined && nativeAvailable && (
+            <>
+              <button
+                type="button"
+                className="btn-chip"
+                disabled={busy}
+                title={`thread jump --line ${cursorLine} (jump to editor cursor without running lines in between)`}
+                onClick={() => onCommand(`jump ${cursorLine}`)}
+              >
+                Jump → L{cursorLine}
+              </button>
+              <button
+                type="button"
+                className="btn-chip"
+                disabled={busy}
+                title={`thread until ${cursorLine} (run until editor cursor line)`}
+                onClick={() => onCommand(`until ${cursorLine}`)}
+              >
+                Until L{cursorLine}
+              </button>
+              <button
+                type="button"
+                className="btn-chip"
+                disabled={busy}
+                title="thread return (exit current function immediately)"
+                onClick={() => onCommand('return')}
+              >
+                Return
+              </button>
+            </>
+          )}
+          {onClear !== undefined && output.length > 0 && (
+            <button type="button" className="btn-icon" title="Clear console" onClick={onClear}>
+              ⌫
+            </button>
+          )}
+          <button type="button" className="btn-icon" title="Close console" onClick={onClose}>
+            ×
+          </button>
+        </div>
       </div>
-      <div className="console-body">
+      <div className="console-body" ref={bodyRef}>
         {stdout.length > 0 && <pre className="console-stdout">{stdout}</pre>}
+        {output.map((line, i) => (
+          <div key={`${i}-${line.slice(0, 16)}`} className="console-cmd-line">
+            {line}
+          </div>
+        ))}
         {exitText !== null && <div className="console-exit">{exitText}</div>}
         {errorInfo !== null && (
           <div className="console-error" role="alert">
@@ -42,8 +130,44 @@ export function ConsolePanel({ snapshot, output, onJumpToLine, onClose }: Consol
           </div>
         )}
         {leakText !== null && <div className="console-warn">{leakText}</div>}
-        {empty && <div className="console-empty">No output yet. Step or run to see program output and exit status.</div>}
+        {empty && (
+          <div className="console-empty">
+            Type <code>help</code>, <code>jump &lt;line&gt;</code>, <code>until &lt;line&gt;</code>,{' '}
+            <code>return</code>, <code>expr n = 5</code>, or <code>c / n / s / finish</code>.
+          </div>
+        )}
       </div>
+      {onCommand !== undefined && (
+        <div className="console-input-row">
+          <span className="console-prompt">{liveActive ? 'lldb>' : 'dbg>'}</span>
+          <input
+            type="text"
+            className="console-input"
+            value={input}
+            disabled={busy}
+            placeholder={
+              busy
+                ? 'Running LLDB command…'
+                : 'jump 24 | until 30 | return 0 | expr x = 5 | c | n | s | finish | help'
+            }
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === KEY.Enter) {
+                e.preventDefault();
+                submit(input);
+              }
+            }}
+          />
+          <button
+            type="button"
+            className="btn-chip green"
+            disabled={busy || input.trim().length === 0}
+            onClick={() => submit(input)}
+          >
+            Run
+          </button>
+        </div>
+      )}
     </section>
   );
 }
