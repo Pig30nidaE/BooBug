@@ -16,7 +16,7 @@ function file(id: string, over: Partial<WorkspaceFile> = {}): WorkspaceFile {
   };
 }
 
-test('an open folder is the project: examples step aside until it is closed', () => {
+test('an open folder is the project: examples and My files are hidden while a folder is open', () => {
   const groups = buildExplorerGroups(
     [
       file('e', { origin: 'example' }),
@@ -24,40 +24,27 @@ test('an open folder is the project: examples step aside until it is closed', ()
       file('f1', { origin: 'folder:lab' }),
       file('f2', { origin: 'folder:lab' }),
     ],
-    'u',
+    'f1',
   );
   assert.deepEqual(
     groups.map((g) => [g.id, g.entries.length]),
-    [
-      ['user', 1],
-      ['folder:lab', 2],
-    ],
+    [['folder:lab', 2]],
   );
   assert.equal(groups[0].entries[0].open, true);
-  const closed = buildExplorerGroups([file('e', { origin: 'example' }), file('u')], 'u');
+
+  const closed = buildExplorerGroups([file('e', { origin: 'example' }), file('u')], 'e');
   assert.deepEqual(
     closed.map((g) => [g.id, g.entries.length]),
-    [
-      ['example', 1],
-      ['user', 1],
-    ],
+    [['example', 1]],
   );
-  assert.equal(closed[0].entries[0].open, false);
+  assert.equal(closed[0].entries[0].open, true);
 });
 
 test('examples group disables create, rename and delete', () => {
-  const [examples, user] = buildExplorerGroups([file('e', { origin: 'example' }), file('u')], null);
+  const [examples] = buildExplorerGroups([file('e', { origin: 'example' })], null);
   assert.equal(examples.canCreate, false);
   assert.equal(examples.entries[0].canRename, false);
   assert.equal(examples.entries[0].canDelete, false);
-  assert.equal(user.canCreate, true);
-  assert.equal(user.entries[0].canRename, true);
-});
-
-test('an empty My files group still appears so New file stays reachable', () => {
-  const groups = buildExplorerGroups([file('e', { origin: 'example' })], null);
-  assert.equal(groups[1].id, 'user');
-  assert.equal(groups[1].canCreate, true);
 });
 
 test('read-only folder disables actions, writable folder allows them', () => {
@@ -68,24 +55,27 @@ test('read-only folder disables actions, writable folder allows them', () => {
     ],
     null,
   );
-  assert.equal(groups[1].readOnly, true);
-  assert.equal(groups[1].canCreate, false);
-  assert.equal(groups[1].entries[0].canDelete, false);
-  assert.equal(groups[2].readOnly, false);
-  assert.equal(groups[2].entries[0].canRename, true);
+  assert.equal(groups[0].readOnly, true);
+  assert.equal(groups[0].canCreate, false);
+  assert.equal(groups[0].entries[0].canDelete, false);
+  assert.equal(groups[1].readOnly, false);
+  assert.equal(groups[1].entries[0].canRename, true);
 });
 
 test('dirty flag is text !== savedText', () => {
-  const groups = buildExplorerGroups([file('u', { text: 'b' }), file('v')], null);
+  const groups = buildExplorerGroups(
+    [file('a', { origin: 'folder:lab', text: 'b' }), file('b', { origin: 'folder:lab' })],
+    null,
+  );
   assert.deepEqual(
-    groups[1].entries.map((e) => e.dirty),
+    groups[0].entries.map((e) => e.dirty),
     [true, false],
   );
 });
 
 test('header files are marked, locked, and give the notice', () => {
   const h = file('h', { name: 'x.h', kind: 'h', origin: 'folder:rw' });
-  const entry = buildExplorerGroups([h], null)[1].entries[0];
+  const entry = buildExplorerGroups([h], null)[0].entries[0];
   assert.equal(entry.header, true);
   assert.equal(entry.canRename, false);
   assert.equal(openFileNotice(h), HEADER_NOTICE);
@@ -110,15 +100,14 @@ test('opened files and folders come from metadata: names, empty folders, no disk
   assert.deepEqual(
     groups.map((g) => [g.kind, g.label, g.entries.length]),
     [
-      ['user', 'My files', 0],
-      ['local', 'Opened files', 1],
       ['folder', 'lab', 2],
       ['folder', 'empty', 0],
+      ['local', 'Opened files', 1],
     ],
   );
-  assert.equal(groups[1].entries[0].canDelete, true);
-  assert.equal(groups[1].entries[0].canRename, false);
-  const lab = groups[2];
+  assert.equal(groups[2].entries[0].canDelete, true);
+  assert.equal(groups[2].entries[0].canRename, false);
+  const lab = groups[0];
   assert.deepEqual(
     lab.entries.map((e) => [e.file.path, e.dir, e.inTab, e.canRename]),
     [

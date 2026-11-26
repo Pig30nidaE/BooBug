@@ -25,10 +25,40 @@ export const icons = {
       <path d="M5 3.5v9l7-4.5z" fill="currentColor" stroke="none" />
     </Svg>
   ),
+  stop: (
+    <Svg>
+      <rect x="4" y="4" width="8" height="8" rx="1" fill="currentColor" stroke="none" />
+    </Svg>
+  ),
   step: (
     <Svg>
       <path d="M3.5 4v8l5-4z" fill="currentColor" stroke="none" />
       <path d="M11.5 4v8" />
+    </Svg>
+  ),
+  stepIn: (
+    <Svg>
+      <path d="M8 3v7.5M5 8l3 3 3-3" />
+      <circle cx="8" cy="13.5" r="1" fill="currentColor" stroke="none" />
+    </Svg>
+  ),
+  stepOut: (
+    <Svg>
+      <path d="M8 12.5V5M5 7.5l3-3 3 3" />
+      <circle cx="8" cy="13.5" r="1" fill="currentColor" stroke="none" />
+    </Svg>
+  ),
+  console: (
+    <Svg>
+      <rect x="2" y="3" width="12" height="10" rx="1.5" />
+      <path d="M5 6.5l2 1.5-2 1.5M8.5 9.5H11" />
+    </Svg>
+  ),
+  help: (
+    <Svg>
+      <circle cx="8" cy="8" r="6" />
+      <path d="M6.3 6.3a1.8 1.8 0 0 1 3.4.7c0 1.2-1.7 1.4-1.7 2.5" />
+      <circle cx="8" cy="12" r="0.6" fill="currentColor" stroke="none" />
     </Svg>
   ),
   back: (

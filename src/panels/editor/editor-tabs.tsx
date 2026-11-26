@@ -1,6 +1,7 @@
 // Open-file tabs above the editor: click to switch, × or middle click to close, drag to reorder.
 // A dot marks unsaved edits; it turns into × on hover.
 import { useEffect, useRef, useState } from 'react';
+import { KEY } from '../../state/keys.ts';
 import type { WorkspaceFile } from '../../state/types.ts';
 
 const TAB_DRAG_TYPE = 'application/x-boobug-tab';
@@ -76,8 +77,13 @@ export function EditorTabs(props: EditorTabsProps & { folderName(origin: string)
               if (e.button === 1) e.preventDefault(); // no autoscroll on middle click
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') onSelect(file.id);
-              else if (e.key === 'Delete') onClose(file.id);
+              if (e.key === KEY.Enter || e.key === KEY.Space) {
+                e.preventDefault();
+                onSelect(file.id);
+              } else if (e.key === KEY.Delete) {
+                e.preventDefault();
+                onClose(file.id);
+              }
             }}
             onDragStart={(e) => {
               e.dataTransfer.setData(TAB_DRAG_TYPE, file.id);

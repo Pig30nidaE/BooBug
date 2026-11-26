@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { buildExplorerGroups, type ExplorerEntry } from '../../state/files/explorer-model.ts';
 import type { FileOpResult } from '../../state/files/file-ops.ts';
+import { KEY } from '../../state/keys.ts';
 import type { FolderSource, WorkspaceFile } from '../../state/types.ts';
 
 export const READ_ONLY_FOLDER_LABEL = 'Read-only: edits are saved in this browser only';
@@ -101,6 +102,22 @@ export function Explorer({
         </span>
       </div>
       <div className="explorer-body">
+        {folders.length === 0 && (
+          <div className="ex-project-cta" data-testid="open-project-cta">
+            <div className="ex-project-cta-title">No project folder open</div>
+            <p className="ex-project-cta-text">
+              Open a local C project folder to explore and debug all its files together.
+            </p>
+            <div className="ex-project-cta-actions">
+              <button type="button" className="btn-chip green" onClick={onOpenFolder}>
+                Open folder…
+              </button>
+              <button type="button" className="btn-chip" onClick={onOpenFiles}>
+                Open file…
+              </button>
+            </div>
+          </div>
+        )}
         {groups.map((group) => (
           <section key={group.id} className="ex-group">
             <div className="ex-group-head">
@@ -167,8 +184,8 @@ export function Explorer({
                     onChange={(e) => setDraft(e.target.value)}
                     onBlur={stopRename}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') commitRename(entry.file.id);
-                      else if (e.key === 'Escape') stopRename();
+                      if (e.key === KEY.Enter) commitRename(entry.file.id);
+                      else if (e.key === KEY.Escape) stopRename();
                     }}
                   />
                 ) : (

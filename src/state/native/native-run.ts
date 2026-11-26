@@ -7,32 +7,54 @@ export interface NativeRunner {
   run(request: NativeRunRequest): Promise<NativeRunResult>;
 }
 
+const DEFINES_MAIN = /^[ \t]*(?:int|void)[ \t]+main[ \t]*\(/m;
+
 // The file's project path: its folder path, else its name.
 export function projectPath(file: WorkspaceFile): string {
   return file.path ?? file.name;
 }
 
-// The open file plus the other files of its folder (headers and sources for #include).
+// For a folder project, if the active .c file has no main(), pick the folder's entry file
+// (preferring main.c or any sibling .c that defines main()) so Start Debug works from any tab.
+export function entryFileFor(state: WorkspaceState, file: WorkspaceFile): WorkspaceFile {
+  if (!file.origin.startsWith('folder:') || DEFINES_MAIN.test(file.text)) return file;
+  const siblings = state.files.filter(
+    (f) => f.origin === file.origin && f.kind === 'c' && f.id !== file.id,
+  );
+  const byMain = siblings.filter((f) => DEFINES_MAIN.test(f.text));
+  if (byMain.length === 0) return file;
+  return byMain.find((f) => f.name === 'main.c') ?? byMain[0];
+}
+
+// The entry file plus the other files of its folder (headers and sources for #include / link).
 export function nativeRequest(state: WorkspaceState, file: WorkspaceFile): NativeRunRequest {
+  const entry = entryFileFor(state, file);
   const siblings =
-    file.origin.startsWith('folder:')
-      ? state.files.filter((f) => f.origin === file.origin && f.id !== file.id && f.path !== undefined)
+    entry.origin.startsWith('folder:')
+      ? state.files.filter((f) => f.origin === entry.origin && f.id !== entry.id && f.path !== undefined)
       : [];
   return {
-    main: { path: projectPath(file), text: file.text },
+    main: { path: projectPath(entry), text: entry.text },
     files: siblings.map((f) => ({ path: f.path as string, text: f.text })),
     stdin: '',
   };
 }
 
 // clang columns are 1-based and name one spot; underline the word that starts there.
-export function compilerDiagnostics(text: string, found: readonly NativeDiagnostic[]): Diagnostic[] {
-  const lines = text.split('\n');
+export function compilerDiagnostics(
+  text: string,
+  found: readonly NativeDiagnostic[],
+  filesByPath?: ReadonlyMap<string, string>,
+): Diagnostic[] {
+  const defaultLines = text.split('\n');
   return found.map((d) => {
+    const source = d.file !== undefined && filesByPath?.has(d.file) ? filesByPath.get(d.file)! : null;
+    const lines = source === null ? defaultLines : source.split('\n');
     const line = lines[d.line - 1] ?? '';
     const from = Math.max(0, d.column - 1);
     const word = /^[A-Za-z_0-9]+/.exec(line.slice(from))?.[0].length ?? 1;
     return {
+      ...(d.file === undefined ? {} : { file: d.file }),
       line: d.line,
       from,
       to: from + word,
@@ -43,6 +65,20 @@ export function compilerDiagnostics(text: string, found: readonly NativeDiagnost
   });
 }
 
+// Turns multi-line clang/ld stderr into a useful single-line summary when there is no
+// line-specific diagnostic (for example macOS "Undefined symbols for architecture arm64:\n  \"_foo\"...").
+export function summarizeCompileError(message: string): string {
+  const lines = message.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (lines.length === 0) return 'Compile failed';
+  if (/^Undefined symbols\b/i.test(lines[0])) {
+    const symbols = [...message.matchAll(/^\s+"([^"]+)", referenced from:/gm)].map((m) => m[1]);
+    if (symbols.length > 0) {
+      const list = symbols.slice(0, 5).join(', ') + (symbols.length > 5 ? ` (+${symbols.length - 5} more)` : '');
+      return `Undefined symbols: ${list}`;
+    }
+  }
+  return lines[0];
+}
 export function markNativeRunning(state: WorkspaceState, file: WorkspaceFile): WorkspaceState {
   return { ...state, native: { ...state.native, status: 'running', fileId: file.id, message: null } };
 }
@@ -55,17 +91,30 @@ export function applyNativeResult(
   text: string,
   result: NativeRunResult,
 ): WorkspaceState {
+  const filesByPath = new Map<string, string>();
+  for (const f of state.files) {
+    if (f.origin === file.origin) {
+      filesByPath.set(projectPath(f), f.text);
+      filesByPath.set(f.name, f.text);
+    }
+  }
   const active = state.openFileId === file.id;
   if (!result.ok && result.stage === 'compile') {
-    const diagnostics = compilerDiagnostics(text, result.diagnostics);
+    const diagnostics = compilerDiagnostics(text, result.diagnostics, filesByPath);
     const first = diagnostics.find((d) => d.severity === 'error');
     const native = { ...state.native, status: 'failed' as const, fileId: file.id, message: 'Compile failed', diagnostics };
     if (!active) return { ...state, native };
     return {
       ...state,
       native,
+      mode: 'edit',
+      debugFileId: null,
       session: null,
-      sourceError: { line: first?.line ?? 1, message: first?.message ?? result.message.split('\n')[0] },
+      sourceError: {
+        ...(first?.file === undefined ? {} : { file: first.file }),
+        line: first?.line ?? 1,
+        message: first?.message ?? summarizeCompileError(result.message),
+      },
     };
   }
   if (!result.ok) {
@@ -76,12 +125,15 @@ export function applyNativeResult(
     status: 'idle' as const,
     fileId: file.id,
     message: null,
-    diagnostics: compilerDiagnostics(text, result.warnings),
+    diagnostics: compilerDiagnostics(text, result.warnings, filesByPath),
   };
   if (!active) return { ...state, native };
   return {
     ...state,
     native,
+    mode: 'debug',
+    debugView: 'play',
+    debugFileId: file.id,
     session: nativeSession(text, projectPath(file), result),
     sourceError: null,
   };

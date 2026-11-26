@@ -257,29 +257,29 @@
     - 확인: `pnpm test && pnpm typecheck && pnpm build`.
     - _Requirements: 11.4, 11.5, 11.7_
 
-- [ ] 6. 실행 중 편집과 연결
-  - [ ] 6.1 변경된 줄 계산과 실행 시작 소스
-    - `WorkspaceState.runStartSource`를 스토어가 Reset, Resume 때 갱신하게 한다. `src/state/changed-lines.ts`에 `changedLines(runStartSource, currentText)`를 만든다(달라진 모든 줄).
+- [x] 6. 실행 중 편집과 연결
+  - [x] 6.1 변경된 줄 계산과 실행 시작 소스
+    - `session.source`를 실행 시작 소스로 쓰고, `src/state/changed-lines.ts`에 `changedLines(runStartSource, currentText)`를 만들었다(공통 앞/뒤 줄을 빼고 LCS로 달라진 줄만 표시).
     - 확인: `pnpm test`에 단위 테스트 추가(한 줄 수정, 줄 추가, 변경 없음). `pnpm typecheck`.
     - _Requirements: 4.21, 4.22_
 
-  - [ ] 6.2 변경된 줄 표시와 미적용 편집 알림
+  - [x] 6.2 변경된 줄 표시와 미적용 편집 알림
     - `decorations/changed-lines.ts`에 `cm-changed-since-run` 줄 표시를 만든다.
-    - "Editor has unapplied edits" 알림은 `file.text !== runStartSource`일 때 보이고, 링크를 누르면 `resumeWithEdits`를 호출한다. 기존 `app.tsx`의 알림 자리를 쓴다.
+    - "Editor has unapplied edits" 알림은 `file.text !== session.source`일 때 보이고, 링크를 누르면 `resumeWithEdits`를 호출한다. 기존 `app.tsx`의 알림 자리를 쓴다.
     - 확인: `pnpm dev`에서 Step 후 코드를 고치면 바뀐 줄이 표시되고 알림이 뜬다. 링크를 누르면 "Kept N snapshots, dropped M ..."가 나오고 알림이 사라진다.
     - _Requirements: 4.21, 4.22_
 
-  - [ ] 6.3 캐럿과 선택을 상태에 보고
+  - [x] 6.3 캐럿과 선택을 상태에 보고
     - `updateListener`가 캐럿 줄과 변수 위 선택을 `setCursor(line, selection)`로 보낸다. 스토어의 `cursor`는 게임 연결 지점이다.
     - 확인: `pnpm test`에 `setCursor` 단위 테스트 추가. `pnpm dev`에서 캐럿을 옮기면 `store.getState().cursor`가 따라간다(개발자 도구 콘솔).
     - _Requirements: 4.23, 10.3_
 
-  - [ ] 6.4 호출 스택 클릭으로 에디터 이동
+  - [x] 6.4 호출 스택 클릭으로 에디터 이동
     - 수첩의 호출 스택 항목 클릭이 `setCursor`로 그 항목의 줄을 요청한다. Editor가 `cursor` 변화를 구독해 캐럿을 옮기고 그 줄을 강조·스크롤한다. 수첩은 에디터를 import하지 않는다.
     - 확인: `pnpm dev`에서 함수 안으로 들어간 뒤 Stack 탭의 호출자 항목을 누르면 에디터가 그 줄로 이동한다.
     - _Requirements: 4.24, 7.5_
 
-  - [ ] 6.5 커밋
+  - [x] 6.5 커밋
     - 체크박스를 `[x]`로 바꾸고 `feat(editor): link edits and cursor to shared state`로 커밋한다. 계약 변경이 있으므로 PR 제목은 `[계약]`으로 시작한다.
     - 확인: `pnpm test && pnpm typecheck && pnpm build`.
     - _Requirements: 11.4, 11.5, 11.7_

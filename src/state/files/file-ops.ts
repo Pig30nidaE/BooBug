@@ -155,8 +155,12 @@ export function closeTabState(state: WorkspaceState, ctrl: Controller, id: strin
   const parked = new Map(state.parked);
   parked.delete(id);
   const base = { ...state, openTabs, parked };
-  if (state.openFileId !== id) return base;
-  return activate(base, ctrl, neighborTab(state.openTabs, id), false);
+  if (state.openFileId !== id) {
+    const exited = state.debugFileId === id ? { mode: 'edit' as const, debugFileId: null } : {};
+    return { ...base, ...exited };
+  }
+  const exited = state.debugFileId === id ? { mode: 'edit' as const, debugFileId: null } : {};
+  return activate({ ...base, ...exited }, ctrl, neighborTab(state.openTabs, id), false);
 }
 
 export function closeOpenFileState(state: WorkspaceState, ctrl: Controller): WorkspaceState {
@@ -273,7 +277,14 @@ export function editOpenFileState(state: WorkspaceState, text: string): Workspac
       copyOfId: file.id,
     };
     const openTabs = state.openTabs.map((t) => (t === file.id ? copy.id : t));
-    return { ...state, files: [...state.files, copy], openFileId: copy.id, openTabs };
+    const debugFileId = state.debugFileId === file.id ? copy.id : state.debugFileId;
+    const debugView = state.mode === 'debug' ? 'explore' : state.debugView;
+    return { ...state, files: [...state.files, copy], openFileId: copy.id, openTabs, debugFileId, debugView };
   }
-  return { ...state, files: state.files.map((f) => (f.id === file.id ? { ...f, text } : f)) };
+  const debugView = state.mode === 'debug' ? 'explore' : state.debugView;
+  return {
+    ...state,
+    debugView,
+    files: state.files.map((f) => (f.id === file.id ? { ...f, text } : f)),
+  };
 }

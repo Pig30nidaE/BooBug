@@ -1,5 +1,7 @@
 // Parts every screen shares: the top bar, the left rail of panel toggles, and resize handles.
 import { type ReactNode, useEffect, useState } from 'react';
+import { KEY } from '../state/keys.ts';
+import type { DebugView, WorkspaceMode } from '../state/types.ts';
 import { GhostMark, icons } from './icons.tsx';
 import {
   DEFAULT_LAYOUT,
@@ -42,22 +44,36 @@ export interface RunControls {
   canStepBack: boolean;
   // The editor text differs from the source of the run.
   dirty: boolean;
+  debugView: DebugView;
   onRun(): void;
+  onRunToEnd(): void;
   // Tooltip of the run button ("Run to end", or Continue when breakpoints are set).
   runLabel?: string;
   onStep(): void;
+  onStepIn(): void;
+  onStepOut(): void;
   onStepBack(): void;
   onResume(): void;
+  onToggleView(): void;
+  onStop(): void;
 }
 
 interface TopBarProps {
+  mode: WorkspaceMode;
   fileName: string | null;
-  // null: no run session (nothing to run). Reset stays available when onReset is set.
+  canDebug: boolean;
+  onStartDebug: (() => void) | null;
+  onOpenHelp?: () => void;
+  // null in edit mode.
   run: RunControls | null;
   onReset: (() => void) | null;
 }
 
-export function TopBar({ fileName, run, onReset }: TopBarProps) {
+export function TopBar({ mode, fileName, canDebug, onStartDebug, onOpenHelp, run, onReset }: TopBarProps) {
+  const modeLabel =
+    mode === 'edit' ? 'EDIT · DAY' : run?.debugView === 'explore' ? 'DEBUG · EXPLORE' : 'DEBUG · PLAY';
+  const modeTone = mode === 'edit' ? 'edit' : run?.debugView === 'explore' ? 'explore' : 'play';
+
   return (
     <header className="topbar">
       <div className="group">
@@ -77,66 +93,144 @@ export function TopBar({ fileName, run, onReset }: TopBarProps) {
           </div>
         </div>
         <div className="divider" />
+        <span className={`mode-pill ${modeTone}`}>{modeLabel}</span>
         <div className="file-pill" title={fileName ?? undefined}>
-          <span className="level">L1</span>
-          <span className="sep">/</span>
           <span className="file-pill-name">{fileName ?? 'no file'}</span>
         </div>
       </div>
 
-      <div className="deck">
-        <button
-          type="button"
-          className="btn-run"
-          onClick={run?.onRun}
-          disabled={run === null || !run.running}
-          title={run?.runLabel ?? 'Run to end'}
-        >
-          {icons.play}
-          <span>{run?.runLabel?.startsWith('Continue') ? 'CONTINUE' : 'RUN'}</span>
-        </button>
-        <button
-          type="button"
-          className="btn-step"
-          onClick={run?.onStep}
-          disabled={run === null || !run.running}
-          title="Run one statement"
-        >
-          {icons.step}
-          <span>STEP</span>
-        </button>
-        <div className="divider short" />
-        <button
-          type="button"
-          className="btn-icon"
-          title="Step back (rewind one snapshot)"
-          disabled={run === null || !run.canStepBack}
-          onClick={run?.onStepBack}
-        >
-          {icons.back}
-        </button>
-        <button
-          type="button"
-          className="btn-icon purple"
-          title="Restart"
-          disabled={onReset === null}
-          onClick={onReset ?? undefined}
-        >
-          {icons.replay}
-        </button>
-      </div>
+      {mode === 'edit' ? (
+        <div className="deck">
+          <button
+            type="button"
+            className="btn-run"
+            onClick={onStartDebug ?? undefined}
+            disabled={!canDebug || onStartDebug === null}
+            title={canDebug ? 'Build and enter Debug mode (night)' : 'Open a .c file to debug'}
+          >
+            {icons.play}
+            <span>START DEBUG</span>
+          </button>
+        </div>
+      ) : (
+        <div className="deck">
+          <button
+            type="button"
+            className="btn-run"
+            onClick={run?.onRun}
+            disabled={run === null || !run.running}
+            title={run?.runLabel ?? 'Continue / Run to end'}
+          >
+            {icons.play}
+            <span>{run?.runLabel?.startsWith('Continue') ? 'CONTINUE' : 'RUN'}</span>
+          </button>
+          <button
+            type="button"
+            className="btn-step"
+            onClick={run?.onStep}
+            disabled={run === null || !run.running}
+            title="Step over (run next statement, treating function calls as one step)"
+          >
+            {icons.step}
+            <span>STEP</span>
+          </button>
+          <button
+            type="button"
+            className="btn-icon"
+            onClick={run?.onStepIn}
+            disabled={run === null || !run.running}
+            title="Step in (enter function call)"
+            aria-label="Step in"
+          >
+            {icons.stepIn}
+          </button>
+          <button
+            type="button"
+            className="btn-icon"
+            onClick={run?.onStepOut}
+            disabled={run === null || !run.running}
+            title="Step out (return to caller)"
+            aria-label="Step out"
+          >
+            {icons.stepOut}
+          </button>
+          {run?.runLabel?.startsWith('Continue') && (
+            <button
+              type="button"
+              className="btn-mode"
+              onClick={run.onRunToEnd}
+              disabled={!run.running}
+              title="Run to end (ignore breakpoints)"
+            >
+              <span>END</span>
+            </button>
+          )}
+          <div className="divider short" />
+          <button
+            type="button"
+            className="btn-icon"
+            title="Step back (rewind one snapshot)"
+            disabled={run === null || !run.canStepBack}
+            onClick={run?.onStepBack}
+          >
+            {icons.back}
+          </button>
+          <button
+            type="button"
+            className="btn-icon purple"
+            title="Restart debug session"
+            disabled={onReset === null}
+            onClick={onReset ?? undefined}
+          >
+            {icons.replay}
+          </button>
+          <div className="divider short" />
+          <button
+            type="button"
+            className={`btn-mode ${run?.debugView === 'explore' ? 'on' : ''}`}
+            onClick={run?.onToggleView}
+            disabled={run === null}
+            title="Switch between Play (map focus) and Explore (editor focus)"
+          >
+            <span>{run?.debugView === 'explore' ? 'PLAY' : 'EXPLORE'}</span>
+          </button>
+          <button
+            type="button"
+            className="btn-stop"
+            onClick={run?.onStop}
+            disabled={run === null}
+            title="Stop debugging and return to Edit mode (day)"
+          >
+            {icons.stop}
+            <span>STOP</span>
+          </button>
+        </div>
+      )}
 
       <div className="group">
-        <button
-          type="button"
-          className={`btn-resume ${run?.dirty ? 'dirty' : ''}`}
-          onClick={run?.onResume}
-          disabled={run === null}
-          title="Keep the history before the edit and continue"
-        >
-          {icons.edit}
-          <span>Resume with edits</span>
-        </button>
+        {mode === 'debug' && (
+          <button
+            type="button"
+            className={`btn-resume ${run?.dirty ? 'dirty' : ''}`}
+            onClick={run?.onResume}
+            disabled={run === null || !run.dirty}
+            title="Keep the history before the edit and continue"
+          >
+            {icons.edit}
+            <span>Resume with edits</span>
+          </button>
+        )}
+        {onOpenHelp !== undefined && (
+          <button
+            type="button"
+            className="btn-icon"
+            title="Help & shortcuts (F1)"
+            aria-label="Help"
+            onClick={onOpenHelp}
+          >
+            {icons.help}
+          </button>
+        )}
       </div>
     </header>
   );
@@ -152,6 +246,7 @@ interface RailProps {
 const RAIL: { name: PanelName; label: string; icon: ReactNode; tone: string }[] = [
   { name: 'code', label: 'Code panel', icon: icons.code, tone: '' },
   { name: 'inspector', label: 'Inspector', icon: icons.inspect, tone: 'purple' },
+  { name: 'console', label: 'Console', icon: icons.console, tone: '' },
   { name: 'timeline', label: 'Timeline', icon: icons.history, tone: 'gold' },
 ];
 
@@ -231,7 +326,8 @@ export function ResizeHandle({ axis, onDrag, onStart, label }: ResizeHandleProps
         target.addEventListener('pointercancel', up);
       }}
       onKeyDown={(e) => {
-        const keys = axis === 'x' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
+        const keys: readonly string[] =
+          axis === 'x' ? [KEY.ArrowLeft, KEY.ArrowRight] : [KEY.ArrowUp, KEY.ArrowDown];
         const i = keys.indexOf(e.key);
         if (i < 0) return;
         e.preventDefault();

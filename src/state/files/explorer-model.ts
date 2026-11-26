@@ -32,7 +32,6 @@ export interface ExplorerGroup {
 }
 
 const EXAMPLES_LABEL = 'Examples';
-const USER_LABEL = 'My files';
 const LOCAL_LABEL = 'Opened files';
 const FOLDER_PREFIX = 'folder:';
 
@@ -56,12 +55,10 @@ function entryOf(
   };
 }
 
-// Order: Examples, My files, Opened files (when any), then one group per folder.
-// My files always appears so "New file" stays reachable. Examples appear only while no folder
-// is open: an opened folder is the project, and the examples step aside until it is closed. Folders come from
-// `folders` when given (so an empty folder still shows), else from the file origins.
-// Files on disk are not created, renamed or deleted from here; a local file can only be
-// removed from the workspace (canDelete).
+// Project-first explorer:
+// - When a folder is open, the folder IS the project (no Examples or My files clutter).
+// - When no folder is open, only opened local files (if any) and Examples appear; the explorer UI
+//   shows a folder picker prompt at the top so the user can select a project folder.
 export function buildExplorerGroups(
   files: readonly WorkspaceFile[],
   openFileId: string | null,
@@ -70,7 +67,6 @@ export function buildExplorerGroups(
 ): ExplorerGroup[] {
   const tabs = new Set(openTabs);
   const examples = files.filter((f) => f.origin === 'example');
-  const user = files.filter((f) => f.origin === 'user');
   const local = files.filter((f) => f.origin === 'local');
   const folderNames: string[] = folders?.map((f) => `${FOLDER_PREFIX}${f.id}`) ?? [];
   for (const f of files) {
@@ -78,43 +74,7 @@ export function buildExplorerGroups(
       folderNames.push(f.origin);
     }
   }
-  const exampleGroup: ExplorerGroup[] = folderNames.length > 0 ? [] : [
-    {
-      id: 'example',
-      label: EXAMPLES_LABEL,
-      kind: 'examples',
-      readOnly: true,
-      canCreate: false,
-      folder: null,
-      entries: examples.map((f) => entryOf(f, openFileId, true, tabs)),
-    },
-  ];
-  const groups: ExplorerGroup[] = [
-    ...exampleGroup,
-    {
-      id: 'user',
-      label: USER_LABEL,
-      kind: 'user',
-      readOnly: false,
-      canCreate: true,
-      folder: null,
-      entries: user.map((f) => entryOf(f, openFileId, false, tabs)),
-    },
-  ];
-  if (local.length > 0) {
-    groups.push({
-      id: 'local',
-      label: LOCAL_LABEL,
-      kind: 'local',
-      readOnly: true,
-      canCreate: false,
-      folder: null,
-      entries: local.map((f) => ({
-        ...entryOf(f, openFileId, true, tabs),
-        canDelete: true,
-      })),
-    });
-  }
+  const groups: ExplorerGroup[] = [];
   for (const origin of folderNames) {
     const inFolder = files
       .filter((f) => f.origin === origin)
@@ -130,6 +90,31 @@ export function buildExplorerGroups(
       canCreate: !readOnly,
       folder,
       entries: inFolder.map((f) => entryOf(f, openFileId, readOnly, tabs)),
+    });
+  }
+  if (local.length > 0) {
+    groups.push({
+      id: 'local',
+      label: LOCAL_LABEL,
+      kind: 'local',
+      readOnly: true,
+      canCreate: false,
+      folder: null,
+      entries: local.map((f) => ({
+        ...entryOf(f, openFileId, true, tabs),
+        canDelete: true,
+      })),
+    });
+  }
+  if (folderNames.length === 0 && examples.length > 0) {
+    groups.push({
+      id: 'example',
+      label: EXAMPLES_LABEL,
+      kind: 'examples',
+      readOnly: true,
+      canCreate: false,
+      folder: null,
+      entries: examples.map((f) => entryOf(f, openFileId, true, tabs)),
     });
   }
   return groups;

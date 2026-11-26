@@ -12,8 +12,10 @@ import {
 } from 'react';
 import type { RewindBench } from './state/bench.ts';
 import { CloseDialog } from './panels/editor/close-dialog.tsx';
-import { Editor } from './panels/editor/editor.tsx';
+import { ConsolePanel } from './panels/console/console.tsx';
+import { Editor, type EditorStatus } from './panels/editor/editor.tsx';
 import { EditorTabs, isTabDrag } from './panels/editor/editor-tabs.tsx';
+import { HelpModal } from './panels/help/help.tsx';
 import {
   downloadText,
   openDropped,
@@ -36,18 +38,29 @@ import {
   watchedValue,
 } from './state/manor-cue.ts';
 import { actions, store } from './state/app-store.ts';
+import { changedLines, frameLine } from './state/changed-lines.ts';
 import { openFileNotice } from './state/files/explorer-model.ts';
 import { computeDiagnostics } from './state/diagnostics.ts';
 import { unsavedDiskFiles } from './state/files/local-sources.ts';
-import { openFile } from './state/session-actions.ts';
+import { KEY } from './state/keys.ts';
+import { functionsOf } from './state/native/to-session.ts';
+import { projectPath } from './state/native/native-run.ts';
+import {
+  buildProjectIndex,
+  projectFileByPath,
+  symbolAtCursor,
+  symbolByRoom,
+} from './state/project.ts';
+import { activeDebugSession, openFile } from './state/session-actions.ts';
 import type { Diagnostic, WorkspaceFile, WorkspaceState } from './state/types.ts';
-import type { SourceError } from './interp/types.ts';
+import type { Snapshot, SourceError } from './interp/types.ts';
 import type { ValueView } from './panels/editor/decorations/value-widgets.ts';
 import { functionRange, notExecutedLines } from './state/executed-lines.ts';
 import { icons } from './shell/icons.tsx';
 import {
   clampDockWidth,
   clampTimelineHeight,
+  dockWidthForDebugView,
   type Layout,
   type PanelName,
 } from './shell/layout.ts';
@@ -59,8 +72,8 @@ const MapView = lazy(async () => ({ default: (await import('./game/map-view.tsx'
 const GALLERY_URL = `${import.meta.env.BASE_URL}manor-assets.html`;
 const BENCH_COUNT = 100;
 const ZOOM_STEPS = [0.6, 0.75, 0.9, 1, 1.15, 1.3, 1.5];
-const NO_DIAGNOSTICS: readonly Diagnostic[] = [];
-const ALL_PANELS: ReadonlySet<PanelName> = new Set(['files', 'code', 'inspector', 'timeline']);
+const ALL_PANELS: ReadonlySet<PanelName> = new Set(['files', 'code', 'inspector', 'console', 'timeline']);
+const EDIT_PANELS: ReadonlySet<PanelName> = new Set(['files', 'code']);
 const FILES_ONLY: ReadonlySet<PanelName> = new Set(['files']);
 
 // Closing a tab: a file whose edits are not on disk asks first (save, discard, cancel).
@@ -78,7 +91,20 @@ export function App() {
   const { layout, toggle, set: setLayout } = useLayout();
   const [closing, setClosing] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const file = openFile(state);
+
+  // Global F1 shortcut toggles the Help & Shortcuts modal (requirement 9.1).
+  useEffect(() => {
+    function onKey(e: KeyboardEvent): void {
+      if (e.key === KEY.F1) {
+        e.preventDefault();
+        setHelpOpen((open) => !open);
+      }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const requestClose = useCallback((id: string | null) => {
     if (id === null) return;
@@ -103,21 +129,22 @@ export function App() {
     layout.files || file === null ? (
       <FilesPanel state={state} onClose={() => toggle('files')} />
     ) : null;
-  const frame = { layout, onToggle: toggle, explorer };
+  const frame = { layout, onToggle: toggle, explorer, onOpenHelp: () => setHelpOpen(true) };
   const pane = (props: Omit<EditorPaneProps, 'state' | 'file' | 'onRequestClose'>) =>
     file === null ? null : (
       <EditorPane state={state} file={file} onRequestClose={requestClose} {...props} />
     );
 
+  const debugSession = activeDebugSession(state);
+  const activeSession = state.mode === 'debug' ? debugSession : state.session;
+
   let body: ReactNode;
   if (file === null) body = <EmptyWorkspace state={state} frame={frame} />;
-  else if (state.session === null) {
-    body = <EditorOnly state={state} file={file} frame={frame} pane={pane} />;
-  } else {
+  else {
     body = (
       <Workbench
         state={state}
-        session={state.session}
+        session={activeSession}
         file={file}
         frame={frame}
         onResize={setLayout}
@@ -180,6 +207,9 @@ export function App() {
           }}
         />
       )}
+      {helpOpen && (
+        <HelpModal nativeAvailable={state.native.available} onClose={() => setHelpOpen(false)} />
+      )}
     </div>
   );
 }
@@ -205,6 +235,7 @@ interface FrameProps {
   layout: Layout;
   onToggle(name: PanelName): void;
   explorer: ReactNode;
+  onOpenHelp(): void;
 }
 
 // Top bar, rail, explorer, then the screen's own content.
@@ -237,7 +268,17 @@ function EmptyWorkspace({ state, frame }: { state: WorkspaceState; frame: FrameP
     <Frame
       frame={frame}
       available={FILES_ONLY}
-      topbar={<TopBar fileName={null} run={null} onReset={null} />}
+      topbar={
+        <TopBar
+          mode="edit"
+          fileName={null}
+          canDebug={false}
+          onStartDebug={null}
+          onOpenHelp={frame.onOpenHelp}
+          run={null}
+          onReset={null}
+        />
+      }
     >
       <div className="empty-ws">
         <div className="empty-ghost">👻</div>
@@ -290,8 +331,9 @@ interface EditorPaneProps {
   highlightKind: 'next' | 'error';
   // Extra items at the right end of the tab bar.
   extra?: ReactNode;
-  // Run view (Workbench only): lines not run yet, line-end values, the runtime error.
+  // Run view (Workbench only): lines not run yet, changed lines, line-end values, runtime error.
   notExecuted?: ReadonlySet<number> | null;
+  changed?: ReadonlySet<number> | null;
   values?: ValueView | null;
   runtimeError?: SourceError | null;
   jumpTo?: { line: number; request: number } | null;
@@ -303,11 +345,29 @@ type PaneFactory = (props: Omit<EditorPaneProps, 'state' | 'file' | 'onRequestCl
 // Tabs, then the editor of the active tab.
 function EditorPane(props: EditorPaneProps) {
   const { state, file, highlightLine, highlightKind, extra, onRequestClose } = props;
-  const { notExecuted = null, values = null, runtimeError = null, jumpTo = null } = props;
+  const { notExecuted = null, changed = null, values = null, runtimeError = null, jumpTo = null } = props;
+  const [status, setStatus] = useState<EditorStatus>(() => ({
+    line: 1,
+    col: 1,
+    selected: 0,
+    lines: file.text.split('\n').length,
+  }));
   // Recomputed on every edit; cheap enough to need no debounce (well within 500 ms).
-  // Files run by clang + lldb-dap show clang's own messages, not the TS interpreter's.
-  const nativeMode = state.session?.native === true || (state.native.available && state.sourceError !== null && state.session === null);
-  const compiler = state.native.fileId === file.id ? state.native.diagnostics : NO_DIAGNOSTICS;
+  // Files run by clang + lldb-dap show clang's own messages (matched per file for multi-file projects).
+  const fileRel = projectPath(file);
+  const compiler = useMemo(
+    () =>
+      state.native.diagnostics.filter((d) =>
+        d.file === undefined
+          ? state.native.fileId === file.id
+          : d.file === fileRel || d.file === file.name,
+      ),
+    [state.native.diagnostics, state.native.fileId, file.id, fileRel, file.name],
+  );
+  const nativeMode =
+    state.session?.native === true ||
+    compiler.length > 0 ||
+    (state.native.available && state.sourceError !== null && state.session === null);
   const diagnostics = useMemo(() => {
     const found = file.kind !== 'c' ? [] : nativeMode ? [...compiler] : computeDiagnostics(file.text);
     if (runtimeError === null) return found;
@@ -323,8 +383,19 @@ function EditorPane(props: EditorPaneProps) {
     };
     return [...found, runtime];
   }, [file.kind, file.text, runtimeError, nativeMode, compiler]);
-  const errors = diagnostics.filter((d) => d.severity === 'error').length;
-  const warnings = diagnostics.length - errors;
+  const errorList = diagnostics.filter((d) => d.severity === 'error');
+  const warningList = diagnostics.filter((d) => d.severity === 'warning');
+  const errors = errorList.length;
+  const warnings = warningList.length;
+  const unsaved = file.text !== file.savedText;
+
+  function jumpToDiagnostic(list: readonly Diagnostic[]): void {
+    if (list.length === 0) return;
+    const sorted = [...list].sort((a, b) => a.line - b.line);
+    const next = sorted.find((d) => d.line > status.line) ?? sorted[0];
+    actions.setCursor(next.line, null, true);
+  }
+
   return (
     <>
       <div className="dock-head tabs-head">
@@ -341,14 +412,24 @@ function EditorPane(props: EditorPaneProps) {
         <div className="group tabs-extra">
           {file.readOnly && <span className="badge gold">Read-only</span>}
           {errors > 0 && (
-            <span className="badge orange" title={`${errors} error(s)`}>
+            <button
+              type="button"
+              className="badge badge-btn orange"
+              title={`${errors} error(s) — click to jump`}
+              onClick={() => jumpToDiagnostic(errorList)}
+            >
               ✕ {errors}
-            </span>
+            </button>
           )}
           {warnings > 0 && (
-            <span className="badge gold" title={`${warnings} unsupported feature(s)`}>
+            <button
+              type="button"
+              className="badge badge-btn gold"
+              title={`${warnings} warning(s) — click to jump`}
+              onClick={() => jumpToDiagnostic(warningList)}
+            >
               ⚠ {warnings}
-            </span>
+            </button>
           )}
           {extra}
         </div>
@@ -363,9 +444,12 @@ function EditorPane(props: EditorPaneProps) {
           highlightKind={highlightKind}
           diagnostics={diagnostics}
           notExecuted={notExecuted}
+          changedLines={changed}
           breakpoints={state.breakpoints}
           values={values}
           jumpTo={jumpTo}
+          onCursor={actions.setCursor}
+          onStatus={setStatus}
           onToggleBreakpoint={actions.toggleBreakpoint}
           onLineEdits={actions.applyLineEdits}
           onChange={actions.editOpenFile}
@@ -375,105 +459,54 @@ function EditorPane(props: EditorPaneProps) {
           onOpenFolder={() => void openFolder()}
         />
       </div>
+      <div className="editor-status" data-testid="editor-status">
+        <span className="group">
+          <span>
+            Ln {status.line}, Col {status.col}
+            {status.selected > 0 ? ` (${status.selected} sel)` : ''}
+          </span>
+          <span>2 spaces</span>
+        </span>
+        <span className="group">
+          <span>{file.kind === 'h' ? 'C Header' : 'C'}</span>
+          <span className={unsaved ? 'unsaved' : 'saved'}>{unsaved ? 'Unsaved' : 'Saved'}</span>
+        </span>
+      </div>
     </>
   );
 }
 
 interface WorkbenchProps {
   state: WorkspaceState;
-  session: Session;
+  session: Session | null;
   file: WorkspaceFile;
   frame: FrameProps;
   onResize(change: Partial<Layout>): void;
   pane: PaneFactory;
 }
 
-// Shown while the open file has no run session (it does not parse, or it is a header).
-// The editor stays usable so the user can fix the code, then Reset builds the session.
-function EditorOnly({
-  state,
-  file,
-  frame,
-  pane,
-}: {
-  state: WorkspaceState;
-  file: WorkspaceFile;
-  frame: FrameProps;
-  pane: PaneFactory;
-}) {
-  const error = state.sourceError;
-  const headerNotice = openFileNotice(file);
-  // The parser's raw message ("Unsupported character") says little; the editor's own reason
-  // for that line ("Strings are not supported yet.") says why.
-  const reason = useMemo(() => {
-    if (error === null) return null;
-    const onLine = computeDiagnostics(file.text).find(
-      (d) => d.line === error.line && d.severity === 'error',
-    );
-    return onLine === undefined ? error.message : onLine.message.replace(/`/g, '');
-  }, [error, file.text]);
-  const unsupported = reason !== null && error !== null && reason !== error.message;
-  const native = state.native;
-  const nativeHere = native.available && native.fileId === file.id;
-  const compiling = native.available && native.status === 'running';
-  return (
-    <Frame
-      frame={frame}
-      available={FILES_ONLY}
-      topbar={
-        <TopBar
-          fileName={file.name}
-          run={null}
-          onReset={file.kind === 'c' ? actions.reset : null}
-        />
-      }
-    >
-      <div className="editor-only">
-        {(headerNotice !== null || error !== null || state.notice !== null || compiling) && (
-          <div className="editor-notes">
-            {compiling && (
-              <div className="toast notice" data-testid="native-status">
-                Compiling with clang and recording the run with LLDB…
-              </div>
-            )}
-            {!compiling && nativeHere && native.status === 'failed' && native.message !== 'Compile failed' && (
-              <div className="toast error" data-testid="native-status">
-                The C bridge could not run this file: {native.message}
-              </div>
-            )}
-            {headerNotice !== null && (
-              <div className="toast notice" data-testid="header-notice">
-                {headerNotice}
-              </div>
-            )}
-            {error !== null && !compiling && (
-              <div className="toast error" role="alert" data-testid="error">
-                Line {error.line}: {nativeHere ? error.message : reason}{' '}
-                {nativeHere
-                  ? '(clang). Fix it, then press Restart.'
-                  : unsupported
-                    ? native.available
-                      ? 'Press Restart to run it with clang.'
-                      : 'The built-in interpreter runs a small part of C; start pnpm dev with clang and lldb-dap installed to run real C.'
-                    : 'Fix it, then press Restart.'}
-              </div>
-            )}
-            <StorageNotice notice={state.notice} />
-          </div>
-        )}
-        {pane({
-          highlightLine: error === null ? null : error.line,
-          highlightKind: 'error',
-        })}
-      </div>
-    </Frame>
-  );
+const EMPTY_PROGRAM = { functions: [] };
+function idleSnapshot(room: string): Snapshot {
+  return {
+    step: 0,
+    status: 'running',
+    frames: [{ fn: room, vars: {}, cont: [], pending: null }],
+    heap: [],
+    nextBlockId: 1,
+    returnValue: null,
+    error: null,
+  };
 }
 
 function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchProps) {
   const { layout } = frame;
+  const isDebug = state.mode === 'debug' && session !== null;
   const editorText = file.text;
   const sourceError = state.sourceError;
+  const headerNotice = openFileNotice(file);
+  const native = state.native;
+  const nativeHere = native.available && native.fileId === file.id;
+  const compiling = native.available && native.status === 'running';
   const [lastRewindMs, setLastRewindMs] = useState<number | null>(null);
   const [bench, setBench] = useState<RewindBench | null>(null);
   const [zoomIndex, setZoomIndex] = useState(ZOOM_STEPS.indexOf(1));
@@ -483,10 +516,26 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const [cue, setCue] = useState<ManorCue | null>(null);
   const [muted, setMuted] = useState(true);
   const [watch, setWatch] = useState<ManorWatch | null>(null);
-  const [jump, setJump] = useState<{ fn: string; line?: number; request: number } | null>(null);
   const manorHandle = useRef<Pick<ManorMapHandle, 'resetView' | 'showSnapshot'> | null>(null);
-  const rooms = useMemo(() => session.program.functions.map((fn) => fn.name), [session.program]);
-  const links = useMemo(() => roomLinks(session.program), [session.program]);
+  const project = useMemo(() => buildProjectIndex(state, file), [state.files, state.folders, file]);
+  const projectRef = useRef(project);
+  projectRef.current = project;
+  const rooms = useMemo(() => {
+    if (project.isFolder || !isDebug) return project.rooms;
+    if (session !== null && session.program.functions.length > 0) {
+      return session.program.functions.map((fn) => fn.name);
+    }
+    return project.rooms;
+  }, [project, isDebug, session]);
+  // The function room that holds the editor caret, so moving the caret walks the manor character.
+  const cursorRoom = useMemo(
+    () => symbolAtCursor(project, file.id, state.cursor.line)?.room ?? null,
+    [project, file.id, state.cursor.line],
+  );
+  const links = useMemo(
+    () => roomLinks(session?.program ?? EMPTY_PROGRAM),
+    [session],
+  );
   const rewindStart = useRef<number | null>(null);
   const scene = useRef<ManorMapHandle | null>(null);
   const upper = useRef<HTMLDivElement>(null);
@@ -500,49 +549,89 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  const current = session.log[session.selected];
-  const running = current.status === 'running';
+  const fallbackSnapshot = useMemo(() => idleSnapshot(rooms[0] ?? 'main'), [rooms]);
+  const current = session !== null ? session.log[session.selected] : fallbackSnapshot;
+  const isDebugFile =
+    isDebug &&
+    (current.file !== undefined
+      ? projectPath(file) === current.file || file.name === current.file
+      : state.debugFileId === file.id);
+  // In multi-file debug mode, stepping into another .c file opens its tab automatically.
+  const lastFollowedStep = useRef<number | null>(null);
+  useEffect(() => {
+    if (!isDebug || session === null || current.file === undefined) {
+      lastFollowedStep.current = null;
+      return;
+    }
+    if (lastFollowedStep.current === session.selected) return;
+    lastFollowedStep.current = session.selected;
+    const target = projectFileByPath(store.getState(), file, current.file);
+    if (target !== null && target.id !== file.id) actions.openFile(target.id);
+  }, [isDebug, session, current.file, file]);
+  const running = isDebug && current.status === 'running';
   const events = useMemo(
-    () => buildEvents(session.log, session.program),
-    [session.log, session.program],
+    () => (session !== null ? buildEvents(session.log, session.program) : []),
+    [session],
   );
-  const next = peekNextLine(current, session.program);
+  const next = session !== null ? peekNextLine(current, session.program) : 'done';
   const nextLine = typeof next === 'number' ? next : null;
-  const runtimeError = current.status === 'error' ? current.error : null;
-  const shownError = sourceError ?? runtimeError;
+  const runtimeError = isDebug && current.status === 'error' ? current.error : null;
+  // In Edit mode, only surface clang compile errors after an explicit Start Debug failure
+  // (never spam TS-subset parse errors while browsing real C project files).
+  const shownError = isDebug
+    ? (sourceError ?? runtimeError)
+    : nativeHere && native.status === 'failed'
+      ? sourceError
+      : !native.available && sourceError !== null && session === null
+        ? sourceError
+        : null;
   const highlightLine = runtimeError !== null ? runtimeError.line : nextLine;
-  const dirty = editorText !== session.source;
+  const debugFile = state.files.find((f) => f.id === state.debugFileId);
+  const dirty = isDebug && session !== null && debugFile !== undefined && debugFile.text !== session.source;
   const topFrame = current.frames[current.frames.length - 1];
-  const topFn = topFrame?.fn ?? 'main';
+  const topFn = topFrame?.fn ?? rooms[0] ?? 'main';
   const notExecuted = useMemo(
-    () => notExecutedLines(session, session.selected),
-    [session, session.selected],
+    () => (isDebugFile && session !== null ? notExecutedLines(session, session.selected) : null),
+    [isDebugFile, session],
   );
-  // Values of the paused frame, only inside its function. None after the run ended.
-  const lineCount = useMemo(() => session.source.split('\n').length, [session.source]);
+  const changed = useMemo(
+    () => (isDebugFile && session !== null ? changedLines(session.source, editorText) : null),
+    [isDebugFile, session, editorText],
+  );
+  const frameLines = useMemo(
+    () => (session !== null ? current.frames.map((_, i) => frameLine(current, session.program, i)) : []),
+    [current, session],
+  );
+  // Values of the paused frame, only inside its function. None in edit mode or after exit.
+  const lineCount = useMemo(() => (session?.source ?? editorText).split('\n').length, [session, editorText]);
   const values = useMemo<ValueView | null>(() => {
-    if (current.status !== 'running' || topFrame === undefined) return null;
+    if (!isDebugFile || session === null || current.status !== 'running' || topFrame === undefined) return null;
     const range = functionRange(session.program, topFrame.fn, lineCount);
     return range === null ? null : { vars: topFrame.vars, ...range };
-  }, [current, topFrame, session.program, lineCount]);
+  }, [isDebugFile, session, current, topFrame, lineCount]);
   const hasBreakpoints = state.breakpoints.size > 0;
   const visited = useMemo(() => {
     const names = new Set<string>();
+    if (session === null) return names;
     for (let i = 0; i <= session.selected; i += 1) {
       for (const f of session.log[i].frames) names.add(f.fn);
     }
     return names;
-  }, [session.log, session.selected]);
-  const manorMode = dirty || current.step === 0 ? 'day' : 'night';
-  const atBreakpoint = !dirty && nextLine !== null && state.breakpoints.has(nextLine);
+  }, [session]);
+  const manorMode = isDebug ? 'night' : 'day';
+  const atBreakpoint = isDebug && !dirty && nextLine !== null && state.breakpoints.has(nextLine);
   const watchValue = watchedValue(current, watch);
   const watchInRoom = watch?.fn === topFn && watchValue !== undefined;
-  const statement = session.native ? undefined : peekNextStmt(current, session.program);
+  const statement = session === null || session.native ? undefined : peekNextStmt(current, session.program);
   const route = statement?.kind === 'if' ? 'choice' : statement?.kind === 'while' ? 'loop' : null;
-  const patchState = sourceError !== null ? 'rejected' : dirty ? 'proposed' : null;
-  const jumpLine = jump?.line
-    ?? session.program.functions.find((fn) => fn.name === jump?.fn)?.line;
-  const jumpTo = jump === null || jumpLine === undefined ? null : { line: jumpLine, request: jump.request };
+  const patchState = shownError !== null ? 'rejected' : dirty ? 'proposed' : null;
+  const jumpTo = useMemo(
+    () =>
+      state.cursor.request === undefined
+        ? null
+        : { line: state.cursor.line, request: state.cursor.request },
+    [state.cursor.line, state.cursor.request],
+  );
 
   // An edit drops the last cue: the map shows the proposed patch instead.
   useEffect(() => setCue(null), [editorText]);
@@ -567,9 +656,36 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     const { layout: now, onToggle } = frameRef.current;
     if (!now[name]) onToggle(name);
   }, []);
+  // Switching Play (map >= 60%) vs Explore (editor >= 60%) adjusts the split ratio (1.4).
+  const lastDebugView = useRef(state.debugView);
+  useEffect(() => {
+    if (!isDebug) {
+      lastDebugView.current = state.debugView;
+      return;
+    }
+    if (lastDebugView.current !== state.debugView) {
+      lastDebugView.current = state.debugView;
+      const room = upper.current?.clientWidth ?? window.innerWidth;
+      onResize({ dockWidth: dockWidthForDebugView(state.debugView, room) });
+    }
+    if (state.debugView === 'explore') showPanel('code');
+  }, [isDebug, state.debugView, showPanel, onResize]);
   const onManorSource = useCallback(
     (fn: string, line?: number) => {
-      setJump((previous) => ({ fn, line, request: (previous?.request ?? 0) + 1 }));
+      const s = store.getState();
+      const sym = symbolByRoom(projectRef.current, fn);
+      if (sym !== null) {
+        if (sym.fileId !== s.openFileId) actions.openFile(sym.fileId);
+        actions.setCursor(line ?? sym.line, null, true);
+        showPanel('code');
+        return;
+      }
+      const text = openFile(s)?.text ?? '';
+      const target =
+        line ??
+        functionsOf(text).find((f) => f.name === fn)?.line ??
+        s.session?.program.functions.find((f) => f.name === fn)?.line;
+      if (target !== undefined) actions.setCursor(target, null, true);
       showPanel('code');
     },
     [showPanel],
@@ -594,9 +710,9 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     return typeof line === 'number' && state.breakpoints.has(line);
   }
 
-  function onStep(): void {
+  function stepWithCue(runAction: () => void): void {
     const before = current;
-    actions.stepOver();
+    runAction();
     const after = store.getState().session;
     if (after === null) return;
     setCue(
@@ -606,15 +722,31 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     );
   }
 
+  function onStep(): void {
+    stepWithCue(actions.stepOver);
+  }
+
+  function onStepIn(): void {
+    stepWithCue(actions.stepIn);
+  }
+
+  function onStepOut(): void {
+    stepWithCue(actions.stepOut);
+  }
+
   function onRun(): void {
     if (hasBreakpoints) actions.continueRun();
     else actions.runToEnd();
     setCue(stoppedAtBreakpoint(store.getState().session) ? { kind: 'breakpoint' } : null);
   }
 
+  function onRunToEnd(): void {
+    actions.runToEnd();
+    setCue(null);
+  }
+
   function onReset(): void {
     actions.reset();
-    setJump(null);
     setCue(store.getState().sourceError !== null ? { kind: 'patch-rejected' } : null);
   }
 
@@ -622,15 +754,15 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     const before = session;
     actions.resumeWithEdits();
     const after = store.getState();
-    setJump(null);
     if (after.sourceError !== null) {
       setCue({ kind: 'patch-rejected' });
       return;
     }
     const accepted = after.session;
-    const line = accepted === null ? null : firstChangedLine(before.source, accepted.source);
+    const line =
+      before === null || accepted === null ? null : firstChangedLine(before.source, accepted.source);
     setCue(
-      accepted === null || line === null
+      before === null || accepted === null || line === null
         ? null
         : manorPatchCue(before.program, accepted.program, line, topFn),
     );
@@ -647,14 +779,22 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
 
   const run: RunControls = {
     running,
-    canStepBack: session.selected > 0,
+    canStepBack: session !== null && session.selected > 0,
     dirty,
+    debugView: state.debugView,
     // With breakpoints, RUN stops at the next one (Continue).
     onRun,
+    onRunToEnd,
     runLabel: hasBreakpoints ? 'Continue to the next breakpoint' : 'Run to end',
     onStep,
-    onStepBack: () => rewindTo(session.selected - 1),
+    onStepIn,
+    onStepOut,
+    onStepBack: () => {
+      if (session !== null) rewindTo(session.selected - 1);
+    },
     onResume,
+    onToggleView: actions.toggleDebugView,
+    onStop: actions.stopDebug,
   };
 
   // Sizes are clamped to the room there is now, so a smaller window never hides the map.
@@ -666,8 +806,18 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   return (
     <Frame
       frame={frame}
-      available={ALL_PANELS}
-      topbar={<TopBar fileName={file.name} run={run} onReset={onReset} />}
+      available={isDebug ? ALL_PANELS : EDIT_PANELS}
+      topbar={
+        <TopBar
+          mode={state.mode}
+          fileName={file.name}
+          canDebug={file.kind === 'c'}
+          onStartDebug={file.kind === 'c' ? actions.startDebug : null}
+          onOpenHelp={frame.onOpenHelp}
+          run={isDebug ? run : null}
+          onReset={isDebug ? onReset : null}
+        />
+      }
     >
       <div className="workbench" ref={bench_}>
         <div className="upper" ref={upper}>
@@ -677,8 +827,9 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                 <span className="live-dot" />
                 <span className="stage-title">Haunted manor</span>
                 <span className="chip">
-                  {current.status === 'terminated' ? 'exit' : `${topFn}()`} · line{' '}
-                  {highlightLine ?? '—'}
+                  {!isDebug
+                    ? `${project.name} · ${rooms.length} room(s)`
+                    : `${current.status === 'terminated' ? 'exit' : `${topFn}()`} · line ${highlightLine ?? '—'}`}
                 </span>
               </div>
               <div className="group">
@@ -750,13 +901,15 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
             </div>
 
             <div className="stage-canvas manor-stage">
-              <div className="manor-map-frame">
+              <div className={`manor-map-frame ${isDebug && state.debugView === 'explore' ? 'explore' : ''}`}>
               {view === 'manor' ? (
                 <ManorPlay
                   rooms={rooms}
                   snapshot={current}
                   mode={manorMode}
                   zoom={ZOOM_STEPS[zoomIndex]}
+                  cursorRoom={isDebug && state.debugView === 'play' ? null : cursorRoom}
+                  followExecution={isDebug && state.debugView === 'play'}
                   onDrawn={onDrawn}
                   onReady={onManorReady}
                   onSource={onManorSource}
@@ -786,20 +939,52 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
               )}
 
               <div className="toasts">
-                {shownError !== null && (
+                {compiling && (
+                  <div className="toast notice" data-testid="native-status">
+                    Compiling with clang and recording the run with LLDB…
+                  </div>
+                )}
+                {!compiling && nativeHere && native.status === 'failed' && native.message !== 'Compile failed' && (
+                  <div className="toast error" data-testid="native-status">
+                    The C bridge could not run this file: {native.message}
+                  </div>
+                )}
+                {headerNotice !== null && (
+                  <div className="toast notice" data-testid="header-notice">
+                    {headerNotice}
+                  </div>
+                )}
+                {shownError !== null && !compiling && (
                   <div className="toast error" role="alert" data-testid="error">
-                    Line {shownError.line}: {shownError.message}
+                    <button
+                      type="button"
+                      className="console-line-link"
+                      onClick={() => {
+                        if (shownError.file !== undefined) {
+                          const target = projectFileByPath(store.getState(), file, shownError.file);
+                          if (target !== null && target.id !== file.id) actions.openFile(target.id);
+                        }
+                        actions.setCursor(shownError.line, null, true);
+                        showPanel('code');
+                      }}
+                    >
+                      {shownError.file !== undefined ? `${shownError.file}:${shownError.line}` : `Line ${shownError.line}`}
+                    </button>
+                    : {shownError.message}
                   </div>
                 )}
                 <StorageNotice notice={state.notice} />
-                {session.notice !== null && (
+                {session?.notice !== null && session !== null && (
                   <div className="toast notice" data-testid="notice">
                     {session.notice}
                   </div>
                 )}
                 {dirty && (
                   <div className="toast dirty" data-testid="dirty">
-                    Editor has unapplied edits
+                    <span>Editor has unapplied edits</span>
+                    <button type="button" className="toast-link" onClick={onResume}>
+                      Resume with edits
+                    </button>
                   </div>
                 )}
               </div>
@@ -826,16 +1011,30 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
               )}
               </div>
 
-              {layout.inspector && (
+              {isDebug && layout.inspector && (
                 <Notebook
                   snapshot={current}
                   nextLine={nextLine}
+                  frameLines={frameLines}
                   hover={hover}
                   watch={watch}
                   watchValue={watchValue}
                   onWatch={(name) =>
                     setWatch(watch?.fn === topFn && watch.name === name ? null : { fn: topFn, name })
                   }
+                  onSelectFrame={(line, index) => {
+                    const frameFile = current.frames[index]?.file;
+                    if (frameFile !== undefined) {
+                      const target = projectFileByPath(store.getState(), file, frameFile);
+                      if (target !== null && target.id !== file.id) actions.openFile(target.id);
+                    }
+                    actions.setCursor(line, { kind: 'stackFrame', index }, true);
+                    showPanel('code');
+                  }}
+                  onSelectHeap={(blockId, allocLine) => {
+                    actions.setCursor(allocLine, { kind: 'heapBlock', id: blockId }, true);
+                    showPanel('code');
+                  }}
                   onClose={() => frame.onToggle('inspector')}
                 />
               )}
@@ -856,17 +1055,20 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
               />
               <aside className="dock" style={{ width: dockWidth }}>
                 {pane({
-                  highlightLine,
-                  highlightKind: runtimeError !== null ? 'error' : 'next',
+                  highlightLine: isDebugFile ? highlightLine : (shownError?.line ?? null),
+                  highlightKind: isDebugFile ? (runtimeError !== null ? 'error' : 'next') : 'error',
                   notExecuted,
+                  changed,
                   values,
-                  runtimeError,
+                  runtimeError: isDebugFile ? runtimeError : null,
                   jumpTo,
                   extra: (
                     <>
-                      <span className="badge cyan" title={session.native ? 'Compiled by clang, recorded with lldb-dap' : 'Built-in TypeScript interpreter'}>
-                        {session.native ? 'clang + LLDB' : 'C subset'}
-                      </span>
+                      {isDebug && session !== null && (
+                        <span className="badge cyan" title={session.native ? 'Compiled by clang, recorded with lldb-dap' : 'Built-in TypeScript interpreter'}>
+                          {session.native ? 'clang + LLDB' : 'C subset'}
+                        </span>
+                      )}
                       <button
                         type="button"
                         className="btn-icon"
@@ -878,23 +1080,37 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                     </>
                   ),
                 })}
-                <div className="regs">
-                  <span className="group" style={{ gap: 6 }}>
-                    <span className="live-dot small" />
-                    <b>PC:</b>
-                    <span className="pc">line {highlightLine ?? '—'}</span>
-                  </span>
-                  <span>
-                    <b>FN</b> {topFn}() · <b>DEPTH</b> {current.frames.length} · <b>HEAP</b>{' '}
-                    <span className="heap">{liveHeapBytes(current)} B</span>
-                  </span>
-                </div>
+                {isDebug && (
+                  <div className="regs">
+                    <span className="group" style={{ gap: 6 }}>
+                      <span className="live-dot small" />
+                      <b>PC:</b>
+                      <span className="pc">line {highlightLine ?? '—'}</span>
+                    </span>
+                    <span>
+                      <b>FN</b> {topFn}() · <b>DEPTH</b> {current.frames.length} · <b>HEAP</b>{' '}
+                      <span className="heap">{liveHeapBytes(current)} B</span>
+                    </span>
+                  </div>
+                )}
               </aside>
             </>
           )}
         </div>
 
-        {layout.timeline && (
+        {isDebug && layout.console && (
+          <ConsolePanel
+            snapshot={current}
+            output={state.output}
+            onJumpToLine={(line) => {
+              actions.setCursor(line, null, true);
+              showPanel('code');
+            }}
+            onClose={() => frame.onToggle('console')}
+          />
+        )}
+
+        {isDebug && session !== null && layout.timeline && (
           <>
             <ResizeHandle
               axis="y"

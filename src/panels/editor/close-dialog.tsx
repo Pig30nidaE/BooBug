@@ -1,5 +1,6 @@
 // Asked when a tab with edits not written to disk closes: save, discard or keep it open.
 import { useEffect, useRef } from 'react';
+import { KEY } from '../../state/keys.ts';
 import type { WorkspaceFile } from '../../state/types.ts';
 
 interface CloseDialogProps {
@@ -16,7 +17,10 @@ export function CloseDialog({ file, onSave, onDiscard, onCancel }: CloseDialogPr
   useEffect(() => {
     saveButton.current?.focus();
     function onKey(e: KeyboardEvent): void {
-      if (e.key === 'Escape') onCancel();
+      if (e.key === KEY.Escape) {
+        e.preventDefault();
+        onCancel();
+      }
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
