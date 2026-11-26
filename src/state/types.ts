@@ -116,6 +116,9 @@ export interface WorkspaceState {
   readonly breakpoints: ReadonlySet<number>;
   readonly cursor: CursorState;
   readonly output: readonly string[];
+  // CLI arguments and stdin text passed to native C runs.
+  readonly runArgs: string;
+  readonly runStdin: string;
   // Storage message (save or load failed). Separate from session.notice (resume messages).
   readonly notice: string | null;
   readonly native: NativeStatus;

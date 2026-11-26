@@ -29,8 +29,9 @@ interface FsFileHandle extends FsHandle {
 interface FsDirectoryHandle extends FsHandle {
   readonly kind: 'directory';
   values(): AsyncIterable<FsFileHandle | FsDirectoryHandle>;
-  getDirectoryHandle(name: string): Promise<FsDirectoryHandle>;
-  getFileHandle(name: string): Promise<FsFileHandle>;
+  getDirectoryHandle(name: string, options?: { create?: boolean }): Promise<FsDirectoryHandle>;
+  getFileHandle(name: string, options?: { create?: boolean }): Promise<FsFileHandle>;
+  removeEntry?(name: string): Promise<void>;
 }
 interface PickerWindow {
   showDirectoryPicker?(options?: { mode?: 'read' | 'readwrite' }): Promise<FsDirectoryHandle>;
@@ -386,6 +387,63 @@ export function downloadText(filename: string, text: string): void {
   link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+export async function createFileInFolder(folderId: string, rawName: string): Promise<FileOpResult> {
+  const trimmed = rawName.trim();
+  if (trimmed.length === 0) return { ok: false, reason: 'File name is empty.' };
+  const relPath = /\.[ch]$/.test(trimmed) ? trimmed : `${trimmed}.c`;
+  if (!isSourcePath(relPath) || relPath.startsWith('/') || relPath.includes('..')) {
+    return { ok: false, reason: 'Enter a valid relative .c or .h file path.' };
+  }
+  const root = getHandle(folderId) as FsDirectoryHandle | undefined;
+  if (root === undefined) return { ok: false, reason: 'Folder handle is not available.' };
+  if ((await permission(root, true)) !== 'granted') {
+    return { ok: false, reason: 'Write permission was not granted.' };
+  }
+  try {
+    const parts = relPath.split('/');
+    let dir = root;
+    for (const seg of parts.slice(0, -1)) {
+      dir = await dir.getDirectoryHandle(seg, { create: true });
+    }
+    const handle = await dir.getFileHandle(parts[parts.length - 1], { create: true });
+    if (handle.createWritable !== undefined) {
+      const stream = await handle.createWritable();
+      const initial = relPath.endsWith('.h')
+        ? `#pragma once\n`
+        : `int helper(void) {\n  return 0;\n}\n`;
+      await stream.write(initial);
+      await stream.close();
+    }
+    await reconnectFolder(folderId, false);
+    const createdId = `folder:${folderId}/${relPath}`;
+    actions.openFile(createdId);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, reason: reasonOf(error) };
+  }
+}
+
+export async function deleteFileInFolder(folderId: string, relPath: string): Promise<FileOpResult> {
+  const root = getHandle(folderId) as FsDirectoryHandle | undefined;
+  if (root === undefined) return { ok: false, reason: 'Folder handle is not available.' };
+  if ((await permission(root, true)) !== 'granted') {
+    return { ok: false, reason: 'Write permission was not granted.' };
+  }
+  try {
+    const parts = relPath.split('/');
+    let dir = root;
+    for (const seg of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(seg);
+    if (dir.removeEntry === undefined) {
+      return { ok: false, reason: 'This browser cannot delete files in a folder.' };
+    }
+    await dir.removeEntry(parts[parts.length - 1]);
+    await reconnectFolder(folderId, false);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, reason: reasonOf(error) };
+  }
 }
 
 export const diskBridge: DiskBridge = {

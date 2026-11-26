@@ -1936,6 +1936,23 @@ button:disabled {
 .console-input:focus {
   border-color: var(--green);
 }
+.console-config-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(15, 23, 42, 0.55);
+}
+.console-cfg-field {
+  flex: 1 1 200px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
 .console-stdout {
   margin: 0;
   white-space: pre-wrap;

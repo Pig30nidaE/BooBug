@@ -17,6 +17,8 @@ import { Editor, type EditorStatus } from './panels/editor/editor.tsx';
 import { EditorTabs, isTabDrag } from './panels/editor/editor-tabs.tsx';
 import { HelpModal } from './panels/help/help.tsx';
 import {
+  createFileInFolder,
+  deleteFileInFolder,
   downloadText,
   openDropped,
   openFiles,
@@ -24,6 +26,7 @@ import {
   reconnectFolder,
 } from './platform/local-files.ts';
 import { sendLiveLldbCommand, startLiveLldb, stopLiveLldb } from './platform/bridge.ts';
+import { matchDebuggerShortcut } from './panels/toolbar/shortcuts.ts';
 import { Explorer } from './panels/explorer/explorer.tsx';
 import { Notebook } from './panels/notebook/notebook.tsx';
 import { peekNextLine, peekNextStmt } from './interp/interpreter.ts';
@@ -318,6 +321,8 @@ function FilesPanel({ state, onClose }: { state: WorkspaceState; onClose: () => 
       onClose={onClose}
       onOpenFiles={() => void openFiles()}
       onOpenFolder={() => void openFolder()}
+      onCreateInFolder={createFileInFolder}
+      onDeleteInFolder={deleteFileInFolder}
       onCloseFolder={actions.closeFolder}
       onGrantAccess={(id) => void reconnectFolder(id, true)}
       onDownload={(f) => downloadText(f.name, f.text)}
@@ -779,6 +784,38 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     const after = store.getState().session;
     if (after !== null) target.showSnapshot(after.log[after.selected]);
   }
+
+  // Global debugger F-key shortcuts (F5, F10, F11, Shift+F11, F2) active in Debug mode (O6).
+  const shortcutRef = useRef({
+    isDebug,
+    running,
+    onRun,
+    onStep,
+    onStepIn,
+    onStepOut,
+  });
+  shortcutRef.current = { isDebug, running, onRun, onStep, onStepIn, onStepOut };
+  useEffect(() => {
+    function onKey(e: KeyboardEvent): void {
+      const { isDebug: dbg, running: canStep, onRun: run_, onStep: over, onStepIn: into, onStepOut: out } =
+        shortcutRef.current;
+      if (!dbg) return;
+      const action = matchDebuggerShortcut(e);
+      if (action === null) return;
+      e.preventDefault();
+      if (action === 'toggleView') {
+        actions.toggleDebugView();
+        return;
+      }
+      if (!canStep) return;
+      if (action === 'continue') run_();
+      else if (action === 'stepOver') over();
+      else if (action === 'stepIn') into();
+      else if (action === 'stepOut') out();
+    }
+    window.addEventListener('keydown', onKey, { capture: true });
+    return () => window.removeEventListener('keydown', onKey, { capture: true });
+  }, []);
 
   // Clean up any live interactive LLDB process when leaving the workbench.
   const liveIdRef = useRef<string | null>(null);
@@ -1278,6 +1315,9 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
             isDebug={isDebug}
             liveActive={liveId !== null}
             nativeAvailable={state.native.available}
+            runArgs={state.runArgs}
+            runStdin={state.runStdin}
+            onChangeRunConfig={actions.setRunConfig}
             busy={liveBusy}
             onCommand={onConsoleCommand}
             onJumpToLine={(line) => {

@@ -59,6 +59,8 @@ export function initialWorkspace(
     breakpoints: new Set(),
     cursor: { line: 1, selection: null },
     output: [],
+    runArgs: '',
+    runStdin: '',
     notice: null,
     native: { available: false, status: 'idle', fileId: null, message: null, diagnostics: [] },
   };

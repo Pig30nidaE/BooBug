@@ -12,6 +12,9 @@ export interface ConsoleProps {
   isDebug: boolean;
   liveActive: boolean;
   nativeAvailable: boolean;
+  runArgs?: string;
+  runStdin?: string;
+  onChangeRunConfig?: (config: { args?: string; stdin?: string }) => void;
   busy?: boolean;
   onCommand?: (raw: string) => void;
   onJumpToLine(line: number): void;
@@ -26,6 +29,9 @@ export function ConsolePanel({
   isDebug,
   liveActive,
   nativeAvailable,
+  runArgs = '',
+  runStdin = '',
+  onChangeRunConfig,
   busy = false,
   onCommand,
   onJumpToLine,
@@ -33,6 +39,7 @@ export function ConsolePanel({
   onClose,
 }: ConsoleProps) {
   const [input, setInput] = useState('');
+  const [showConfig, setShowConfig] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const stdout = snapshot.stdout ?? '';
   const exitText = isDebug ? formatExit(snapshot) : null;
@@ -96,6 +103,16 @@ export function ConsolePanel({
               >
                 Return
               </button>
+              {onChangeRunConfig !== undefined && (
+                <button
+                  type="button"
+                  className={`btn-chip ${showConfig || runArgs.length > 0 || runStdin.length > 0 ? 'green' : ''}`}
+                  title="Configure CLI arguments (argv) and stdin for native C runs"
+                  onClick={() => setShowConfig((v) => !v)}
+                >
+                  Args / Stdin
+                </button>
+              )}
             </>
           )}
           {onClear !== undefined && output.length > 0 && (
@@ -108,6 +125,30 @@ export function ConsolePanel({
           </button>
         </div>
       </div>
+      {showConfig && onChangeRunConfig !== undefined && (
+        <div className="console-config-row">
+          <label className="console-cfg-field">
+            <span>argv</span>
+            <input
+              type="text"
+              className="console-input"
+              value={runArgs}
+              placeholder='e.g. status --verbose "arg 2"'
+              onChange={(e) => onChangeRunConfig({ args: e.target.value })}
+            />
+          </label>
+          <label className="console-cfg-field">
+            <span>stdin</span>
+            <input
+              type="text"
+              className="console-input"
+              value={runStdin}
+              placeholder="standard input passed on launch"
+              onChange={(e) => onChangeRunConfig({ stdin: e.target.value })}
+            />
+          </label>
+        </div>
+      )}
       <div className="console-body" ref={bodyRef}>
         {stdout.length > 0 && <pre className="console-stdout">{stdout}</pre>}
         {output.map((line, i) => (

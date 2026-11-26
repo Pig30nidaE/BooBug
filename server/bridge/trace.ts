@@ -257,7 +257,16 @@ export async function runNative(req: NativeRunRequest): Promise<NativeRunResult>
     const stdinFile = path.join(work, 'stdin.txt');
     await writeFile(heapFile, '');
     await writeFile(stdinFile, req.stdin);
-    const result = await trace(lldbDap, path.join(work, 'src'), built.binary, work, heapFile, stdinFile, req.maxSteps ?? DEFAULT_MAX_STEPS);
+    const result = await trace(
+      lldbDap,
+      path.join(work, 'src'),
+      built.binary,
+      work,
+      heapFile,
+      stdinFile,
+      req.args ?? [],
+      req.maxSteps ?? DEFAULT_MAX_STEPS,
+    );
     return { ok: true, ...result, warnings: built.warnings, ms: Date.now() - started };
   } catch (error) {
     return { ok: false, stage: 'bridge', message: error instanceof Error ? error.message : String(error) };
@@ -274,6 +283,7 @@ async function trace(
   work: string,
   heapFile: string,
   stdinFile: string,
+  args: readonly string[],
   maxSteps: number,
 ): Promise<{ steps: NativeStep[]; end: NativeEnd }> {
   const dap = new DapClient(adapterPath);
@@ -307,7 +317,7 @@ async function trace(
       linesStartAt1: true, columnsStartAt1: true, supportsRunInTerminalRequest: false,
     });
     const launch = dap.request('launch', {
-      program: binary, cwd: work, args: [], env: { BOOBUG_HEAP: heapFile },
+      program: binary, cwd: work, args: [...args], env: { BOOBUG_HEAP: heapFile },
       stopOnEntry: false,
       stdio: [stdinFile, null, null],
       initCommands: ['settings set target.process.thread.step-avoid-regexp ^(bb_|__)'],

@@ -13,6 +13,8 @@ export interface NativeRunRequest {
   // Other project files (headers and sources) so #include "x.h" resolves.
   readonly files: readonly NativeFile[];
   readonly stdin: string;
+  // Optional CLI arguments (argv[1..]) passed to the compiled C program.
+  readonly args?: readonly string[];
   readonly maxSteps?: number;
 }
 

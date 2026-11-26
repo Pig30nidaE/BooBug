@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { KEY } from '../../state/keys.ts';
 import { EDITOR_SHORTCUTS } from '../../state/shortcut-list.ts';
 import { UNSUPPORTED_FEATURES } from '../../state/supported-features.ts';
+import { DEBUGGER_SHORTCUTS } from '../toolbar/shortcuts.ts';
 
 interface HelpModalProps {
   nativeAvailable: boolean;
@@ -65,6 +66,20 @@ export function HelpModal({ nativeAvailable, onClose }: HelpModalProps) {
                 ? 'The local clang + lldb-dap bridge is connected, so full C projects run natively on Start Debug.'
                 : 'Start pnpm dev with clang and lldb-dap installed to run full C projects natively.'}
             </p>
+          </section>
+
+          <section className="help-section">
+            <h3>Debugger &amp; View Shortcuts (Global in Debug Mode)</h3>
+            <table className="help-table">
+              <tbody>
+                {DEBUGGER_SHORTCUTS.map((s) => (
+                  <tr key={s.keys}>
+                    <td>{s.label}</td>
+                    <td><code>{s.keys}</code></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </section>
 
           <section className="help-section">

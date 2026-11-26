@@ -221,7 +221,7 @@ export class LiveLldbManager {
       const launch = dap.request('launch', {
         program: built.binary,
         cwd: work,
-        args: [],
+        args: [...(req.request.args ?? [])],
         env: { BOOBUG_HEAP: heapFile },
         stopOnEntry: false,
         stdio: [stdinFile, null, null],

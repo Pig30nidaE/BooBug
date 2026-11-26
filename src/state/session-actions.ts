@@ -117,6 +117,7 @@ export interface SessionActions {
   replaceSession(session: Session, debugFileId?: string): void;
   appendConsoleLine(line: string): void;
   clearConsole(): void;
+  setRunConfig(config: { args?: string; stdin?: string }): void;
   deleteFile(id: string): FileOpResult;
   renameFile(id: string, name: string): FileOpResult;
   // Writes to storage now through the saver, which then marks the files saved. Without a
@@ -506,6 +507,14 @@ export function createSessionActions(
     },
     clearConsole() {
       target.update((state) => (state.output.length === 0 ? state : { ...state, output: [] }));
+    },
+    setRunConfig(config) {
+      target.update((state) => {
+        const runArgs = config.args ?? state.runArgs;
+        const runStdin = config.stdin ?? state.runStdin;
+        if (runArgs === state.runArgs && runStdin === state.runStdin) return state;
+        return { ...state, runArgs, runStdin };
+      });
     },
     setNotice: (notice) =>
       target.update((state) => (state.notice === notice ? state : { ...state, notice })),

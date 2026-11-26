@@ -26,6 +26,31 @@ export function entryFileFor(state: WorkspaceState, file: WorkspaceFile): Worksp
   return byMain.find((f) => f.name === 'main.c') ?? byMain[0];
 }
 
+// Splits a shell-like argument line into argv strings (supports single and double quotes).
+export function parseRunArgs(raw: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (quote !== null) {
+      if (ch === quote) quote = null;
+      else cur += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (/\s/.test(ch)) {
+      if (cur.length > 0) {
+        out.push(cur);
+        cur = '';
+      }
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.length > 0) out.push(cur);
+  return out;
+}
+
 // The entry file plus the other files of its folder (headers and sources for #include / link).
 export function nativeRequest(state: WorkspaceState, file: WorkspaceFile): NativeRunRequest {
   const entry = entryFileFor(state, file);
@@ -33,10 +58,12 @@ export function nativeRequest(state: WorkspaceState, file: WorkspaceFile): Nativ
     entry.origin.startsWith('folder:')
       ? state.files.filter((f) => f.origin === entry.origin && f.id !== entry.id && f.path !== undefined)
       : [];
+  const args = parseRunArgs(state.runArgs);
   return {
     main: { path: projectPath(entry), text: entry.text },
     files: siblings.map((f) => ({ path: f.path as string, text: f.text })),
-    stdin: '',
+    stdin: state.runStdin,
+    ...(args.length > 0 ? { args } : {}),
   };
 }
 
