@@ -855,7 +855,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
 
   const onReenter = useCallback(
     async (step: number): Promise<void> => {
-      if (!store.getState().native.available) {
+      const s = store.getState();
+      if (!s.native.available || s.session?.native !== true) {
         actions.select(step);
         actions.appendConsoleLine(`Re-entered built-in session at step ${step}.`);
         return;
