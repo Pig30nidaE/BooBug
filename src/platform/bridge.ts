@@ -1,6 +1,12 @@
 // Browser client of the local bridge (server/bridge/plugin.ts on the dev server).
 import { actions } from '../state/app-store.ts';
-import type { NativeHealth, NativeRunRequest, NativeRunResult } from '../state/native/protocol.ts';
+import type {
+  LiveCommand,
+  LiveSessionResult,
+  NativeHealth,
+  NativeRunRequest,
+  NativeRunResult,
+} from '../state/native/protocol.ts';
 import type { NativeRunner } from '../state/native/native-run.ts';
 
 const HEADERS = { 'Content-Type': 'application/json', 'X-BooBug': '1' };
@@ -27,4 +33,39 @@ export const bridgeRunner: NativeRunner = {
 export async function connectBridge(): Promise<void> {
   const health = await checkBridge();
   actions.setNativeAvailable(health !== null && health.clang !== null && health.lldbDap !== null);
+}
+
+// Live interactive LLDB endpoints (jump, until, thread return, expr, tape re-entry).
+export async function startLiveLldb(
+  request: NativeRunRequest,
+  targetStep = 0,
+): Promise<LiveSessionResult> {
+  const res = await fetch('/bridge/live/start', {
+    method: 'POST',
+    headers: HEADERS,
+    body: JSON.stringify({ request, targetStep }),
+  });
+  if (!res.ok) return { ok: false, stage: 'bridge', message: `Bridge answered ${res.status}` };
+  return (await res.json()) as LiveSessionResult;
+}
+
+export async function sendLiveLldbCommand(
+  sessionId: string,
+  command: LiveCommand,
+): Promise<LiveSessionResult> {
+  const res = await fetch('/bridge/live/command', {
+    method: 'POST',
+    headers: HEADERS,
+    body: JSON.stringify({ sessionId, command }),
+  });
+  if (!res.ok) return { ok: false, stage: 'bridge', message: `Bridge answered ${res.status}` };
+  return (await res.json()) as LiveSessionResult;
+}
+
+export async function stopLiveLldb(sessionId?: string): Promise<void> {
+  await fetch('/bridge/live/stop', {
+    method: 'POST',
+    headers: HEADERS,
+    body: JSON.stringify(sessionId === undefined ? {} : { sessionId }),
+  }).catch(() => {});
 }

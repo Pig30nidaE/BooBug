@@ -3,6 +3,7 @@ import type { IncomingMessage } from 'node:http';
 import { test } from 'node:test';
 import { nativeSession } from '../../src/state/native/to-session.ts';
 import { isTrustedRequest } from './plugin.ts';
+import { LiveLldbManager } from './live-session.ts';
 import { objectSymbols, parseDiagnostics, pickObjects, runNative, toValue, tools } from './trace.ts';
 
 const req = (headers: Record<string, string>) => ({ headers }) as unknown as IncomingMessage;
@@ -163,4 +164,49 @@ test('a folder program links its other .c files', { timeout: 60_000 }, async (t)
   assert.ok(session.log.some((s) => s.frames.at(-1)?.fn === 'make'));
   const end = session.log[session.log.length - 1];
   assert.deepEqual(end.heap.map((b) => [b.size, b.freed]), [[4, true]]);
+});
+
+test('LiveLldbManager supports targetStep re-entry, expr mutation, and thread jump', { timeout: 60_000 }, async (t) => {
+  const have = await tools();
+  if (have.clang === null || have.lldbDap === null) {
+    t.skip('clang or lldb-dap is not installed');
+    return;
+  }
+  const source = [
+    'int main(void) {',
+    '  int x = 1;',
+    '  x = 2;',
+    '  x = 99;',
+    '  return x;',
+    '}',
+    '',
+  ].join('\n');
+  const mgr = new LiveLldbManager();
+  try {
+    // Fast-forward to step 1 (after `int x = 1;` has executed, stopped at `x = 2;`).
+    const started = await mgr.start({
+      request: { main: { path: 'main.c', text: source }, files: [], stdin: '' },
+      targetStep: 1,
+    });
+    assert.ok(started.ok, JSON.stringify(started));
+    if (!started.ok) return;
+    assert.equal(started.steps.length, 2);
+
+    // Mutate x = 42 via expr, then jump over `x = 2;` and `x = 99;` directly to `return x;` (line 5).
+    const mutated = await mgr.command(started.sessionId, { kind: 'expr', expression: 'x = 42' });
+    assert.ok(mutated.ok, JSON.stringify(mutated));
+    const jumped = await mgr.command(started.sessionId, { kind: 'jump', line: 5 });
+    assert.ok(jumped.ok, JSON.stringify(jumped));
+    if (jumped.ok) {
+      assert.equal(jumped.steps[0]?.frames.at(-1)?.line, 5);
+    }
+    const done = await mgr.command(started.sessionId, { kind: 'step', mode: 'continue' });
+    assert.ok(done.ok, JSON.stringify(done));
+    if (done.ok) {
+      assert.equal(done.end?.status, 'terminated');
+      assert.equal(done.end?.exitCode, 42);
+    }
+  } finally {
+    await mgr.stop();
+  }
 });

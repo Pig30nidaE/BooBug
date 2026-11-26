@@ -162,7 +162,7 @@ async function symbolsOf(object: string, cwd: string): Promise<UnitSymbols> {
   return { object, ...objectSymbols(r.stdout) };
 }
 
-async function compile(req: NativeRunRequest, work: string) {
+export async function compileProject(req: NativeRunRequest, work: string) {
   const mainPath = safePath(req.main.path);
   if (mainPath === null) throw new Error(`Bad file path "${req.main.path}"`);
   const others: string[] = [];
@@ -251,7 +251,7 @@ export async function runNative(req: NativeRunRequest): Promise<NativeRunResult>
   // realpath: on macOS /var is /private/var, and LLDB reports the resolved path.
   const work = await realpath(await mkdtemp(path.join(tmpdir(), 'boobug-run-')));
   try {
-    const built = await compile(req, work);
+    const built = await compileProject(req, work);
     if (!built.ok) return { ok: false, stage: 'compile', diagnostics: built.diagnostics, message: built.message };
     const heapFile = path.join(work, 'heap.log');
     const stdinFile = path.join(work, 'stdin.txt');

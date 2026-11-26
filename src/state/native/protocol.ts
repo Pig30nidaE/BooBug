@@ -82,3 +82,33 @@ export interface NativeHealth {
   readonly clang: string | null;
   readonly lldbDap: string | null;
 }
+
+// Live interactive LLDB session commands (boobug-game-concept.md §6-1, §6-2, §6-5).
+export type LiveCommand =
+  | { readonly kind: 'step'; readonly mode: 'in' | 'over' | 'out' | 'continue' }
+  | { readonly kind: 'jump'; readonly line: number }
+  | { readonly kind: 'until'; readonly line: number }
+  | { readonly kind: 'return'; readonly value?: string }
+  | { readonly kind: 'expr'; readonly expression: string };
+
+export interface LiveStartRequest {
+  readonly request: NativeRunRequest;
+  // Fast-forward this many steps from main() entry before pausing live (for tape re-entry).
+  readonly targetStep?: number;
+}
+
+export interface LiveCommandRequest {
+  readonly sessionId: string;
+  readonly command: LiveCommand;
+}
+
+export type LiveSessionResult =
+  | { readonly ok: false; readonly stage: 'compile'; readonly diagnostics: readonly NativeDiagnostic[]; readonly message: string }
+  | { readonly ok: false; readonly stage: 'bridge' | 'command'; readonly message: string }
+  | {
+      readonly ok: true;
+      readonly sessionId: string;
+      readonly steps: readonly NativeStep[];
+      readonly end: NativeEnd | null;
+      readonly reply?: string;
+    };

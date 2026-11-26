@@ -1,10 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Snapshot } from '../../interp/types.ts';
 import type { RewindBench } from '../../state/bench.ts';
 import { type TimelineEvent, liveHeapBytes } from '../../state/timeline-events.ts';
 
 // Rows rendered around the selected step; keeps long runs (up to 10,000 steps) cheap.
 const LOG_WINDOW = 120;
+const SPEEDS = [1, 2, 4] as const;
 
 export interface TimelineProps {
   events: readonly TimelineEvent[];
@@ -16,6 +17,9 @@ export interface TimelineProps {
   bench: RewindBench | null;
   onSelect: (step: number) => void;
   onBench: () => void;
+  // Re-enter a live interactive LLDB session from the currently selected tape frame (§6-3).
+  onReenter?: (step: number) => void;
+  reentering?: boolean;
   // Panel height in px; the parent's resize handle changes it.
   height?: number;
   onClose?: () => void;
@@ -34,10 +38,41 @@ function markerKind(e: TimelineEvent, log: readonly Snapshot[]): string | null {
 }
 
 export function Timeline(props: TimelineProps) {
-  const { events, log, selected, pcLine, lastRewindMs, bench, onSelect, onBench, onClose } = props;
+  const {
+    events,
+    log,
+    selected,
+    pcLine,
+    lastRewindMs,
+    bench,
+    onSelect,
+    onBench,
+    onReenter,
+    reentering = false,
+    onClose,
+  } = props;
   const last = log.length - 1;
   const current = log[selected];
   const listRef = useRef<HTMLDivElement>(null);
+  const [replaying, setReplaying] = useState(false);
+  const [speedIndex, setSpeedIndex] = useState(0);
+  const speed = SPEEDS[speedIndex];
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+
+  // VHS-style tape replay through recorded snapshots (§2-1, §6-3).
+  useEffect(() => {
+    if (!replaying) return undefined;
+    const timer = window.setInterval(() => {
+      if (selectedRef.current >= last) {
+        setReplaying(false);
+        return;
+      }
+      onSelect(selectedRef.current + 1);
+    }, Math.round(420 / speed));
+    return () => window.clearInterval(timer);
+  }, [replaying, speed, last, onSelect]);
+
   const status =
     current.status === 'running'
       ? selected < last
@@ -69,15 +104,59 @@ export function Timeline(props: TimelineProps) {
             {current.status === 'terminated' ? ` · returned ${current.returnValue}` : ''}
           </span>
           <div className="divider" />
-          <button type="button" className="btn-rewind" onClick={() => onSelect(0)}>
+          <button
+            type="button"
+            className="btn-rewind"
+            onClick={() => {
+              setReplaying(false);
+              onSelect(0);
+            }}
+          >
             ⏪ REWIND
           </button>
+          <button
+            type="button"
+            className={`btn-chip ${replaying ? 'green' : ''}`}
+            disabled={last === 0}
+            title="Play or pause recorded tape replay"
+            onClick={() => {
+              if (!replaying && selected >= last) onSelect(0);
+              setReplaying((v) => !v);
+            }}
+          >
+            {replaying ? '⏸ PAUSE' : '▶ REPLAY'}
+          </button>
+          <button
+            type="button"
+            className="btn-chip"
+            title="Tape replay speed"
+            onClick={() => setSpeedIndex((i) => (i + 1) % SPEEDS.length)}
+          >
+            {speed}x
+          </button>
+          {onReenter !== undefined && (
+            <button
+              type="button"
+              className="btn-chip"
+              disabled={reentering}
+              title="Re-enter live LLDB from this tape step (allows jump, until, return, expr)"
+              onClick={() => {
+                setReplaying(false);
+                onReenter(selected);
+              }}
+            >
+              {reentering ? 'Re-entering…' : '↻ Re-enter here'}
+            </button>
+          )}
           <button
             type="button"
             className="btn-icon"
             title="Step back"
             disabled={selected === 0}
-            onClick={() => onSelect(selected - 1)}
+            onClick={() => {
+              setReplaying(false);
+              onSelect(selected - 1);
+            }}
           >
             ⏮
           </button>
@@ -86,7 +165,10 @@ export function Timeline(props: TimelineProps) {
             className="btn-icon"
             title="Step forward in history"
             disabled={selected === last}
-            onClick={() => onSelect(selected + 1)}
+            onClick={() => {
+              setReplaying(false);
+              onSelect(selected + 1);
+            }}
           >
             ⏭
           </button>

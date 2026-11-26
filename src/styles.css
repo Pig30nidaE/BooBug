@@ -1882,8 +1882,8 @@ button:disabled {
   background: var(--lowest);
   display: flex;
   flex-direction: column;
-  max-height: 150px;
-  min-height: 84px;
+  max-height: 200px;
+  min-height: 112px;
 }
 .console-head {
   display: flex;
@@ -1895,13 +1895,46 @@ button:disabled {
   font-size: 11px;
 }
 .console-body {
+  flex: 1;
   padding: 8px 12px;
   overflow: auto;
   font-family: var(--mono);
   font-size: 12px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
+}
+.console-cmd-line {
+  color: #93c5fd;
+  white-space: pre-wrap;
+}
+.console-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.console-prompt {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--green);
+}
+.console-input {
+  flex: 1;
+  background: var(--lowest);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-family: var(--mono);
+  font-size: 12px;
+  outline: none;
+}
+.console-input:focus {
+  border-color: var(--green);
 }
 .console-stdout {
   margin: 0;

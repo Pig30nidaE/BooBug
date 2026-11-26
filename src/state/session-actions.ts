@@ -113,6 +113,10 @@ export interface SessionActions {
   // Compiles and records the open file on the native bridge (clang + lldb-dap).
   runNative(): Promise<void>;
   setNativeAvailable(available: boolean): void;
+  // Replaces the active session (used by live interactive LLDB commands & tape re-entry).
+  replaceSession(session: Session, debugFileId?: string): void;
+  appendConsoleLine(line: string): void;
+  clearConsole(): void;
   deleteFile(id: string): FileOpResult;
   renameFile(id: string, name: string): FileOpResult;
   // Writes to storage now through the saver, which then marks the files saved. Without a
@@ -488,6 +492,21 @@ export function createSessionActions(
       target.update((state) =>
         state.native.available === available ? state : { ...state, native: { ...state.native, available } },
       ),
+    replaceSession(session, debugFileId) {
+      target.update((state) => ({
+        ...state,
+        mode: 'debug',
+        debugFileId: debugFileId ?? state.debugFileId ?? state.openFileId,
+        session,
+        sourceError: null,
+      }));
+    },
+    appendConsoleLine(line) {
+      target.update((state) => ({ ...state, output: [...state.output, line] }));
+    },
+    clearConsole() {
+      target.update((state) => (state.output.length === 0 ? state : { ...state, output: [] }));
+    },
     setNotice: (notice) =>
       target.update((state) => (state.notice === notice ? state : { ...state, notice })),
     deleteFile(id) {
