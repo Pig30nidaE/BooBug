@@ -79,6 +79,7 @@ export class ManorWorld {
   private roomNames: readonly string[] | undefined;
   private residentRoom: string | undefined;
   private follow = false;
+  private mode: 'day' | 'night' = 'day';
   private zoom = 1;
   private width = 1;
   private height = 1;
@@ -174,32 +175,84 @@ export class ManorWorld {
   }
 
   setPresentation(follow: boolean, zoom: number, mode: 'day' | 'night'): void {
+    const wasFollow = this.follow;
     this.follow = follow;
+    this.mode = mode;
     if (zoom !== this.zoom) {
       this.zoom = zoom;
       this.fit();
     }
     if (this.scene.background instanceof Color) this.scene.background.copy(mode === 'day' ? DUSK : MOON);
     this.fog.color.copy(mode === 'day' ? DUSK : MOON);
+    // In Edit mode (day), only the caretaker (player) is shown.
+    // In Debug Play (night + follow), the main thread (resident) IS the active character.
+    // In Debug Explore (night + !follow), resident stays at the execution spot while player explores.
+    const showResident = mode === 'night' && this.residentRoom !== undefined;
+    this.resident.object.visible = showResident;
+    this.player.object.visible = !(showResident && follow);
+    if (wasFollow && !follow && showResident) {
+      this.player.object.position.copy(this.resident.object.position);
+    }
+    if (follow && showResident) {
+      this.followPoint.copy(this.resident.object.position);
+    }
+  }
+
+  // Walkable stations inside a room so stepping within the same function visibly moves the main thread.
+  private roomSpot(room: { x: number; z: number }, step: number): Point {
+    const offsets: readonly [number, number][] = [
+      [1.45, -5.6],
+      [0.15, -5.3],
+      [-1.35, -5.6],
+      [0.2, -4.1],
+      [1.45, -4.2],
+    ];
+    const [dx, z] = offsets[Math.abs(step) % offsets.length];
+    return { x: room.x + dx, z };
   }
 
   showSnapshot(snapshot: Snapshot, onDrawn?: () => void): void {
     const last = this.snapshot;
     this.snapshot = snapshot;
-    const top = snapshot.status === 'terminated' ? undefined : snapshot.frames.at(-1)?.fn;
-    const room = this.layout.rooms.find(item => item.name === top);
+    const topFrame = snapshot.status === 'terminated' ? undefined : snapshot.frames.at(-1);
+    const top = topFrame?.fn;
+    const fileBase = topFrame?.file?.split('/').pop();
+    const room =
+      top === undefined
+        ? undefined
+        : this.layout.rooms.find(
+            (item) =>
+              item.name === top ||
+              (fileBase !== undefined && item.name === `${fileBase}:${top}`) ||
+              item.name.endsWith(`:${top}`),
+          ) ?? this.layout.rooms[0];
     const position = this.resident.object.position;
-    this.resident.object.visible = room !== undefined;
-    if (room && room.name !== this.residentRoom) {
-      if (!this.residentRoom || !last || Math.abs(snapshot.step - last.step) > 1 || this.motion.matches) {
-        this.residentRoute = [];
-        position.set(room.x + 1.65, 0, -5.72);
-      } else {
-        this.residentRoute = roomRoute(position, room);
-        this.residentRoute.push({ x: room.x + 1.65, z: -5.72 });
+    const showResident = this.mode === 'night' && room !== undefined;
+    this.resident.object.visible = showResident;
+    this.player.object.visible = !(showResident && this.follow);
+    if (room) {
+      const targetSpot = this.roomSpot(room, snapshot.step);
+      if (room.name !== this.residentRoom) {
+        if (!this.residentRoom || !last || Math.abs(snapshot.step - last.step) > 8 || this.motion.matches) {
+          this.residentRoute = [];
+          position.set(targetSpot.x, 0, targetSpot.z);
+          if (this.follow) this.followPoint.copy(position);
+        } else {
+          this.residentRoute = roomRoute(position, room);
+          this.residentRoute.push(targetSpot);
+        }
+      } else if (last !== undefined && snapshot.step !== last.step) {
+        // Stepping within the same function: walk to the next station inside the room.
+        if (this.motion.matches || Math.abs(snapshot.step - last.step) > 8) {
+          this.residentRoute = [];
+          position.set(targetSpot.x, 0, targetSpot.z);
+        } else {
+          this.residentRoute = [targetSpot];
+        }
       }
+    } else {
+      this.residentRoute = [];
     }
-    if (!room) this.residentRoute = [];
     this.residentRoom = room?.name;
     if (snapshot.heap !== last?.heap || snapshot.status !== last?.status) this.drawPlots();
     if (onDrawn) this.frameRendered = onDrawn;
