@@ -328,7 +328,14 @@ export function createSessionActions(
             sourceError: null,
           };
         }
-        return { ...state, session: null, sourceError: created.error };
+        // When the local clang + lldb-dap bridge is available, do not surface TS-subset
+        // parser errors (like `Unsupported character "&"`); the bridge will compile and
+        // report real clang diagnostics instead.
+        return {
+          ...state,
+          session: null,
+          sourceError: state.native.available ? null : created.error,
+        };
       });
     },
     stopDebug() {

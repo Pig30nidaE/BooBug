@@ -7,7 +7,7 @@ export interface WorkspaceFile {
   readonly name: string;
   // 'local' is a single file opened from disk (file picker or drop).
   readonly origin: 'example' | 'user' | 'local' | `folder:${string}`;
-  readonly kind: 'c' | 'h';
+  readonly kind: 'c' | 'h' | 'text';
   // Current text in the workspace (what the editor shows).
   readonly text: string;
   // Text at the last save or load. A file is dirty when text !== savedText.

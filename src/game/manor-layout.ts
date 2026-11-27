@@ -30,13 +30,15 @@ export function contains(area: Bounds, x: number, z: number, margin = 0): boolea
     z > area.back + margin && z < area.front - margin;
 }
 
-export function manorLayout(names: readonly string[]) {
+export function manorLayout(names: readonly string[], depths?: ReadonlyMap<string, number>) {
   const ordered = names.includes('main') ? ['main', ...names.filter(n => n !== 'main')] : names;
   const rooms = ordered.map((name, index): Room => {
     const x = index * BAY;
+    const depth = Math.max(7.8, depths?.get(name) ?? 7.8);
+    const back = -HALL_HALF - depth;
     return {
       name, x, z: -5.25,
-      bounds: { left: x - 3.8, right: x + 3.8, back: -9.8, front: -HALL_HALF },
+      bounds: { left: x - 3.8, right: x + 3.8, back, front: -HALL_HALF },
       door: { x, z: -HALL_HALF },
       bench: { x, z: -7.5 },
     };

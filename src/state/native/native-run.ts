@@ -56,7 +56,13 @@ export function nativeRequest(state: WorkspaceState, file: WorkspaceFile): Nativ
   const entry = entryFileFor(state, file);
   const siblings =
     entry.origin.startsWith('folder:')
-      ? state.files.filter((f) => f.origin === entry.origin && f.id !== entry.id && f.path !== undefined)
+      ? state.files.filter(
+          (f) =>
+            f.origin === entry.origin &&
+            f.id !== entry.id &&
+            f.path !== undefined &&
+            (f.kind === 'c' || f.kind === 'h'),
+        )
       : [];
   const args = parseRunArgs(state.runArgs);
   return {

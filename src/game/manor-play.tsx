@@ -3,11 +3,14 @@ import type { Snapshot } from '../interp/types.ts';
 import type { ManorMapHandle } from '../state/manor-cue.ts';
 import { ManorWorld } from './manor-world.ts';
 import type { ManorHud } from './manor-world.ts';
+import type { RoomSource } from './room-plan.ts';
 import './manor-play.css';
 
 interface Props {
   rooms: readonly string[];
+  roomSources?: readonly RoomSource[];
   snapshot: Snapshot;
+  activeLine?: number | null;
   zoom: number;
   mode: 'day' | 'night';
   // Room containing the editor cursor (edit or debug-explore mode); explorer walks there
@@ -23,7 +26,7 @@ interface Props {
 }
 
 export function ManorPlay({
-  rooms, snapshot, zoom, mode, cursorRoom = null, followExecution = false,
+  rooms, roomSources, snapshot, activeLine = null, zoom, mode, cursorRoom = null, followExecution = false,
   onDrawn, onSource, onInspect, onReady, onFallback,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
@@ -65,9 +68,9 @@ export function ManorPlay({
 
   useEffect(() => {
     if (state !== 'ready') return;
-    scene.current?.setRooms(rooms);
-    scene.current?.showSnapshot(snapshot, onDrawn);
-  }, [state, rooms, snapshot, onDrawn]);
+    scene.current?.setRooms(rooms, roomSources);
+    scene.current?.showSnapshot(snapshot, onDrawn, activeLine);
+  }, [state, rooms, roomSources, snapshot, activeLine, onDrawn]);
 
   useEffect(() => {
     setFollow(followExecution);

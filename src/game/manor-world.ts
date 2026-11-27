@@ -1,17 +1,20 @@
 import {
-  ACESFilmicToneMapping, BufferGeometry, Color, DirectionalLight, Float32BufferAttribute,
-  FogExp2, Group, HemisphereLight, MathUtils, OrthographicCamera, PCFShadowMap, PointLight,
-  Points, PointsMaterial, Scene, Vector3, WebGLRenderer,
+  ACESFilmicToneMapping, BoxGeometry, BufferGeometry, Color, DirectionalLight, DoubleSide,
+  Float32BufferAttribute, FogExp2, Group, HemisphereLight, LineBasicMaterial, LineLoop,
+  MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, OrthographicCamera, PCFShadowMap,
+  PointLight, Points, PointsMaterial, RingGeometry, Scene, Vector3, WebGLRenderer,
 } from 'three';
 import type { HeapBlock, Snapshot } from '../interp/types.ts';
 import { KEY_CODE } from '../state/keys.ts';
-import { buildManor, plotPosition } from './manor-architecture.ts';
+import { buildManor, createPlaque, plotPosition, updateBillboard } from './manor-architecture.ts';
 import {
   contains, CRYPT_DEPTH, floorHeight, manorLayout, roomExit, roomRoute, walkable,
 } from './manor-layout.ts';
 import type { Point } from './manor-layout.ts';
 import { disposeModels, loadManorAssets, ManorActor, prop } from './manor-models.ts';
 import type { ManorAssets } from './manor-models.ts';
+import { buildRoomPlan, stationForLine } from './room-plan.ts';
+import type { RoomPlan, RoomSource, RoomStation } from './room-plan.ts';
 
 const KEYS = new Set<string>([
   KEY_CODE.KeyW, KEY_CODE.KeyA, KEY_CODE.KeyS, KEY_CODE.KeyD,
@@ -59,6 +62,8 @@ export class ManorWorld {
   private readonly unlocked = new Set<string>();
   private readonly open = new Set<string>();
   private readonly plots = new Group();
+  private readonly roomHeaps = new Group();
+  private readonly activeRing: Mesh;
   private readonly fog = new FogExp2(MOON, 0.039);
   private readonly dust: Points<BufferGeometry, PointsMaterial>;
   private readonly resize: ResizeObserver;
@@ -69,6 +74,8 @@ export class ManorWorld {
   private readonly player: ManorActor;
   private readonly resident: ManorActor;
   private layout = manorLayout([]);
+  private plans = new Map<string, RoomPlan>();
+  private sourcesKey = '';
   private building: ReturnType<typeof buildManor> | undefined;
   private residentRoute: Point[] = [];
   private walkRoute: Point[] = [];
@@ -78,6 +85,13 @@ export class ManorWorld {
   private host: HTMLElement;
   private roomNames: readonly string[] | undefined;
   private residentRoom: string | undefined;
+  private residentStation: RoomStation | undefined;
+  private residentLine: number | undefined;
+  private residentFace: number | undefined;
+  private residentDepth = 0;
+  private residentBreadcrumb = '';
+  private varBadgeCache = new Map<string, string>();
+  private takenBranches = new Map<string, 'then' | 'else'>();
   private follow = false;
   private mode: 'day' | 'night' = 'day';
   private zoom = 1;
@@ -111,7 +125,16 @@ export class ManorWorld {
     });
     this.moon.shadow.bias = -0.00035;
     this.moon.shadow.normalBias = 0.06;
-    this.scene.add(this.sky, this.moon, this.moon.target, this.plots, this.signal, ...this.lamps);
+    this.activeRing = new Mesh(
+      new RingGeometry(0.52, 0.68, 32),
+      new MeshBasicMaterial({ color: 0x76e4ca, side: DoubleSide, transparent: true, opacity: 0.92 }),
+    );
+    this.activeRing.rotation.x = -Math.PI / 2;
+    this.activeRing.visible = false;
+    this.scene.add(
+      this.sky, this.moon, this.moon.target, this.plots, this.roomHeaps,
+      this.activeRing, this.signal, ...this.lamps,
+    );
     this.player = new ManorActor(assets, this.scene, false);
     this.resident = new ManorActor(assets, this.scene, true);
     this.resident.object.visible = false;
@@ -150,21 +173,46 @@ export class ManorWorld {
     }
   }
 
-  setRooms(names: readonly string[]): void {
-    if (this.roomNames === names) return;
+  setRooms(names: readonly string[], sources?: readonly RoomSource[]): void {
+    const nextSourcesKey = sources
+      ? sources.map((s) => `${s.room}:${s.startLine}:${s.lines.join('\n')}`).join('\0')
+      : '';
+    if (this.roomNames === names && this.sourcesKey === nextSourcesKey) return;
+    const sameNames =
+      this.layout.rooms.length === names.length &&
+      names.every((name) => this.layout.rooms.some((room) => room.name === name));
+    if (sameNames && this.sourcesKey === nextSourcesKey) {
+      this.roomNames = names;
+      return;
+    }
     this.roomNames = names;
-    if (this.layout.rooms.length === names.length &&
-      names.every(name => this.layout.rooms.some(room => room.name === name))) return;
-    this.layout = manorLayout(names);
+    this.sourcesKey = nextSourcesKey;
+    this.plans = new Map();
+    const depths = new Map<string, number>();
+    if (sources) {
+      for (const src of sources) {
+        const plan = buildRoomPlan(src);
+        this.plans.set(src.room, plan);
+        depths.set(src.room, plan.depth);
+      }
+    }
+    this.layout = manorLayout(names, depths);
     if (this.building) {
       for (const door of this.building.doors) {
         for (const material of door.cutaway) material.dispose();
       }
       this.building.root.removeFromParent();
     }
-    this.building = buildManor(this.assets, this.layout);
+    this.building = buildManor(this.assets, this.layout, this.plans);
     this.scene.add(this.building.root);
     this.residentRoom = undefined;
+    this.residentStation = undefined;
+    this.residentLine = undefined;
+    this.residentFace = undefined;
+    this.residentDepth = 0;
+    this.residentBreadcrumb = '';
+    this.varBadgeCache.clear();
+    this.takenBranches.clear();
     this.residentRoute = [];
     this.walkRoute = [];
     this.unlocked.clear();
@@ -172,6 +220,7 @@ export class ManorWorld {
     this.page = 0;
     this.resetView();
     this.drawPlots();
+    this.drawRoomHeaps();
   }
 
   setPresentation(follow: boolean, zoom: number, mode: 'day' | 'night'): void {
@@ -184,12 +233,13 @@ export class ManorWorld {
     }
     if (this.scene.background instanceof Color) this.scene.background.copy(mode === 'day' ? DUSK : MOON);
     this.fog.color.copy(mode === 'day' ? DUSK : MOON);
-    // In Edit mode (day), only the caretaker (player) is shown.
-    // In Debug Play (night + follow), the main thread (resident) IS the active character.
-    // In Debug Explore (night + !follow), resident stays at the execution spot while player explores.
+    // In Edit mode (day), only the edit-mode caretaker (player) is shown.
+    // In Debug mode (night), ONLY the blue main-thread actor (resident) is shown —
+    // the edit-mode character is always hidden (in Explore, WASD pans the camera without showing player).
     const showResident = mode === 'night' && this.residentRoom !== undefined;
     this.resident.object.visible = showResident;
-    this.player.object.visible = !(showResident && follow);
+    this.activeRing.visible = showResident && this.residentStation !== undefined;
+    this.player.object.visible = mode === 'day';
     if (wasFollow && !follow && showResident) {
       this.player.object.position.copy(this.resident.object.position);
     }
@@ -198,64 +248,222 @@ export class ManorWorld {
     }
   }
 
-  // Walkable stations inside a room so stepping within the same function visibly moves the main thread.
-  private roomSpot(room: { x: number; z: number }, step: number): Point {
-    const offsets: readonly [number, number][] = [
-      [1.45, -5.6],
-      [0.15, -5.3],
-      [-1.35, -5.6],
-      [0.2, -4.1],
-      [1.45, -4.2],
-    ];
-    const [dx, z] = offsets[Math.abs(step) % offsets.length];
-    return { x: room.x + dx, z };
+  // Resolves a function name (optionally with file basename) to its room in the layout.
+  private findRoom(fn: string | undefined, fileBase?: string) {
+    if (fn === undefined) return undefined;
+    return (
+      this.layout.rooms.find(
+        (item) =>
+          item.name === fn ||
+          (fileBase !== undefined && item.name === `${fileBase}:${fn}`) ||
+          item.name.endsWith(`:${fn}`),
+      ) ?? this.layout.rooms[0]
+    );
   }
 
-  showSnapshot(snapshot: Snapshot, onDrawn?: () => void): void {
+  // Builds a wall-safe path between two points inside the same room so the execution actor
+  // walks through open branch gates and around central divider walls instead of clipping through them.
+  private intraRoomRoute(roomX: number, plan: RoomPlan | undefined, from: Point, to: Point): Point[] {
+    if (!plan || plan.branches.length === 0) return [to];
+    for (const branch of plan.branches) {
+      const wallFrontZ = branch.origin.z - 0.65;
+      const wallBackZ = branch.mergePoint.z + 0.75;
+      const fromSide = from.x < roomX ? -1 : 1;
+      const toSide = to.x < roomX ? -1 : 1;
+      const laneX = (side: number) => roomX + side * 1.45;
+
+      // Case 1: Entering a branch corridor from the front (past the gate at wallFrontZ)
+      if (from.z > wallFrontZ && to.z <= wallFrontZ && to.z >= wallBackZ - 0.2) {
+        const gx = laneX(toSide);
+        return [
+          { x: gx, z: wallFrontZ + 0.45 },
+          { x: gx, z: wallFrontZ - 0.35 },
+          to,
+        ];
+      }
+
+      // Case 2: Exiting a branch corridor out the back past the central divider wall toward merge/exit
+      if (from.z <= wallFrontZ && from.z >= wallBackZ - 0.1 && to.z < wallBackZ) {
+        const gx = laneX(fromSide);
+        return [
+          { x: gx, z: wallBackZ - 0.4 },
+          { x: roomX, z: Math.min(wallBackZ - 0.55, (wallBackZ - 0.4 + to.z) / 2) },
+          to,
+        ];
+      }
+
+      // Case 3: Walking backward from merge/exit back into a branch corridor (e.g. rewind)
+      if (from.z < wallBackZ && to.z >= wallBackZ && to.z <= wallFrontZ) {
+        const gx = laneX(toSide);
+        return [
+          { x: roomX, z: wallBackZ - 0.45 },
+          { x: gx, z: wallBackZ - 0.4 },
+          to,
+        ];
+      }
+
+      // Case 4: Walking backward from inside a branch corridor to the front (e.g. rewind to `if`)
+      if (from.z <= wallFrontZ && from.z >= wallBackZ && to.z > wallFrontZ) {
+        const gx = laneX(fromSide);
+        return [
+          { x: gx, z: wallFrontZ - 0.3 },
+          { x: gx, z: wallFrontZ + 0.45 },
+          to,
+        ];
+      }
+
+      // Case 5: Crossing between left (then) and right (else) corridors — go around the front gate
+      if (
+        from.z <= wallFrontZ && from.z >= wallBackZ &&
+        to.z <= wallFrontZ && to.z >= wallBackZ &&
+        fromSide !== toSide
+      ) {
+        return [
+          { x: laneX(fromSide), z: wallFrontZ + 0.45 },
+          { x: laneX(toSide), z: wallFrontZ + 0.45 },
+          to,
+        ];
+      }
+    }
+    return [to];
+  }
+
+  showSnapshot(snapshot: Snapshot, onDrawn?: () => void, activeLine?: number | null): void {
     const last = this.snapshot;
+    const lastLine = this.residentLine;
     this.snapshot = snapshot;
     const topFrame = snapshot.status === 'terminated' ? undefined : snapshot.frames.at(-1);
     const top = topFrame?.fn;
+    const line = activeLine ?? topFrame?.line ?? snapshot.line;
     const fileBase = topFrame?.file?.split('/').pop();
-    const room =
-      top === undefined
-        ? undefined
-        : this.layout.rooms.find(
-            (item) =>
-              item.name === top ||
-              (fileBase !== undefined && item.name === `${fileBase}:${top}`) ||
-              item.name.endsWith(`:${top}`),
-          ) ?? this.layout.rooms[0];
+    const room = this.findRoom(top, fileBase);
+    const plan = room ? this.plans.get(room.name) : undefined;
+    const station = room && line !== undefined ? stationForLine(plan, line) : undefined;
+    const prevDepth = this.residentDepth;
+    const nextDepth = snapshot.status === 'terminated' ? 0 : snapshot.frames.length;
     const position = this.resident.object.position;
     const showResident = this.mode === 'night' && room !== undefined;
     this.resident.object.visible = showResident;
-    this.player.object.visible = !(showResident && this.follow);
+    this.player.object.visible = this.mode === 'day';
+    this.residentStation = station;
+    this.residentLine = line;
+    this.residentFace = station?.face;
+    this.residentDepth = nextDepth;
+    this.residentBreadcrumb =
+      nextDepth > 1
+        ? snapshot.frames.map((f) => `${f.fn}()`).join(' ▸ ')
+        : room
+          ? `${room.name}()`
+          : '';
+
     if (room) {
-      const targetSpot = this.roomSpot(room, snapshot.step);
+      const targetSpot: Point = station
+        ? { x: room.x + station.stand.x, z: station.stand.z }
+        : { x: room.x, z: room.z };
+      this.activeRing.visible = showResident && station !== undefined;
+      if (station) {
+        this.activeRing.position.set(room.x + station.prop.x, 0.095, station.prop.z);
+      }
+
       if (room.name !== this.residentRoom) {
+        // Room transition happens ONLY on function call or return.
         if (!this.residentRoom || !last || Math.abs(snapshot.step - last.step) > 8 || this.motion.matches) {
           this.residentRoute = [];
           position.set(targetSpot.x, 0, targetSpot.z);
+          if (station) this.resident.object.rotation.y = station.face;
           if (this.follow) this.followPoint.copy(position);
+        } else if (nextDepth > prevDepth) {
+          // Enter through the target room's doorway and walk cleanly to the active line station.
+          position.set(room.x, 0, -2.05);
+          this.residentRoute = this.intraRoomRoute(room.x, plan, { x: room.x, z: -2.05 }, targetSpot);
+          if (this.follow) this.followPoint.set(room.x, 0, Math.min(-3.6, targetSpot.z));
         } else {
-          this.residentRoute = roomRoute(position, room);
-          this.residentRoute.push(targetSpot);
+          // Returning from callee's separate exit door back into caller: resume right next to the call door!
+          const callDoor = plan?.stations.find((s) => s.kind === 'call' && s.callTarget === this.residentRoom);
+          const returnStart: Point = callDoor
+            ? { x: room.x + callDoor.stand.x, z: callDoor.stand.z }
+            : { x: targetSpot.x, z: targetSpot.z };
+          position.set(returnStart.x, 0, returnStart.z);
+          this.residentRoute =
+            Math.hypot(targetSpot.x - returnStart.x, targetSpot.z - returnStart.z) > 0.1
+              ? this.intraRoomRoute(room.x, plan, returnStart, targetSpot)
+              : [];
+          if (this.follow) this.followPoint.copy(position);
         }
-      } else if (last !== undefined && snapshot.step !== last.step) {
-        // Stepping within the same function: walk to the next station inside the room.
+      } else if (last !== undefined && (snapshot.step !== last.step || line !== lastLine)) {
+        // Stepping within the same function: one line = one step to the next code station inside the room.
         if (this.motion.matches || Math.abs(snapshot.step - last.step) > 8) {
           this.residentRoute = [];
           position.set(targetSpot.x, 0, targetSpot.z);
+          if (station) this.resident.object.rotation.y = station.face;
         } else {
-          this.residentRoute = [targetSpot];
+          this.residentRoute = this.intraRoomRoute(
+            room.x,
+            plan,
+            { x: position.x, z: position.z },
+            targetSpot,
+          );
         }
+      }
+
+      // Track taken if/else branch arm so the chosen fork road lights up and the other dims.
+      if (station?.branchArm) {
+        this.takenBranches.set(room.name, station.branchArm);
+      } else if (station?.kind === 'branch' || snapshot.step === 0) {
+        this.takenBranches.delete(room.name);
       }
     } else {
       this.residentRoute = [];
+      this.activeRing.visible = false;
     }
     this.residentRoom = room?.name;
-    if (snapshot.heap !== last?.heap || snapshot.status !== last?.status) this.drawPlots();
+    this.updateBranchVisuals();
+    this.updateVarBadges(room?.name, topFrame?.vars, line);
+    if (snapshot.heap !== last?.heap || snapshot.status !== last?.status) {
+      this.drawPlots();
+      this.drawRoomHeaps();
+    }
     if (onDrawn) this.frameRendered = onDrawn;
+  }
+
+  private updateBranchVisuals(): void {
+    if (!this.building) return;
+    for (const bv of this.building.branchVisuals) {
+      const taken = this.takenBranches.get(bv.room);
+      const thenIntensity = taken === 'then' ? 0.92 : taken === 'else' ? 0.04 : 0.3;
+      const elseIntensity = taken === 'else' ? 0.92 : taken === 'then' ? 0.04 : 0.25;
+      for (const m of bv.thenMats) m.emissiveIntensity = thenIntensity;
+      for (const m of bv.elseMats) m.emissiveIntensity = elseIntensity;
+      // Swing open the taken corridor's gate; keep the untaken corridor barred shut.
+      bv.thenGate.rotation.y = taken === 'then' ? -1.45 : 0;
+      bv.elseGate.rotation.y = taken === 'else' ? 1.45 : 0;
+    }
+  }
+
+  private updateVarBadges(
+    activeRoom: string | undefined,
+    vars: Record<string, number> | undefined,
+    activeLine: number | undefined,
+  ): void {
+    if (!this.building || !activeRoom || !vars) return;
+    for (const badge of this.building.varBadges) {
+      if (badge.room !== activeRoom) continue;
+      const hasVal = Object.prototype.hasOwnProperty.call(vars, badge.varName);
+      const val = hasVal ? vars[badge.varName] : undefined;
+      const isCurrent = badge.line === activeLine;
+      const text = val !== undefined ? `${badge.varName} = ${val}` : badge.baseLabel;
+      const cacheKey = `${badge.room}:${badge.line}`;
+      const stateKey = `${text}|${isCurrent ? 1 : 0}`;
+      if (this.varBadgeCache.get(cacheKey) === stateKey) continue;
+      this.varBadgeCache.set(cacheKey, stateKey);
+      updateBillboard(
+        badge.sprite,
+        `VAR L${badge.line}`,
+        text,
+        isCurrent ? '#76e4ca' : '#38bdf8',
+        isCurrent,
+      );
+    }
   }
 
   // Places the explorer directly inside a function room (used when the editor cursor moves
@@ -366,6 +574,89 @@ export class ManorWorld {
     }
   }
 
+  // Draws allocated heap planks directly on the allocating room's floor;
+  // once freed, only the hollow outline remains.
+  private drawRoomHeaps(): void {
+    disposeModels(this.roomHeaps);
+    this.roomHeaps.clear();
+    const blocks = this.snapshot?.heap ?? [];
+    if (blocks.length === 0) return;
+
+    const perSlot = new Map<string, number>();
+    for (const block of blocks) {
+      const room = this.findRoom(block.allocFn);
+      if (!room) continue;
+      const plan = this.plans.get(room.name);
+      const station = stationForLine(plan, block.allocLine);
+      const slotKey = `${room.name}:${station?.line ?? 0}`;
+      const stackIdx = perSlot.get(slotKey) ?? 0;
+      perSlot.set(slotKey, stackIdx + 1);
+
+      const x = room.x + (station ? station.prop.x : 1.8);
+      const z = (station ? station.prop.z : -4.6) - stackIdx * 0.14;
+      const leak = !block.freed && this.snapshot?.status === 'terminated';
+      const sizeScale = Math.min(1.5, Math.max(0.85, Math.sqrt(Math.max(8, block.size) / 16)));
+      const pw = 1.05 * sizeScale;
+      const pd = 0.66 * sizeScale;
+
+      if (block.freed) {
+        // Freed block: hollow outline frame on the room floor.
+        const hw = pw / 2;
+        const hd = pd / 2;
+        const geo = new BufferGeometry();
+        geo.setAttribute(
+          'position',
+          new Float32BufferAttribute(
+            [
+              x - hw, 0.045, z - hd,
+              x + hw, 0.045, z - hd,
+              x + hw, 0.045, z + hd,
+              x - hw, 0.045, z + hd,
+            ],
+            3,
+          ),
+        );
+        this.roomHeaps.add(new LineLoop(geo, new LineBasicMaterial({ color: 0x94a3b8 })));
+        const tag = createPlaque(`#${block.id} ${block.size}B`, 'freed', '#94a3b8', pw * 0.92, pd * 0.6);
+        tag.position.set(x, 0.05, z);
+        this.roomHeaps.add(tag);
+      } else {
+        // Live allocated block: glowing solid 3D plank on the floor scaled by byte size.
+        const plankColor = leak ? 0xd97706 : 0x2dd4bf;
+        const plank = new Mesh(
+          new BoxGeometry(pw, 0.12, pd),
+          new MeshStandardMaterial({
+            color: plankColor,
+            emissive: plankColor,
+            emissiveIntensity: 0.35,
+            roughness: 0.45,
+            metalness: 0.15,
+          }),
+        );
+        plank.position.set(x, 0.06 + stackIdx * 0.13, z);
+        plank.castShadow = true;
+        plank.receiveShadow = true;
+        this.roomHeaps.add(plank);
+
+        const tag = createPlaque(
+          `#${block.id} · ${block.size}B`,
+          leak ? 'LEAKED' : 'LIVE HEAP',
+          leak ? '#fbbf24' : '#5eead4',
+          pw * 0.92,
+          pd * 0.62,
+        );
+        tag.position.set(x, 0.125 + stackIdx * 0.13, z);
+        this.roomHeaps.add(tag);
+
+        if (leak) {
+          const ghost = prop(this.assets, 'ghost', [0.46]);
+          ghost.position.set(x + 0.38, 0.32 + stackIdx * 0.12, z - 0.18);
+          this.roomHeaps.add(ghost);
+        }
+      }
+    }
+  }
+
   private keyDown = (e: KeyboardEvent): void => {
     if (e.target !== this.host || e.altKey || e.metaKey || e.ctrlKey) return;
     if (e.code === KEY_CODE.KeyE) {
@@ -432,7 +723,14 @@ export class ManorWorld {
     let candidate: Target | undefined;
     const room = this.layout.rooms.find(item => contains(item.bounds, x, z));
     let where = room ? room.name + '()' : 'Main corridor';
-    if (z > this.layout.crypt.back) where = 'Heap graveyard';
+    if (following && this.residentRoom) {
+      const prefix = this.residentBreadcrumb || `${this.residentRoom}()`;
+      where = this.residentStation
+        ? `${prefix} · L${this.residentStation.line} · ${this.residentStation.label}`
+        : this.residentLine !== undefined
+          ? `${prefix} · L${this.residentLine}`
+          : prefix;
+    } else if (z > this.layout.crypt.back) where = 'Heap graveyard';
     else if (z > this.layout.stairs.back) where = 'Crypt stairs';
     else if (z > this.layout.garden.back) where = 'Walled garden';
 
@@ -501,12 +799,26 @@ export class ManorWorld {
     const dx = right - left, dz = back - forward;
     const jog = this.keys.has(KEY_CODE.ShiftLeft) || this.keys.has(KEY_CODE.ShiftRight);
     const speed = (jog ? 5.3 : 3.25) * dt / Math.max(1, Math.hypot(dx, dz));
-    const walking = dx || dz ? this.move(this.player, dx * speed, dz * speed, true)
-      : this.advanceRoute(this.player, this.walkRoute, 4.3 * dt, true);
+    const walking =
+      this.mode === 'day' || !this.follow
+        ? dx || dz
+          ? this.move(this.player, dx * speed, dz * speed, this.mode === 'day')
+          : this.advanceRoute(this.player, this.walkRoute, 4.3 * dt, this.mode === 'day')
+        : false;
     const executing = this.advanceRoute(this.resident, this.residentRoute, 5.7 * dt, false);
-    if (walking || time >= this.actUntil) this.player.play(walking ? jog ? 'run' : 'walk' : 'idle');
+    if (!executing && this.residentFace !== undefined) {
+      const turn = this.residentFace - this.resident.object.rotation.y;
+      this.resident.object.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * 0.25;
+    }
+    if (this.activeRing.visible && !this.motion.matches) {
+      const pulse = 1 + 0.08 * Math.sin(time * 5.2);
+      this.activeRing.scale.set(pulse, pulse, 1);
+    }
+    if (this.player.object.visible) {
+      if (walking || time >= this.actUntil) this.player.play(walking ? jog ? 'run' : 'walk' : 'idle');
+      this.player.mixer.update(dt);
+    }
     this.resident.play(executing ? 'residentWalk' : 'resident');
-    this.player.mixer.update(dt);
     if (this.resident.object.visible) this.resident.mixer.update(dt);
 
     const focus = this.follow && this.resident.object.visible ? resident : player;
@@ -536,7 +848,16 @@ export class ManorWorld {
     this.moon.target.position.copy(this.followPoint);
     this.moon.position.copy(this.followPoint).add(LIGHT_OFFSET);
     const cameraX = this.followPoint.x;
-    for (const bay of this.building.bays) bay.group.visible = Math.abs(cameraX - bay.x) < 22;
+    const activeRoom =
+      this.follow && this.resident.object.visible && this.residentRoom
+        ? this.findRoom(this.residentRoom)
+        : undefined;
+    for (const bay of this.building.bays) {
+      bay.group.visible =
+        activeRoom !== undefined
+          ? Math.abs(bay.x - activeRoom.x) < 0.5
+          : Math.abs(cameraX - bay.x) < 22;
+    }
     const stageLamps = this.building.lamps;
     for (let i = 0; i < this.lamps.length; i++) {
       const lamp = this.lamps[i];

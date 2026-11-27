@@ -282,9 +282,23 @@ export function editOpenFileState(state: WorkspaceState, text: string): Workspac
     return { ...state, files: [...state.files, copy], openFileId: copy.id, openTabs, debugFileId, debugView };
   }
   const debugView = state.mode === 'debug' ? 'explore' : state.debugView;
+  const clearStaleError =
+    state.native.status === 'failed' || state.sourceError !== null;
+  const native = clearStaleError
+    ? {
+        ...state.native,
+        status: state.native.status === 'failed' ? ('idle' as const) : state.native.status,
+        message: state.native.status === 'failed' ? null : state.native.message,
+        diagnostics: state.native.diagnostics.filter(
+          (d) => d.file !== undefined && d.file !== file.name && d.file !== (file.path ?? file.name),
+        ),
+      }
+    : state.native;
   return {
     ...state,
     debugView,
+    native,
+    ...(state.mode === 'edit' && state.sourceError !== null ? { sourceError: null } : {}),
     files: state.files.map((f) => (f.id === file.id ? { ...f, text } : f)),
   };
 }

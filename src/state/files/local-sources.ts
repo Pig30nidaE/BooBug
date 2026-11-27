@@ -3,7 +3,7 @@
 import type { Controller } from '../session.ts';
 import type { FolderSource, WorkspaceFile, WorkspaceState } from '../types.ts';
 import { openFileById, removeFilesState } from './file-ops.ts';
-import { isPathContained, isSourcePath } from './limit-entries.ts';
+import { fileKindOf, isPathContained, isSourcePath } from './limit-entries.ts';
 
 export const RESTORE_FOLDER_NOTICE = 'Open the folder again to restore it.';
 
@@ -56,7 +56,7 @@ function diskFile(
   backing: 'handle' | 'download',
   path?: string,
 ): WorkspaceFile {
-  const kind = name.endsWith('.h') ? 'h' : 'c';
+  const kind = fileKindOf(name);
   const file: WorkspaceFile = {
     id,
     name,
@@ -64,7 +64,7 @@ function diskFile(
     kind,
     text,
     savedText: text,
-    // Headers are shown but not run or edited.
+    // Headers are shown but not run or edited; docs/text files can be read and edited.
     readOnly: kind === 'h',
     backing,
   };

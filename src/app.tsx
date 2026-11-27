@@ -32,6 +32,7 @@ import { Notebook } from './panels/notebook/notebook.tsx';
 import { peekNextLine, peekNextStmt } from './interp/interpreter.ts';
 import { roomLinks } from './game/map-model.ts';
 import { ManorPlay } from './game/manor-play.tsx';
+import type { RoomSource } from './game/room-plan.ts';
 import { firstChangedLine, type Session } from './state/session.ts';
 import {
   type ManorCue,
@@ -370,10 +371,11 @@ function EditorPane(props: EditorPaneProps) {
       ),
     [state.native.diagnostics, state.native.fileId, file.id, fileRel, file.name],
   );
+  const isDiskFile = file.origin.startsWith('folder:') || file.origin === 'local';
   const nativeMode =
     state.session?.native === true ||
     compiler.length > 0 ||
-    (state.native.available && state.sourceError !== null && state.session === null);
+    (state.native.available && (isDiskFile || (state.sourceError !== null && state.session === null)));
   const diagnostics = useMemo(() => {
     const found = file.kind !== 'c' ? [] : nativeMode ? [...compiler] : computeDiagnostics(file.text);
     if (runtimeError === null) return found;
@@ -474,7 +476,19 @@ function EditorPane(props: EditorPaneProps) {
           <span>2 spaces</span>
         </span>
         <span className="group">
-          <span>{file.kind === 'h' ? 'C Header' : 'C'}</span>
+          <span>
+            {file.kind === 'h'
+              ? 'C Header'
+              : file.kind === 'c'
+                ? 'C'
+                : /\.md$/i.test(file.name) || /^readme/i.test(file.name)
+                  ? 'Markdown'
+                  : /makefile$/i.test(file.name) || /\.mk$/i.test(file.name)
+                    ? 'Makefile'
+                    : /\.json$/i.test(file.name)
+                      ? 'JSON'
+                      : 'Text'}
+          </span>
           <span className={unsaved ? 'unsaved' : 'saved'}>{unsaved ? 'Unsaved' : 'Saved'}</span>
         </span>
       </div>
@@ -535,6 +549,23 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     }
     return project.rooms;
   }, [project, isDebug, session]);
+  const roomSources = useMemo<RoomSource[]>(() => {
+    const byId = new Map(state.files.map((f) => [f.id, f]));
+    const out: RoomSource[] = [];
+    for (const sym of project.symbols) {
+      const srcFile = byId.get(sym.fileId);
+      if (!srcFile) continue;
+      const allLines = srcFile.text.split('\n');
+      out.push({
+        room: sym.room,
+        fn: sym.fn,
+        startLine: sym.line,
+        endLine: sym.endLine,
+        lines: allLines.slice(sym.line - 1, sym.endLine),
+      });
+    }
+    return out;
+  }, [project.symbols, state.files]);
   // The function room that holds the editor caret, so moving the caret walks the manor character.
   const cursorRoom = useMemo(
     () => symbolAtCursor(project, file.id, state.cursor.line)?.room ?? null,
@@ -1200,7 +1231,9 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
               {view === 'manor' ? (
                 <ManorPlay
                   rooms={rooms}
+                  roomSources={roomSources}
                   snapshot={current}
+                  activeLine={isDebug ? highlightLine : null}
                   mode={manorMode}
                   zoom={ZOOM_STEPS[zoomIndex]}
                   cursorRoom={isDebug && state.debugView === 'play' ? null : cursorRoom}

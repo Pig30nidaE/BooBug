@@ -42,11 +42,19 @@ test('isPathContained rejects paths that leave the folder', () => {
   assert.equal(isPathContained('src/main.c'), true);
 });
 
-test('limitEntries keeps .c/.h only and cuts at the file and byte limits', () => {
+test('limitEntries keeps source/text files, skips binaries, and cuts at the file and byte limits', () => {
   const many = Array.from({ length: 501 }, (_, i) => ({ path: `f${String(i).padStart(3, '0')}.c`, size: 1 }));
-  const files = limitEntries([...many, { path: 'notes.txt', size: 1 }]);
+  const files = limitEntries([...many, { path: 'logo.png', size: 1 }, { path: 'app.o', size: 1 }]);
   assert.equal(files.kept.length, 500);
   assert.equal(files.notice, skippedNotice(500));
+  const docs = limitEntries([
+    { path: 'README.md', size: 12 },
+    { path: 'Makefile', size: 12 },
+    { path: 'notes.txt', size: 12 },
+    { path: 'bin.exe', size: 12 },
+  ]);
+  assert.deepEqual(docs.kept.map((d) => d.path), ['Makefile', 'README.md', 'notes.txt']);
+  assert.equal(docs.notice, null);
   const bytes = limitEntries(
     [
       { path: 'a.c', size: 3_000_000 },

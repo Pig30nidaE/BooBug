@@ -218,7 +218,15 @@ export function Explorer({
                     title={entry.file.path ?? entry.file.name}
                     onClick={() => onOpen(entry.file.id)}
                   >
-                    <span className="ex-icon">{entry.header ? 'H' : 'C'}</span>
+                    <span className="ex-icon">
+                      {entry.file.kind === 'h'
+                        ? 'H'
+                        : entry.file.kind === 'c'
+                          ? 'C'
+                          : /\.md$/i.test(entry.file.name) || /^readme/i.test(entry.file.name)
+                            ? 'M'
+                            : 'T'}
+                    </span>
                     <span className="ex-label">
                       {entry.dir !== '' && <span className="ex-dir">{entry.dir}</span>}
                       {entry.file.name}

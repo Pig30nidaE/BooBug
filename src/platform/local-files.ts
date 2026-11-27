@@ -49,9 +49,9 @@ const READWRITE: PermissionOptions = { mode: 'readwrite' };
 const SKIPPED_DIRS = new Set(['node_modules', 'build', 'dist', 'target']);
 // Directory entries visited at most, so a huge folder cannot hang the scan.
 const MAX_VISITED = 20_000;
-const ONLY_SOURCES = 'Only .c and .h files can be opened.';
+const ONLY_SOURCES = 'Only C source/header (.c, .h) and text/doc files (README, .md, .txt, Makefile, etc.) can be opened.';
 const NOTHING_FOUND =
-  'No .c or .h files were found in that folder (hidden folders and node_modules, build, dist, target are skipped).';
+  'No readable source or text files were found in that folder (hidden folders and node_modules, build, dist, target are skipped).';
 
 const picker = window as unknown as PickerWindow;
 
@@ -241,20 +241,27 @@ export function openFolder(): Promise<void> {
   });
 }
 
-// "Open file…": .c/.h files through showOpenFilePicker (writable), else a plain upload.
+// "Open file…": C sources and readable project text files through showOpenFilePicker (writable), else plain upload.
 export function openFiles(): Promise<void> {
   return guard(async () => {
     if (picker.showOpenFilePicker !== undefined) {
       const handles = await picker.showOpenFilePicker({
         multiple: true,
-        types: [{ description: 'C source', accept: { 'text/x-c': ['.c', '.h'] } }],
+        types: [
+          {
+            description: 'C source & project text files',
+            accept: {
+              'text/plain': ['.c', '.h', '.md', '.txt', '.json', '.yml', '.yaml', '.toml', '.mk', '.sh'],
+            },
+          },
+        ],
       });
       for (const handle of handles) await openFileHandle(handle);
       return;
     }
     await openPlainFiles(
       await chooseWithInput((input) => {
-        input.accept = '.c,.h';
+        input.accept = '.c,.h,.md,.txt,.json,.yml,.yaml,.toml,.mk,.sh';
       }),
     );
   });
