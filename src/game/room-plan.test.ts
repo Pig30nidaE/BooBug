@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { EXAMPLE_SOURCE } from '../example-program.ts';
-import { buildRoomPlan, stationForLine } from './room-plan.ts';
+import { buildRoomPlan, callOrder, routeInRoom, stationForLine } from './room-plan.ts';
 
 function sliceRoom(room: string, fn: string, startLine: number, endLine: number) {
   const all = EXAMPLE_SOURCE.split('\n');
@@ -33,10 +33,11 @@ test('fill() room plan classifies alloc, decls, while loop ring, call, free, and
   assert.equal(byLine.get(16)?.kind, 'free');
   assert.equal(byLine.get(17)?.kind, 'return');
 
-  // Every station stands at a distinct position inside the room interior
+  // Every station stands inside the room's own walls
+  const back = -2 - plan.depth;
   for (const s of plan.stations) {
-    assert.ok(s.stand.x > -3.5 && s.stand.x < 3.5, `line ${s.line} stand.x out of bounds: ${s.stand.x}`);
-    assert.ok(s.stand.z > -9.5 && s.stand.z < -2.3, `line ${s.line} stand.z out of bounds: ${s.stand.z}`);
+    assert.ok(Math.abs(s.stand.x) < plan.halfWidth - 0.3, `line ${s.line} stand.x out of bounds: ${s.stand.x}`);
+    assert.ok(s.stand.z > back && s.stand.z < -2.3, `line ${s.line} stand.z out of bounds: ${s.stand.z}`);
   }
   assert.equal(stationForLine(plan, 12)?.callTarget, 'square');
 });
@@ -60,18 +61,19 @@ test('main() room plan builds call, alloc, if/else branch fork, and return', () 
   assert.ok((byLine.get(26)?.prop.x ?? 0) > 0);
 });
 
-test('square() room plan lays out decl and return on distinct stations with a back exit door', () => {
+test('square() room plan lays out decl and return on distinct stations ending at the exit', () => {
   const plan = buildRoomPlan(sliceRoom('square', 'square', 1, 4));
   assert.equal(plan.stations.length, 2);
   assert.ok(plan.depth >= 7.8);
   assert.equal(plan.stations[0].kind, 'decl');
   assert.equal(plan.stations[0].varName, 'result');
   assert.equal(plan.stations[1].kind, 'return');
-  assert.ok(plan.exitDoor.z < -7, 'return exit door sits at the far end away from entrance');
+  assert.deepEqual(plan.exitDoor, plan.stations[1].prop, 'the exit door is where the path ends, at return');
+  assert.ok(plan.stations[1].stand.z < plan.stations[0].stand.z, 'return comes after the declaration');
   assert.notEqual(plan.stations[0].stand.z, plan.stations[1].stand.z);
 });
 
-test('long functions automatically grow room depth so every station fits inside bounds', () => {
+test('long functions fold into columns so every station fits inside bounds', () => {
   const lines = [
     'int big_fn(int n) {',
     ...Array.from({ length: 24 }, (_, i) => `  int v${i} = ${i};`),
@@ -79,9 +81,39 @@ test('long functions automatically grow room depth so every station fits inside 
     '}',
   ];
   const plan = buildRoomPlan({ room: 'big_fn', fn: 'big_fn', startLine: 1, endLine: lines.length, lines });
-  assert.ok(plan.depth > 20, `expected expanded depth > 20, got ${plan.depth}`);
+  assert.ok(plan.depth < 16, `folded depth should stay bounded, got ${plan.depth}`);
+  assert.ok(plan.halfWidth > 3.8, `folded room should be wider, got ${plan.halfWidth}`);
   const back = -2 - plan.depth;
   for (const s of plan.stations) {
-    assert.ok(s.prop.z > back + 0.8, `line ${s.line} prop.z=${s.prop.z} exceeds back=${back}`);
+    assert.ok(s.prop.z > back + 0.3, `line ${s.line} prop.z=${s.prop.z} exceeds back=${back}`);
+    assert.ok(Math.abs(s.prop.x) < plan.halfWidth - 0.3, `line ${s.line} prop.x=${s.prop.x}`);
   }
+});
+
+test('stations in each lane know which if they belong to', () => {
+  const plan = buildRoomPlan(sliceRoom('main', 'main', 20, 29));
+  const byLine = new Map(plan.stations.map((s) => [s.line, s]));
+  assert.equal(byLine.get(24)?.branchHeader, 23);
+  assert.equal(byLine.get(26)?.branchHeader, 23);
+  assert.equal(byLine.get(28)?.branchHeader, undefined);
+});
+
+test('the resident walks the floor path from the door to a station', () => {
+  const plan = buildRoomPlan(sliceRoom('main', 'main', 20, 29));
+  const target = plan.stations.find((s) => s.line === 26);
+  assert.ok(target);
+  const route = routeInRoom(plan, { x: 0, z: -2.05 }, target.stand);
+  assert.deepEqual(route.at(-1), target.stand);
+  assert.ok(route.length > 2, 'route bends through the fork');
+});
+
+test('rooms are ordered by calls from main, depth first', () => {
+  const plans = new Map(
+    [
+      sliceRoom('square', 'square', 1, 4),
+      sliceRoom('fill', 'fill', 6, 18),
+      sliceRoom('main', 'main', 20, 29),
+    ].map((src) => [src.room, buildRoomPlan(src)]),
+  );
+  assert.deepEqual(callOrder(['square', 'fill', 'main', 'unused'], plans), ['main', 'fill', 'square', 'unused']);
 });

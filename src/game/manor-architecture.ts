@@ -4,7 +4,7 @@ import {
   PlaneGeometry, RingGeometry, Sprite, SpriteMaterial, SRGBColorSpace, Vector3,
 } from 'three';
 import type { Material, Object3D } from 'three';
-import { CRYPT_DEPTH, type Layout, type Point, type Room } from './manor-layout.ts';
+import { CRYPT_DEPTH, type Layout, type Point, ROOM_GAP, type Room } from './manor-layout.ts';
 import { prop } from './manor-models.ts';
 import type { ManorAssets, Model, Size } from './manor-models.ts';
 import type { RoomPlan, RoomStation, StationKind } from './room-plan.ts';
@@ -62,47 +62,41 @@ function drawBadgeCanvas(
   highlight = false,
 ): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
-  canvas.width = 320;
-  canvas.height = 104;
+  canvas.width = 280;
+  canvas.height = 76;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    // Rounded dark card
-    ctx.fillStyle = highlight ? 'rgba(18, 42, 48, 0.96)' : 'rgba(12, 16, 28, 0.92)';
+    // Subtle dark-glass pill so 3D architecture stays front and center
+    ctx.fillStyle = highlight ? 'rgba(14, 28, 36, 0.9)' : 'rgba(10, 13, 22, 0.72)';
     ctx.beginPath();
-    ctx.roundRect(4, 4, 312, 96, 14);
+    ctx.roundRect(4, 4, 272, 68, 12);
     ctx.fill();
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = highlight ? 6 : 4;
+    ctx.strokeStyle = highlight ? accent : 'rgba(148, 163, 184, 0.35)';
+    ctx.lineWidth = highlight ? 3.5 : 2;
     ctx.stroke();
 
-    // Kind pill on top-left
+    // Small muted accent dot + tag
     ctx.fillStyle = accent;
-    ctx.beginPath();
-    ctx.roundRect(14, 14, 92, 28, 8);
-    ctx.fill();
-    ctx.fillStyle = '#090d16';
-    ctx.font = '800 18px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(tag, 60, 29, 86);
-
-    // Main text below
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '700 24px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.font = '700 15px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(title, 16, 70, 288);
+    ctx.fillText(tag, 16, 23, 248);
+
+    // Clean code/value text
+    ctx.fillStyle = highlight ? '#f8fafc' : '#cbd5e1';
+    ctx.font = '600 20px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(title, 16, 51, 248);
   }
   return canvas;
 }
 
-// Camera-facing 3D billboard sign so code constructs and live values stay legible at 100% zoom.
+// Subtle camera-facing 3D label that never obscures the manor architecture.
 export function createBillboard(
   tag: string,
   title: string,
   accent: string,
-  scaleX = 1.65,
-  scaleY = 0.54,
+  scaleX = 1.12,
+  scaleY = 0.31,
   highlight = false,
 ): Sprite {
   const canvas = drawBadgeCanvas(tag, title, accent, highlight);
@@ -179,30 +173,38 @@ export function createPlaque(
   return mesh;
 }
 
-// Thick 3D floor road strip connecting point A to point B (used for paths & Y-shaped if/else forks).
-function makeFloorStrip(
+// Natural stone stepping tiles placed along a path (replaces flat neon strips).
+function addSteppingStones(
+  assets: ManorAssets,
+  parent: Group,
   ax: number,
   az: number,
   bx: number,
   bz: number,
-  width: number,
-  color: number,
-  emissiveIntensity = 0.25,
-): { mesh: Mesh; material: MeshStandardMaterial } {
-  const dx = bx - ax;
-  const dz = bz - az;
-  const len = Math.max(0.05, Math.hypot(dx, dz));
+  step = 0.95,
+): void {
+  const dist = Math.hypot(bx - ax, bz - az);
+  const count = Math.max(1, Math.floor(dist / step));
+  for (let i = 1; i <= count; i += 1) {
+    const t = i / (count + 1);
+    const tile = prop(assets, 'stone', [0.58, 0.04, 0.52]);
+    tile.position.set(ax + (bx - ax) * t, 0.005, az + (bz - az) * t);
+    parent.add(tile);
+  }
+}
+
+// Subtle warm/cool floor torchlight sconce material for taken vs untaken branch corridors.
+function makeBranchLanternGlow(color: number, emissiveIntensity: number): { mesh: Mesh; material: MeshStandardMaterial } {
   const material = new MeshStandardMaterial({
     color,
     emissive: color,
     emissiveIntensity,
-    roughness: 0.55,
-    metalness: 0.1,
+    roughness: 0.4,
+    transparent: true,
+    opacity: 0.85,
   });
-  const mesh = new Mesh(new BoxGeometry(width, 0.045, len), material);
-  mesh.position.set((ax + bx) / 2, 0.025, (az + bz) / 2);
-  mesh.rotation.y = Math.atan2(dx, dz);
-  mesh.receiveShadow = true;
+  const mesh = new Mesh(new RingGeometry(0.18, 0.34, 20), material);
+  mesh.rotation.x = -Math.PI / 2;
   return { mesh, material };
 }
 
@@ -223,15 +225,15 @@ function buildStationVisual(
   switch (station.kind) {
     case 'decl':
     case 'assign': {
-      // Variable workbench/pedestal: visually unmistakable as a variable/data slot.
-      const desk = prop(assets, 'desk', [0.88, 0.56, 0.54]);
+      // Variable workbench/pedestal
+      const desk = prop(assets, 'desk', [0.82, 0.54, 0.5]);
       desk.position.set(x, 0, z);
       parent.add(desk);
-      const candle = prop(assets, 'candle', [0.16, 0.28]);
-      candle.position.set(x - 0.26, 0.56, z - 0.1);
+      const candle = prop(assets, 'candle', [0.15, 0.26]);
+      candle.position.set(x - 0.24, 0.54, z - 0.08);
       parent.add(candle);
-      const sign = createBillboard(tag, station.label, accent, 1.48, 0.48);
-      sign.position.set(x, 1.24, z);
+      const sign = createBillboard(tag, station.label, accent, 1.05, 0.29);
+      sign.position.set(x, 1.08, z);
       parent.add(sign);
       if (station.varName) {
         varBadges.push({
@@ -245,113 +247,109 @@ function buildStationVisual(
       break;
     }
     case 'alloc': {
-      // Outlined floor bay where malloc() lays a glowing byte-scaled heap plank.
-      const hw = 0.62;
-      const hd = 0.4;
+      const hw = 0.6;
+      const hd = 0.38;
       const outline = new BufferGeometry();
       outline.setAttribute(
         'position',
         new Float32BufferAttribute(
           [
-            x - hw, 0.035, z - hd,
-            x + hw, 0.035, z - hd,
-            x + hw, 0.035, z + hd,
-            x - hw, 0.035, z + hd,
+            x - hw, 0.03, z - hd,
+            x + hw, 0.03, z - hd,
+            x + hw, 0.03, z + hd,
+            x - hw, 0.03, z + hd,
           ],
           3,
         ),
       );
       parent.add(new LineLoop(outline, new LineBasicMaterial({ color: 0x2dd4bf })));
-      const lantern = prop(assets, 'lantern', [0.26]);
-      lantern.position.set(x - 0.65, 0.04, z - 0.24);
+      const lantern = prop(assets, 'lantern', [0.24]);
+      lantern.position.set(x - 0.62, 0.04, z - 0.22);
       parent.add(lantern);
-      const sign = createBillboard(tag, station.label, accent, 1.55, 0.5);
-      sign.position.set(x, 1.05, z);
+      const sign = createBillboard(tag, station.label, accent, 1.08, 0.3);
+      sign.position.set(x, 0.92, z);
       parent.add(sign);
       break;
     }
     case 'free': {
-      const marker = prop(assets, 'broken', [0.46, 0.42]);
+      const marker = prop(assets, 'broken', [0.44, 0.38]);
       marker.position.set(x, 0.04, z);
       parent.add(marker);
-      const sign = createBillboard(tag, station.label, accent, 1.5, 0.48);
-      sign.position.set(x, 1.05, z);
+      const sign = createBillboard(tag, station.label, accent, 1.05, 0.29);
+      sign.position.set(x, 0.92, z);
       parent.add(sign);
       break;
     }
     case 'loop': {
-      const post = prop(assets, 'lantern', [0.42]);
-      post.position.set(x, 0.06, z);
+      const post = prop(assets, 'lantern', [0.38]);
+      post.position.set(x, 0.05, z);
       parent.add(post);
-      lamps.push(new Vector3(x, 0.6, z));
-      const sign = createBillboard(tag, station.label, accent, 1.72, 0.54);
-      sign.position.set(x, 1.28, z);
+      lamps.push(new Vector3(x, 0.56, z));
+      const sign = createBillboard(tag, station.label, accent, 1.18, 0.32);
+      sign.position.set(x, 1.1, z);
       parent.add(sign);
       break;
     }
     case 'branch': {
-      // Decision crossroads altar
-      const shrine = prop(assets, 'shrine', [0.78, 0.78]);
-      shrine.position.set(x, 0.04, z);
+      // Crossroads lectern/shrine right in front of the twin corridor fork
+      const shrine = prop(assets, 'shrine', [0.72, 0.72]);
+      shrine.position.set(x, 0.02, z);
       parent.add(shrine);
-      const sign = createBillboard(tag, station.label, accent, 1.78, 0.56);
-      sign.position.set(x, 1.48, z);
+      const sign = createBillboard(tag, station.label, accent, 1.24, 0.34);
+      sign.position.set(x, 1.28, z);
       parent.add(sign);
       break;
     }
     case 'call': {
-      // "Room inside a room": an actual doorway + glowing blue portal floor leading into the callee room!
-      const doorway = prop(assets, 'doorway', [1.42, 1.62, 0.36]);
+      // Inner doorway leading into the called function's room
+      const doorway = prop(assets, 'doorway', [1.38, 1.58, 0.36]);
       doorway.position.set(x, 0, z);
       doorway.rotation.y = station.prop.x < 0 ? Math.PI / 2 : 0;
       parent.add(doorway);
       const portal = new Mesh(
-        new BoxGeometry(0.92, 0.06, 0.62),
+        new BoxGeometry(0.84, 0.04, 0.54),
         new MeshStandardMaterial({
-          color: 0x3b82f6,
-          emissive: 0x60a5fa,
-          emissiveIntensity: 0.72,
-          roughness: 0.25,
+          color: 0x2563eb,
+          emissive: 0x3b82f6,
+          emissiveIntensity: 0.45,
+          roughness: 0.35,
         }),
       );
-      portal.position.set(x, 0.03, z);
+      portal.position.set(x, 0.02, z);
       parent.add(portal);
       const sign = createBillboard(
         `ENTER L${station.line}`,
         `${station.callTarget ?? 'fn'}()`,
         '#60a5fa',
-        1.78,
-        0.58,
+        1.18,
+        0.34,
         true,
       );
-      sign.position.set(x, 2.02, z);
+      sign.position.set(x, 1.88, z);
       parent.add(sign);
       break;
     }
     case 'return': {
-      // Separate return exit door at the far end of the room (distinct from front entrance!)
-      const exitArch = prop(assets, 'gardenArch', [1.48, 1.72, 0.38]);
+      // Separate return exit arch at the back of the room
+      const exitArch = prop(assets, 'gardenArch', [1.46, 1.68, 0.38]);
       exitArch.position.set(x, 0, z);
       parent.add(exitArch);
       const pad = new Mesh(
-        new RingGeometry(0.32, 0.5, 28),
-        new MeshBasicMaterial({ color: 0xf472b6, side: DoubleSide }),
+        new RingGeometry(0.3, 0.44, 28),
+        new MeshBasicMaterial({ color: 0xf472b6, side: DoubleSide, transparent: true, opacity: 0.72 }),
       );
       pad.rotation.x = -Math.PI / 2;
-      pad.position.set(x, 0.06, z);
+      pad.position.set(x, 0.04, z);
       parent.add(pad);
-      const banner = prop(assets, 'blueBanner', [0.5, 0.95]);
-      banner.position.set(x + 0.65, 0.35, z);
-      parent.add(banner);
       const sign = createBillboard(
         `EXIT L${station.line}`,
         station.label,
         '#f472b6',
-        1.72,
-        0.56,
+        1.18,
+        0.34,
         true,
       );
-      sign.position.set(x, 2.05, z);
+      sign.position.set(x, 1.94, z);
       parent.add(sign);
       break;
     }
@@ -375,108 +373,82 @@ function buildRoomInterior(
   titlePlaque.position.set(x, 0.03, -2.55);
   group.add(titlePlaque);
 
-  // Thick 3D circular track for each loop so `while`/`for` reads immediately as a ring road.
-  for (const loop of plan.loops) {
-    const segs = 28;
-    for (let i = 0; i < segs; i += 1) {
-      const a0 = (i / segs) * Math.PI * 2;
-      const a1 = ((i + 1) / segs) * Math.PI * 2;
-      const p0x = x + loop.center.x + Math.cos(a0) * loop.radiusX;
-      const p0z = loop.center.z + Math.sin(a0) * loop.radiusZ;
-      const p1x = x + loop.center.x + Math.cos(a1) * loop.radiusX;
-      const p1z = loop.center.z + Math.sin(a1) * loop.radiusZ;
-      const seg = makeFloorStrip(p0x, p0z, p1x, p1z, 0.42, 0x7c3aed, 0.36);
-      group.add(seg.mesh);
-    }
-    const hub = createBillboard('LOOP', `L${loop.headerLine}`, '#c084fc', 1.25, 0.42);
-    hub.position.set(x + loop.center.x, 0.72, loop.center.z);
-    group.add(hub);
+  // The code path on the floor: stepping stones along every flow segment.
+  for (const edge of plan.edges) {
+    addSteppingStones(assets, group, x + edge.a.x, edge.a.z, x + edge.b.x, edge.b.z, 0.9);
   }
 
-  // Physical Y-shaped corridor fork for each `if / else` branch:
-  // a central divider wall separates the LEFT (TRUE) corridor and RIGHT (FALSE) corridor,
-  // with iron gates at each corridor entrance so the untaken path stays visibly barred.
-  for (const branch of plan.branches) {
-    const ox = x + branch.origin.x;
-    const oz = branch.origin.z;
-    const tx = x + branch.thenPoint.x;
-    const tz = branch.thenPoint.z;
-    const ex = x + branch.elsePoint.x;
-    const ez = branch.elsePoint.z;
-    const mx = x + branch.mergePoint.x;
-    const mz = branch.mergePoint.z;
+  // Each loop (`while`/`for`/`do`): its return lane is part of the path above; a lantern marks
+  // the corner where the lane turns back to the header.
+  for (const loop of plan.loops) {
+    const corner = prop(assets, 'lantern', [0.34]);
+    corner.position.set(x + loop.corner.x, 0.02, loop.corner.z);
+    group.add(corner);
+    lamps.push(new Vector3(x + loop.corner.x, 0.5, loop.corner.z));
+  }
 
-    // Central divider wall splitting the room into two separate corridors
-    const wallFrontZ = oz - 0.65;
-    const wallBackZ = mz + 0.75;
-    const wallLen = Math.max(1.8, wallFrontZ - wallBackZ);
-    const wallMidZ = (wallFrontZ + wallBackZ) / 2;
-    const divider = prop(assets, 'lowWall', [wallLen, 1.38, 0.36]);
-    divider.position.set(x, 0, wallMidZ);
+  // Each `if / else` (and `switch`): a low divider wall between the two lanes with a column at
+  // each end, and an iron gate across each lane's entrance that swings open when taken.
+  for (const branch of plan.branches) {
+    const dx = x + branch.divider.x;
+    const wallLen = Math.max(0.9, branch.divider.top - branch.divider.bottom);
+    const wallMidZ = (branch.divider.top + branch.divider.bottom) / 2;
+    const divider = prop(assets, 'lowWall', [wallLen, 1.45, 0.38]);
+    divider.position.set(dx, 0, wallMidZ);
     divider.rotation.y = Math.PI / 2;
     group.add(divider);
-
-    const frontPillar = prop(assets, 'column', [0.54, 1.85]);
-    frontPillar.position.set(x, 0, wallFrontZ);
-    const backPillar = prop(assets, 'column', [0.54, 1.85]);
-    backPillar.position.set(x, 0, wallBackZ);
+    const frontPillar = prop(assets, 'column', [0.5, 1.95]);
+    frontPillar.position.set(dx, 0, branch.divider.top);
+    const backPillar = prop(assets, 'column', [0.5, 1.95]);
+    backPillar.position.set(dx, 0, branch.divider.bottom);
     group.add(frontPillar, backPillar);
 
-    // Side wing stubs framing the left (TRUE) and right (FALSE) corridor entries
-    const leftStub = prop(assets, 'lowWall', [1.15, 1.15, 0.3]);
-    leftStub.position.set(x - 3.22, 0, wallFrontZ);
-    const rightStub = prop(assets, 'lowWall', [1.15, 1.15, 0.3]);
-    rightStub.position.set(x + 3.22, 0, wallFrontZ);
-    group.add(leftStub, rightStub);
+    // Flow runs toward -z in a down column and +z in an up column; "front" faces the fork.
+    const dir = Math.sign(branch.thenPoint.z - branch.origin.z) || -1;
+    const frontZ = dir < 0 ? branch.divider.top : branch.divider.bottom;
+    // Blue banner on the then (left) side of the front column, amber on the else (right) side.
+    const leftBanner = prop(assets, 'blueBanner', [0.42, 0.8]);
+    leftBanner.position.set(dx - 0.42, 0.85, frontZ - dir * 0.16);
+    const rightBanner = prop(assets, 'banner', [0.42, 0.8]);
+    rightBanner.position.set(dx + 0.42, 0.85, frontZ - dir * 0.16);
+    group.add(leftBanner, rightBanner);
 
-    // Animated iron gates across each branch corridor entrance (swing open on taken arm, stay shut on untaken arm)
+    // Gates hinge on the lane's outer side so they swing away from the divider.
+    const gateZ = branch.thenPoint.z - dir * 0.35;
+    const thenW = Math.max(1.1, Math.min(2.4, branch.thenWidth));
+    const elseW = Math.max(1.1, Math.min(2.4, branch.elseWidth));
     const thenGate = new Group();
-    thenGate.position.set(x - 0.3, 0, wallFrontZ);
-    const thenIron = prop(assets, 'iron', [2.25, 1.45, 0.16]);
-    thenIron.position.set(-1.12, 0, 0);
+    thenGate.position.set(x + branch.thenPoint.x - thenW / 2, 0, gateZ);
+    const thenIron = prop(assets, 'iron', [thenW, 1.4, 0.15]);
+    thenIron.position.set(thenW / 2, 0, 0);
     thenGate.add(thenIron);
-    group.add(thenGate);
-
     const elseGate = new Group();
-    elseGate.position.set(x + 0.3, 0, wallFrontZ);
-    const elseIron = prop(assets, 'iron', [2.25, 1.45, 0.16]);
-    elseIron.position.set(1.12, 0, 0);
+    elseGate.position.set(x + branch.elsePoint.x + elseW / 2, 0, gateZ);
+    const elseIron = prop(assets, 'iron', [elseW, 1.4, 0.15]);
+    elseIron.position.set(-elseW / 2, 0, 0);
     elseGate.add(elseIron);
-    group.add(elseGate);
+    group.add(thenGate, elseGate);
 
-    const thenIn = makeFloorStrip(ox, oz, tx, tz, 0.56, 0x0ea5e9, 0.3);
-    const thenOut = makeFloorStrip(tx, tz, mx, mz, 0.56, 0x0ea5e9, 0.3);
-    const elseIn = makeFloorStrip(ox, oz, ex, ez, 0.56, 0xf59e0b, 0.25);
-    const elseOut = makeFloorStrip(ex, ez, mx, mz, 0.56, 0xf59e0b, 0.25);
-    group.add(thenIn.mesh, thenOut.mesh, elseIn.mesh, elseOut.mesh);
-
-    const trueSign = createBillboard('TRUE', 'THEN ↙', '#38bdf8', 1.22, 0.4);
-    trueSign.position.set(x - 1.5, 1.72, wallFrontZ);
-    const falseSign = createBillboard('FALSE', '↘ ELSE', '#fbbf24', 1.22, 0.4);
-    falseSign.position.set(x + 1.5, 1.72, wallFrontZ);
-    group.add(trueSign, falseSign);
+    const lanternZ = gateZ - dir * 0.45;
+    const thenLantern = prop(assets, 'lantern', [0.28]);
+    thenLantern.position.set(x + branch.thenPoint.x, 0.02, lanternZ);
+    const elseLantern = prop(assets, 'lantern', [0.28]);
+    elseLantern.position.set(x + branch.elsePoint.x, 0.02, lanternZ);
+    group.add(thenLantern, elseLantern);
+    const thenGlow = makeBranchLanternGlow(0x38bdf8, 0.25);
+    thenGlow.mesh.position.set(x + branch.thenPoint.x, 0.03, lanternZ);
+    const elseGlow = makeBranchLanternGlow(0xf59e0b, 0.2);
+    elseGlow.mesh.position.set(x + branch.elsePoint.x, 0.03, lanternZ);
+    group.add(thenGlow.mesh, elseGlow.mesh);
 
     branchVisuals.push({
       room: room.name,
       headerLine: branch.headerLine,
-      thenMats: [thenIn.material, thenOut.material],
-      elseMats: [elseIn.material, elseOut.material],
+      thenMats: [thenGlow.material],
+      elseMats: [elseGlow.material],
       thenGate,
       elseGate,
     });
-  }
-
-  // Subtle floor runner connecting entrance to first station and along the spine.
-  if (plan.spine.length >= 1) {
-    const first = plan.spine[0];
-    group.add(makeFloorStrip(x, -2.2, x + first.x, first.z, 0.28, 0x475569, 0.14).mesh);
-    for (let i = 0; i < plan.spine.length - 1; i += 1) {
-      const a = plan.spine[i];
-      const b = plan.spine[i + 1];
-      if (Math.hypot(b.x - a.x, b.z - a.z) < 4.8) {
-        group.add(makeFloorStrip(x + a.x, a.z, x + b.x, b.z, 0.22, 0x475569, 0.14).mesh);
-      }
-    }
   }
 
   // Place each code line's distinct 3D prop + camera-facing billboard.
@@ -518,26 +490,31 @@ export function buildManor(
 
   for (const [i, room] of rooms.entries()) {
     const x = room.x;
+    const half = room.half;
     const depth = room.bounds.front - room.bounds.back;
     const midZ = (room.bounds.front + room.bounds.back) / 2;
     const backZ = room.bounds.back;
     const group = new Group();
     root.add(group);
     bays.push({ x, group });
-    place(group, 'tree', x - 3.9, -0.6, 4.4, [3.4, 3.9], i * 1.3);
-    place(group, 'iron', x, -0.23, 2.65, [7.8, 0.85, 0.2]);
-    floor(group, 'stone', x, 0, 0, 8, 4);
-    floor(group, 'wood', x, 0, midZ, 7.6, depth);
-    wall(group, x - 2.72, backZ, 2.15);
-    wall(group, x + 2.72, backZ, 2.15);
+    // Back wall: the window in the middle, wall pieces out to the side walls.
+    const backPiece = Math.max(0.2, half - 1.65);
+    // Front wall: the doorway in the middle, low wall pieces out to the side walls.
+    const frontPiece = Math.max(0.2, half - 1.435 + 0.03);
+    place(group, 'tree', x - half - 0.1, -0.6, 4.4, [3.4, 3.9], i * 1.3);
+    place(group, 'iron', x, -0.23, 2.65, [half * 2 + 0.2, 0.85, 0.2]);
+    floor(group, 'stone', x, 0, 0, half * 2 + ROOM_GAP, 4);
+    floor(group, 'wood', x, 0, midZ, half * 2, depth);
+    wall(group, x - 1.65 - backPiece / 2, backZ, backPiece);
+    wall(group, x + 1.65 + backPiece / 2, backZ, backPiece);
     place(group, 'window', x, 0, backZ, [3.3, 2.9, 0.42]);
-    wall(group, x - 3.8, midZ, depth, Math.PI / 2, 1.12);
-    wall(group, x + 3.8, midZ, depth, Math.PI / 2, 0.85);
-    wall(group, x - 2.59, -2, 2.32, 0, 0.6);
-    wall(group, x + 2.59, -2, 2.32, 0, 0.6);
+    wall(group, x - half, midZ, depth, Math.PI / 2, 1.12);
+    wall(group, x + half, midZ, depth, Math.PI / 2, 0.85);
+    wall(group, x - 1.435 - frontPiece / 2 + 0.03, -2, frontPiece, 0, 0.6);
+    wall(group, x + 1.435 + frontPiece / 2 - 0.03, -2, frontPiece, 0, 0.6);
     const frame = place(group, 'doorway', x, 0, -2, [2.87, 2.8, 0.47]);
-    place(group, 'column', x - 3.8, 0, backZ, [0.72, 3.15]);
-    place(group, 'column', x + 3.8, 0, backZ, [0.72, 3.15]);
+    place(group, 'column', x - half, 0, backZ, [0.72, 3.15]);
+    place(group, 'column', x + half, 0, backZ, [0.72, 3.15]);
     const pivot = new Group();
     pivot.position.set(x - 0.86, 0, -1.96);
     group.add(pivot);
@@ -557,12 +534,12 @@ export function buildManor(
     const plan = plans?.get(room.name);
     if (plan && plan.stations.length > 0) {
       buildRoomInterior(assets, group, room, plan, lamps, branchVisuals, varBadges);
-      lamp(group, x - 3.1, 0, -2.5);
+      lamp(group, x - half + 0.7, 0, -2.5);
       for (let lz = -7.5; lz > backZ + 1.4; lz -= 6) {
-        lamp(group, x - 3.25, 0, lz);
-        lamp(group, x + 3.25, 0, lz);
+        lamp(group, x - half + 0.55, 0, lz);
+        lamp(group, x + half - 0.55, 0, lz);
       }
-      lamp(group, x + 3.1, 0, backZ + 0.7);
+      lamp(group, x + half - 0.7, 0, backZ + 0.7);
     } else {
       place(group, i % 2 ? 'kitchen' : 'desk', x, 0, -7.5, [2.4, 1.07, 1.04]);
       place(group, 'shelf', x - 2.8, 0, -7.2, [1.75, 1.85, 0.52], -Math.PI / 2);

@@ -44,5 +44,5 @@ src/
 - spec은 세 파일이다: `requirements.md`, `design.md`, `tasks.md`
 - 새 모듈이나 큰 기능은 `.kiro/specs/<기능>/`에 이 세 파일을 먼저 만든다 (K1)
 - 작업을 끝내면 같은 PR에서 `tasks.md`의 상태를 바꾼다 (K2)
-- 지금 쓰는 spec: `workspace-tools`, `manor-3d`, `manor-integration`, `native-bridge`. `interpreter-pointers`는 아직 없다
+- 지금 쓰는 spec: `workspace-tools`, `manor-3d`, `manor-integration`, `native-bridge`, `manor-flow`. `interpreter-pointers`는 아직 없다
 - 지금 있는 spec 중 `live-sync`, `execution-state`, `map-edit`, `room-state`, `replay-limit-notice`는 옛 방향 기준이다. 근거로 쓰지 않는다

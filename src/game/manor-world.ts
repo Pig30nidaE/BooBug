@@ -10,10 +10,10 @@ import { buildManor, createPlaque, plotPosition, updateBillboard } from './manor
 import {
   contains, CRYPT_DEPTH, floorHeight, manorLayout, roomExit, roomRoute, walkable,
 } from './manor-layout.ts';
-import type { Point } from './manor-layout.ts';
+import type { Point, RoomSize } from './manor-layout.ts';
 import { disposeModels, loadManorAssets, ManorActor, prop } from './manor-models.ts';
 import type { ManorAssets } from './manor-models.ts';
-import { buildRoomPlan, stationForLine } from './room-plan.ts';
+import { buildRoomPlan, callOrder, routeInRoom, stationForLine } from './room-plan.ts';
 import type { RoomPlan, RoomSource, RoomStation } from './room-plan.ts';
 
 const KEYS = new Set<string>([
@@ -188,15 +188,16 @@ export class ManorWorld {
     this.roomNames = names;
     this.sourcesKey = nextSourcesKey;
     this.plans = new Map();
-    const depths = new Map<string, number>();
+    const sizes = new Map<string, RoomSize>();
     if (sources) {
       for (const src of sources) {
         const plan = buildRoomPlan(src);
         this.plans.set(src.room, plan);
-        depths.set(src.room, plan.depth);
+        sizes.set(src.room, { depth: plan.depth, half: plan.halfWidth });
       }
     }
-    this.layout = manorLayout(names, depths);
+    // Rooms follow the calls: main, then each callee the first time it is called.
+    this.layout = manorLayout(callOrder(names, this.plans), sizes);
     if (this.building) {
       for (const door of this.building.doors) {
         for (const material of door.cutaway) material.dispose();
@@ -261,71 +262,16 @@ export class ManorWorld {
     );
   }
 
-  // Builds a wall-safe path between two points inside the same room so the execution actor
-  // walks through open branch gates and around central divider walls instead of clipping through them.
+  // The walk between two points inside the same room, along the room's floor path (flow
+  // direction preferred), so the actor follows loops and branch lanes instead of cutting
+  // through divider walls.
   private intraRoomRoute(roomX: number, plan: RoomPlan | undefined, from: Point, to: Point): Point[] {
-    if (!plan || plan.branches.length === 0) return [to];
-    for (const branch of plan.branches) {
-      const wallFrontZ = branch.origin.z - 0.65;
-      const wallBackZ = branch.mergePoint.z + 0.75;
-      const fromSide = from.x < roomX ? -1 : 1;
-      const toSide = to.x < roomX ? -1 : 1;
-      const laneX = (side: number) => roomX + side * 1.45;
-
-      // Case 1: Entering a branch corridor from the front (past the gate at wallFrontZ)
-      if (from.z > wallFrontZ && to.z <= wallFrontZ && to.z >= wallBackZ - 0.2) {
-        const gx = laneX(toSide);
-        return [
-          { x: gx, z: wallFrontZ + 0.45 },
-          { x: gx, z: wallFrontZ - 0.35 },
-          to,
-        ];
-      }
-
-      // Case 2: Exiting a branch corridor out the back past the central divider wall toward merge/exit
-      if (from.z <= wallFrontZ && from.z >= wallBackZ - 0.1 && to.z < wallBackZ) {
-        const gx = laneX(fromSide);
-        return [
-          { x: gx, z: wallBackZ - 0.4 },
-          { x: roomX, z: Math.min(wallBackZ - 0.55, (wallBackZ - 0.4 + to.z) / 2) },
-          to,
-        ];
-      }
-
-      // Case 3: Walking backward from merge/exit back into a branch corridor (e.g. rewind)
-      if (from.z < wallBackZ && to.z >= wallBackZ && to.z <= wallFrontZ) {
-        const gx = laneX(toSide);
-        return [
-          { x: roomX, z: wallBackZ - 0.45 },
-          { x: gx, z: wallBackZ - 0.4 },
-          to,
-        ];
-      }
-
-      // Case 4: Walking backward from inside a branch corridor to the front (e.g. rewind to `if`)
-      if (from.z <= wallFrontZ && from.z >= wallBackZ && to.z > wallFrontZ) {
-        const gx = laneX(fromSide);
-        return [
-          { x: gx, z: wallFrontZ - 0.3 },
-          { x: gx, z: wallFrontZ + 0.45 },
-          to,
-        ];
-      }
-
-      // Case 5: Crossing between left (then) and right (else) corridors — go around the front gate
-      if (
-        from.z <= wallFrontZ && from.z >= wallBackZ &&
-        to.z <= wallFrontZ && to.z >= wallBackZ &&
-        fromSide !== toSide
-      ) {
-        return [
-          { x: laneX(fromSide), z: wallFrontZ + 0.45 },
-          { x: laneX(toSide), z: wallFrontZ + 0.45 },
-          to,
-        ];
-      }
-    }
-    return [to];
+    const local = routeInRoom(
+      plan,
+      { x: from.x - roomX, z: from.z },
+      { x: to.x - roomX, z: to.z },
+    );
+    return local.map((q) => ({ x: q.x + roomX, z: q.z }));
   }
 
   showSnapshot(snapshot: Snapshot, onDrawn?: () => void, activeLine?: number | null): void {
@@ -407,10 +353,14 @@ export class ManorWorld {
       }
 
       // Track taken if/else branch arm so the chosen fork road lights up and the other dims.
-      if (station?.branchArm) {
-        this.takenBranches.set(room.name, station.branchArm);
-      } else if (station?.kind === 'branch' || snapshot.step === 0) {
-        this.takenBranches.delete(room.name);
+      if (snapshot.step === 0) {
+        for (const key of [...this.takenBranches.keys()]) {
+          if (key.startsWith(`${room.name}:`)) this.takenBranches.delete(key);
+        }
+      }
+      if (station?.kind === 'branch') this.takenBranches.delete(`${room.name}:${station.line}`);
+      if (station?.branchArm && station.branchHeader !== undefined) {
+        this.takenBranches.set(`${room.name}:${station.branchHeader}`, station.branchArm);
       }
     } else {
       this.residentRoute = [];
@@ -429,7 +379,7 @@ export class ManorWorld {
   private updateBranchVisuals(): void {
     if (!this.building) return;
     for (const bv of this.building.branchVisuals) {
-      const taken = this.takenBranches.get(bv.room);
+      const taken = this.takenBranches.get(`${bv.room}:${bv.headerLine}`);
       const thenIntensity = taken === 'then' ? 0.92 : taken === 'else' ? 0.04 : 0.3;
       const elseIntensity = taken === 'else' ? 0.92 : taken === 'then' ? 0.04 : 0.25;
       for (const m of bv.thenMats) m.emissiveIntensity = thenIntensity;
@@ -487,12 +437,12 @@ export class ManorWorld {
       // and walk through the doorway so editor-cursor navigation feels responsive.
       if (Math.abs(room.x - from.x) > 24 && from.z <= 2) {
         this.player.object.position.set(room.x - Math.sign(room.x - from.x) * 2.2, 0, 0);
-        this.walkRoute = roomRoute(this.player.object.position, room);
+        this.walkRoute = roomRoute(this.layout, this.player.object.position, room);
       } else {
         const hall = { x: this.layout.east, z: 0 };
         this.walkRoute = from.z > 2
-          ? [{ x: hall.x, z: from.z }, hall, ...roomRoute(hall, room)]
-          : roomRoute(from, room);
+          ? [{ x: hall.x, z: from.z }, hall, ...roomRoute(this.layout, hall, room)]
+          : roomRoute(this.layout, from, room);
       }
     }
     if (focus) this.host.focus({ preventScroll: true });
@@ -508,7 +458,7 @@ export class ManorWorld {
       this.walkRoute = [{ x: east, z: from.z }, { x: east, z: 13.45 }];
     } else {
       this.walkRoute = [];
-      if (from.z < -2) this.walkRoute.push(...roomExit(from));
+      if (from.z < -2) this.walkRoute.push(...roomExit(this.layout, from));
       this.walkRoute.push({ x: east, z: 0 }, { x: east, z: 13.45 });
     }
     this.host.focus({ preventScroll: true });
