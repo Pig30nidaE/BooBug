@@ -9,7 +9,9 @@ inclusion: always
 
 2026-11-24: 웹 방향으로 바꾸기로 동료와 합의함 (2026-11-24).
 Phaser 4 + CodeMirror 6 + React + Vite + TypeScript 해석기로 만들고, pnpm을 쓰며, 웹 브라우저에서 실행한다.
-이전 결정(A: VSCodium 확장, B: 단독 Electron 앱, clang + LLDB 실행)은 "버린 대안"에 남겼다.
+이전 결정(A: VSCodium 확장, B: 단독 Electron 앱)은 "버린 대안"에 남겼다.
+
+2026-11-29: clang + LLDB를 다시 쓰기로 정함. 해석기와 함께 두 실행 경로를 둔다. 실제 C는 개발 서버의 clang + lldb-dap 브리지(`server/bridge/`)가 돌리고, 브리지가 없으면 해석기가 돌린다.
 
 ## 근거
 
@@ -21,17 +23,20 @@ Phaser 4 + CodeMirror 6 + React + Vite + TypeScript 해석기로 만들고, pnpm
 ## 현재 진행 상태
 
 - 비교 시제품은 `feat/codemirror-spike`의 `spike/codemirror/`에 있다. main에 머지하지 않고 비교 기록으로 남긴다.
-- 제품 코드는 저장소 루트에 있다(`src/`, `package.json`, `index.html` 등). 시제품을 옮겨 왔고, 폴더 나누기(`src/{interp,state,panels,game}/`)는 workspace-tools 작업에서 한다.
-- 다음 spec: `workspace-tools`(패널, 파일, 에디터, 툴바, 콘솔, 수첩, 타임라인, 단축키, 도움말), `interpreter-pointers`(포인터, 배열, printf, 오류 감지).
-- 옛 코드(`workbench/`, `desktop/`, 옛 `src/`, `native/`, 옛 `scripts/`, `art/`, `contracts/`, npm 설정)는 2026-11-24에 지웠다. 지금 `scripts/`에는 새로 만든 `examples-regression.ts`만 있다. Monaco도 함께 없어졌다.
+- 제품 코드는 저장소 루트에 있다(`src/`, `package.json`, `index.html` 등). 폴더 나누기(`src/{interp,state,panels,game}/`)는 workspace-tools 작업 1에서 끝냈다. 그 뒤 `src/shell/`(공통 화면 틀), `src/platform/`(브라우저 디스크 접근, 브리지 클라이언트), `server/bridge/`가 더해졌다.
+- (2026-11-29) workspace-tools는 작업 1–10, 12, 13이 main(PR #11, #12)과 `feat/live-lldb-and-tools`에 들어갔다. 남은 것은 11(겹친 점 쌓기), 14 체크포인트, 선택 속성 테스트다. `interpreter-pointers` spec은 아직 만들지 않았다.
+- (2026-11-29) 게임은 Phaser 2.5D 호출 맵에 더해 Three.js 3D 저택(`src/game/manor-*`)이 들어갔다. spec은 `manor-3d`, `manor-integration`이다.
+- (2026-11-29) clang + lldb-dap 브리지가 들어갔다(PR #11에서 main에 머지, `feat/live-lldb-and-tools`에서 live LLDB로 넓힘). 2026-11-29에 쓰기로 정했다. spec은 `native-bridge`다.
+- 옛 코드(`workbench/`, `desktop/`, 옛 `src/`, `native/`, 옛 `scripts/`, `art/`, `contracts/`, npm 설정)는 2026-11-24에 지웠다. Monaco도 함께 없어졌다. 지금 `scripts/`에는 `examples-regression.ts`, `e2e.sh`, `prepare-manor-assets.py`가 있다.
 
 ## 바뀐 결정
 
 | 결정 | 이유 | 버린 대안 |
 |---|---|---|
-| 앱은 웹 앱이다. React 19 + Vite 8, 브라우저에서 실행한다 | 설치 없이 열리고 OS를 가리지 않는다 | A: VSCodium 확장. macOS 앱 묶음과 확장 호스트·webview 메시지 길이 필요해 무겁다 |
+| 앱은 웹 앱이다. React 19 + Vite 8, 브라우저에서 실행한다 | 설치 없이 열리고 OS를 가리지 않는다. 실제 C 실행만 개발 서버와 clang, lldb-dap이 필요하다 | A: VSCodium 확장. macOS 앱 묶음과 확장 호스트·webview 메시지 길이 필요해 무겁다 |
 | | | B: 단독 Electron 앱. 실행 방식은 A와 같고 껍데기만 다르며, 웹보다 배포가 무겁다 |
-| 실행은 TypeScript로 만든 C 해석기. 단계마다 상태를 저장한다 | 되감기와 "고친 곳 앞까지 유지하고 이어서 실행"이 된다 | clang + LLDB 실행. 실제 프로그램을 돌리지만, 코드를 바꾸면 기록이 무효가 되어 이어서 실행할 수 없다 |
+| 실행은 두 경로다. TypeScript C 해석기는 단계마다 상태를 저장한다 | 되감기와 "고친 곳 앞까지 유지하고 이어서 실행"이 된다 | 해석기만 쓰기. C 범위가 좁아 실제 C 예제(포인터, 문자열, 여러 파일)를 못 돌린다 |
+| clang + lldb-dap 브리지는 실제 C를 컴파일해 줄마다 기록하고, 그 기록을 해석기와 같은 `Session`으로 바꾼다. C 파일의 Start Debug는 브리지가 있으면 live LLDB로 시작한다 (2026-11-29) | 실제 C 전체를 돌리고, 되감기·타임라인·맵을 해석기 실행과 같이 쓴다. jump, until, return, expr을 LLDB로 한다 | clang + LLDB만 쓰기. 코드를 바꾸면 기록이 무효가 되어 고친 곳부터 이어서 실행할 수 없다(브리지 실행은 처음부터 다시 돈다). 개발 서버와 도구 설치가 필요해 정적 배포에서는 못 쓴다 |
 | 에디터는 CodeMirror 6 | 작고 브라우저에서 바로 뜬다. 줄 강조, 여백 표시, 장식을 직접 다룬다 | Monaco |
 | 게임 화면은 Phaser 4 (2.5D 아이소메트릭, 픽셀 아트) | 기존 Pixelbolt 스프라이트를 그대로 쓴다. 타일, 카메라, 트윈이 기본으로 있다 | 직접 짠 Canvas 던전 렌더러(`desktop/dungeon.js`) |
 | 언어는 TypeScript strict | 해석기 상태와 패널이 같은 타입을 본다 | JavaScript + `checkJs` |
@@ -51,10 +56,14 @@ Phaser 4 + CodeMirror 6 + React + Vite + TypeScript 해석기로 만들고, pnpm
 
 | 항목 | 상태 |
 |---|---|
+| 브리지 지원 OS | macOS에서 확인. Linux 확인 안 함. Windows는 heap shim이 POSIX라 안 됨 (`native-bridge` N3) |
+| 정수가 아닌 변수 표시(구조체, 배열, `double`, 문자열) | `Frame.vars`가 숫자만 담아 버린다. 계약 변경 필요 (`native-bridge` N4) |
+| 브리지 실행에서 이어서 실행 | 지금은 Resume with edits가 처음부터 다시 컴파일하고 실행한다. 고친 곳부터 이어 가는 방법은 미정 |
+| 브리지 배포 | 브리지는 Vite 개발 서버 플러그인이라 `pnpm build` 결과물에는 없다. 정적 배포에서 실제 C를 돌릴 방법은 미정 |
 | 해석기 C 범위 확장(포인터, NULL, 배열, `++`/`--`, `printf`, 오류 감지) | interpreter-pointers spec에서 정함 |
 | 런타임 행동(free, kill, reap, close)을 해석기 상태에 적용하는 방법 | 미정 |
 | 좀비 프로세스·교착 상태 예제에 필요한 `fork`, 스레드 | 범위 밖. 나중에 정함 |
 | Kiro 훅 | `post-task-verify`, `examples-regression`, `biome-on-save`(새 구조 `src`·`scripts`, `.tsx` 포함으로 수정함), `kiro-usage-log`, `ui-english-check`를 `.kiro/hooks/`에 만들었다. 프롬프트 훅 둘은 실제 발동을 아직 확인하지 못했다 |
 | 예제 회귀의 출력 비교 | 해석기에 `printf`가 없어 종료 값·상태·누수 개수·오류·단계 수만 비교한다. `interpreter-pointers`에서 출력 필드를 더함 |
 | `biome.json` 작성 | 준비 중 |
-| 스프라이트 다시 만드는 방법(`art/`를 지웠으므로) | 미정. 지금 파일은 `public/assets/lantern-crypt.*` 하나뿐이다 |
+| 스프라이트 다시 만드는 방법(`art/`를 지웠으므로) | 미정. 지금 `public/assets/`에는 `lantern-crypt.*`, `haunted-manor/`, `manor-3d/`가 있고, `haunted-characters.*`, `haunted-tiles.*`는 아직 커밋 전이다. 저택 에셋은 `scripts/prepare-manor-assets.py`로 준비한다 |

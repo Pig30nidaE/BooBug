@@ -20,7 +20,7 @@
 
 | # | 결정할 것 | 상태 | 영향 요구사항 |
 |---|---|---|---|
-| O6 | 디버거 단축키(Step over, Step in, Step out, Continue)와 진행/탐색 모드 전환 키 | 사람 확인 대기. 아래 "O6 선택지" 참조. 에디터 단축키 목록 A·B와 겹치면 안 되고, `Mod+Enter`(CodeMirror `insertBlankLine`)와 `Mod+Shift+\`(짝 괄호 이동)는 쓰지 않는다. 이전에 제안한 `Mod+\`, `Mod+'`, `Mod+;`, `Mod+Shift+;`, `Mod+Shift+\`는 철회했다 | 요구사항 1, 5, 9 |
+| O6 | 디버거 단축키(Step over, Step in, Step out, Continue)와 진행/탐색 모드 전환 키 | (2026-11-29) 코드는 안 3으로 구현했다(커밋 48b4440): `F5` Continue, `F10` Step over, `F11` Step in, `Shift+F11` Step out, `F2` 진행/탐색 전환, 콘솔 명령 `c`/`n`/`s`/`finish`. Debug 모드에서만 동작한다. 사람 확인이 끝나면 "대기" 표시를 지운다. 아래 "O6 선택지" 참조. 에디터 단축키 목록 A·B와 겹치면 안 되고, `Mod+Enter`(CodeMirror `insertBlankLine`)와 `Mod+Shift+\`(짝 괄호 이동)는 쓰지 않는다. 이전에 제안한 `Mod+\`, `Mod+'`, `Mod+;`, `Mod+Shift+;`, `Mod+Shift+\`는 철회했다 | 요구사항 1, 5, 9 |
 
 ### O6 선택지
 

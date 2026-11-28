@@ -4,11 +4,13 @@
 
 - 코드가 곧 게임 맵이다. 함수는 **방**, 실행 위치는 **주민**이 된다.
 - 코드를 한 단계씩 실행하면 주민이 방을 오가고, `malloc`과 `free`에서 물건이 생기고 사라진다.
-- 실행은 브라우저 안의 **C 해석기**가 한다. 단계마다 상태를 저장해서 되감기와 "고친 곳부터 이어서 실행"이 된다.
+- 실행은 두 가지다. 브라우저 안의 **C 해석기**는 C 일부를 돌리고, 단계마다 상태를 저장해서 되감기와 "고친 곳부터 이어서 실행"이 된다. 개발 서버의 **clang + LLDB 브리지**는 실제 C를 컴파일해 LLDB로 한 줄씩 돌리고, 그 기록을 같은 화면에서 되감는다.
 
 > **실행 조건**
-> - 개발에는 Node.js 24와 pnpm(corepack)이 있어야 한다. 실행은 최신 브라우저에서 한다.
-> - clang, LLDB, Xcode Command Line Tools, Electron은 쓰지 않는다. OS를 가리지 않는다.
+> - 개발에는 Node.js 24와 pnpm(corepack)이 있어야 한다. 화면은 최신 브라우저에서 본다.
+> - 실제 C 실행에는 `clang`과 `lldb-dap`이 있어야 한다. macOS는 Xcode Command Line Tools(`xcrun -f lldb-dap`)를 설치한다. 확인한 곳은 macOS다. Linux는 LLVM을 설치해 `PATH`에 두면 되지만 아직 확인하지 않았고, Windows는 지원하지 않는다. 브리지는 `pnpm dev`에서만 돈다.
+> - clang이나 lldb-dap이 없거나 `pnpm build`로 만든 정적 파일이면 해석기만 쓴다.
+> - Electron은 쓰지 않는다.
 > - 해석기는 C의 일부만 지원한다. 범위는 `## 언어`를 본다.
 
 ## 에디터와 게임
@@ -26,6 +28,8 @@ flowchart LR
   GM[game/<br/>Phaser 4 맵] <-- 읽기 · 요청 --> ST
   ST -- 파싱 · 한 단계 실행 --> IN[interp/<br/>TS C 해석기]
   IN -- 단계마다 상태 --> ST
+  ST -- 실행 요청 · live 명령 --> BR[server/bridge/<br/>clang + lldb-dap]
+  BR -- 줄마다 기록 --> ST
 ```
 
 ## 무엇을 배우나
@@ -44,7 +48,8 @@ flowchart LR
 | 부분 | 하는 일 | 폴더 |
 |---|---|---|
 | 해석기 | C 일부를 파싱하고 한 문장씩 실행한다. 단계마다 바뀌지 않는 상태(호출 스택, 변수, 힙)를 만든다 | `src/interp/` |
-| 공통 상태 | 소스, 실행 기록, 선택한 단계, 브레이크포인트, 출력을 한 곳에 둔다. 되감기와 이어서 실행을 한다. 게임이 붙는 연결 지점이다 | `src/state/` |
+| 브리지 | Vite 개발 서버 플러그인. `clang -g -O0`으로 컴파일하고 `lldb-dap`으로 한 줄씩 실행해 프레임, 변수, `malloc`/`free`, 출력을 기록한다. live LLDB 세션도 연다 | `server/bridge/` |
+| 공통 상태 | 소스, 실행 기록, 선택한 단계, 브레이크포인트, 출력을 한 곳에 둔다. 되감기와 이어서 실행을 한다. 게임이 붙는 연결 지점이다. 브리지 기록을 같은 세션 형식으로 바꾼다(`native/`) | `src/state/` |
 | 패널 | 에디터(CodeMirror 6), 툴바, 인스펙터(수첩), 타임라인, 콘솔(예정), 도움말(예정) | `src/panels/` |
 | 게임 | 2.5D 맵. 방, 주민, 무덤, 유령을 그린다 | `src/game/` |
 | 예제 | C 예제 파일 | `examples/` |
@@ -73,9 +78,10 @@ flowchart LR
 | 게임 | Three.js 0.187.0, Phaser 4.2.1 | 3D 저택과 2.5D 호출 맵. [에셋 라이선스](THIRD_PARTY_LICENSES.md) |
 | 에디터 | CodeMirror 6 (`@codemirror/lang-cpp`) | `src/panels/editor/`. 문법 색, 줄 번호, 실행 줄 강조 |
 | 실행 | 직접 짠 TypeScript C 해석기 (재귀 하강 파서, 명시적 호출 스택) | `src/interp/`. 단계마다 동결된 상태를 만든다 |
+| 실제 C 실행 | clang + `lldb-dap`(Debug Adapter Protocol) | `server/bridge/`. 개발 서버에서만 돈다. 같은 출처와 `X-BooBug` 헤더가 있는 요청만 받는다. 녹화는 최대 3,000단계 |
 | 되감기·이어서 실행 | 스냅샷 기록 | `src/state/`. 최대 10,000단계 |
 | 언어 | TypeScript 7 strict | `tsconfig.json` |
-| 테스트 | Node 내장 `node:test` + fast-check 속성 테스트 | `src/**/*.test.ts`, `pnpm test` |
+| 테스트 | Node 내장 `node:test` + fast-check 속성 테스트 | `src/**/*.test.ts`, `server/**/*.test.ts`, `pnpm test`. 브리지 테스트는 clang이나 lldb-dap이 없으면 건너뛴다 |
 | 포맷·린트 | Biome 2.6.8 | `biome.json` 아직 없음 |
 | 패키지 | pnpm 12.23.0 (corepack) | `pnpm-lock.yaml` |
 
@@ -94,10 +100,11 @@ flowchart LR
 | CodeMirror | `codemirror` 6.0.2, `@codemirror/view` 6.43.15, `@codemirror/state` 6.7.6, `@codemirror/language` 6.13.1, `@codemirror/lang-cpp` 6.0.3 |
 | fast-check | 4.11.0 |
 | Biome | 2.6.8 |
+| clang, lldb-dap | 설치된 버전 (macOS는 Xcode Command Line Tools) |
 
 ## 언어
 
-해석기가 지금 지원하는 C 범위다. 넓히는 계획은 interpreter-pointers spec에 있다.
+해석기가 지금 지원하는 C 범위다. 넓히는 계획은 interpreter-pointers spec에 있다. clang + LLDB 브리지는 clang이 컴파일하는 C를 돌린다. 해석기가 거부한 파일은 브리지가 있으면 브리지로 돈다.
 
 | 지원 | 내용 |
 |---|---|
@@ -152,6 +159,8 @@ pnpm dev                          # http://127.0.0.1:5173/
 - **Step**은 문장 하나를 실행한다. **Run to end**는 끝나거나 오류가 날 때까지 실행한다. 끝나면 두 버튼이 비활성이 된다.
 - **Reset**은 에디터의 지금 코드로 처음부터 다시 시작한다.
 - 다음에 실행할 줄은 초록 띠, 실행 오류가 난 줄은 주황 띠로 보인다.
+- 브리지가 있으면 C 파일의 **Start Debug**는 live LLDB 세션으로 시작한다. Step in, Step over, Step out, Continue와 브레이크포인트가 LLDB로 간다. 콘솔에서 `c`, `n`, `s`, `finish`, `jump`, `until`, `return`, `expr`을 쓸 수 있다.
+- 브리지 실행에서 Reset과 Resume with edits는 처음부터 다시 컴파일하고 실행한다. 고친 곳부터 이어서 실행하는 것은 해석기 실행에서만 된다.
 - 코드를 고치면 "Editor has unapplied edits"가 뜬다. **Resume with edits**를 누르면 고친 문장 앞까지 유지하고 이어서 실행한 뒤 "Kept 10 snapshots, dropped 21 (first changed line 13)."처럼 알려 준다. 문법 오류면 오류만 보여 주고 실행 기록은 그대로 둔다.
 
 ### 되감기
@@ -159,6 +168,7 @@ pnpm dev                          # http://127.0.0.1:5173/
 - 시간 막대를 끌거나, 이벤트 표시(할당은 보라, 해제는 초록, 오류와 종료 시 누수는 주황 `!`)나 로그 줄을 누르면 그 단계로 바로 간다. 다시 실행하지 않는다.
 - 되감은 곳에서 **Step**을 누르면 그 뒤 기록을 버리고 새로 이어 간다.
 - **Run 100 rewinds**는 되감기를 100번 해서 걸린 시간을 보여 준다.
+- 브리지 실행은 기록한 테이프를 되감는다. 테이프의 한 단계에서 live LLDB로 다시 들어갈 수 있다(임시 브레이크포인트와 `hitCondition`으로 그 단계까지 실행).
 
 ### 3D 저택
 
@@ -177,6 +187,7 @@ pnpm dev                          # http://127.0.0.1:5173/
 
 - `.kiro/specs/codemirror-spike/` (`feat/codemirror-spike` 브랜치) — 비교 실험 spec과 결과(`results.md`)
 - `.kiro/specs/workspace-tools/`, `.kiro/specs/interpreter-pointers/` — 다음 spec (예정)
+- `.kiro/specs/native-bridge/` — clang + LLDB 브리지 요구사항, 설계, 작업
 - `.kiro/specs/live-sync/`, `execution-state/`, `map-edit/`, `room-state/`, `replay-limit-notice/` — 옛 방향 기준. 근거로 쓰지 않는다
 - `CONTRIBUTING.md` — 부품별 폴더, 담당, 로컬 환경. 규칙은 README의 협업 규칙을 따른다
 - `.kiro/steering/` — Kiro가 읽는 안내. 늘: 제품, 기술, 구조, 결정, 팀 규칙
@@ -187,21 +198,24 @@ pnpm dev                          # http://127.0.0.1:5173/
 
 모든 PR에 적용한다. 자동 수정 '예'인 규칙은 작성자에게 묻지 않고 고칠 수 있다.
 줄 끝에 "(제안)"이 붙은 규칙은 방향 변경으로 새로 제안한 것이다. 합의되면 표시를 지운다.
-줄 끝에 "(변경)"이 붙은 규칙은 2026-11-24 웹 방향 결정에 맞춰 바꾼 것이다. 리뷰가 끝나면 표시를 지운다.
+줄 끝에 "(변경)"이 붙은 규칙은 2026-11-24 웹 방향 결정과 2026-11-29 clang + LLDB 브리지 결정에 맞춰 바꾼 것이다. 리뷰가 끝나면 표시를 지운다.
 
 ### 폴더 구조
 
-목표 구조다. 지금 `src/`는 시제품 그대로 평평하고, workspace-tools 작업에서 이 구조로 나눈다. (변경)
+지금 구조다. workspace-tools 작업 1에서 나눴다. (변경)
 
 ```
 package.json, pnpm-lock.yaml, tsconfig.json, vite.config.ts, index.html
 examples/        interp/(해석기로 도는 예제와 기대 결과)
-public/assets/   Pixelbolt 스프라이트 아틀라스 (lantern-crypt.png, .atlas.json)
+public/assets/   Pixelbolt 스프라이트 아틀라스, 저택 에셋
+server/bridge/   clang + lldb-dap 브리지 (Vite 개발 서버 플러그인, Node)
 src/
   interp/        해석기: parser.ts, interpreter.ts, types.ts (순수 TS)
   state/         공통 상태: 소스, 실행 기록, 선택, 브레이크포인트, 출력. 되감기·이어서 실행. 게임 연결 지점
   panels/        React 패널: editor/(CodeMirror), 툴바, 콘솔, 수첩(인스펙터), 타임라인, 도움말
-  game/          맵 (Phaser): 씬, 맵 모델
+  game/          맵 (Phaser 2.5D 호출 맵, Three.js 3D 저택): 씬, 맵 모델
+  shell/         상단 바, 왼쪽 아이콘 바, 크기 조절
+  platform/      브라우저 디스크 접근, 브리지 클라이언트
   main.tsx, app.tsx   화면 조립
 ```
 
@@ -209,6 +223,7 @@ src/
 |---|---|
 | 브라우저 | `src/**` 전부 |
 | Node (테스트) | `src/interp/**`, `src/state/**`, 순수 모델 파일과 `*.test.ts` |
+| Node (개발 서버) | `server/**`. clang과 lldb-dap을 실행한다 (변경) |
 
 ### 경계 규칙
 
@@ -326,14 +341,16 @@ Biome과 tsc로 바로 잡는 규칙이다. 표에 없는 규칙은 PRoof 모델
 ```sh
 corepack enable pnpm
 pnpm install --frozen-lockfile
-pnpm dev                          # 개발 서버, http://127.0.0.1:5173/
+pnpm dev                          # 개발 서버와 브리지, http://127.0.0.1:5173/
 ```
+
+실제 C 실행에는 `clang`과 `lldb-dap`이 필요하다. macOS는 `xcode-select --install`을 실행한다. Linux(확인 안 함)는 LLVM을 설치하고 `clang --version`과 `lldb-dap`이 `PATH`에서 찾히는지 확인한다. Windows는 지원하지 않는다. 없으면 해석기만 쓴다. 자세한 내용은 `.kiro/specs/native-bridge/`에 있다.
 
 확인:
 
 | 명령 | 하는 일 |
 |---|---|
-| `pnpm test` | 해석기, 상태, 맵 모델, 타임라인 이벤트 테스트 (`node --test`, fast-check 속성 테스트 포함, 감시 모드 없음) |
+| `pnpm test` | 해석기, 상태, 맵 모델, 타임라인 이벤트, 브리지 테스트 (`node --test`, fast-check 속성 테스트 포함, 감시 모드 없음). 브리지 테스트는 clang이나 lldb-dap이 없으면 건너뛴다 |
 | `pnpm exec tsc --noEmit` | strict 타입 검사 |
 | `pnpm build` | 정적 빌드 (`dist/`) |
 
