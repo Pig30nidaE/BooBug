@@ -48,7 +48,7 @@
 #### Acceptance Criteria
 
 1. THE layout SHALL place a statement sequence as a straight corridor, one Station per statement, in source order along the flow direction.
-2. THE layout SHALL place an `if` as a fork after its header Station: the `then` statements on a left lane and the `else` statements on a right lane, with a divider wall between them, merging into one corridor after the longer lane. An `if` without `else` SHALL have an empty right lane.
+2. THE layout SHALL place an `if` as a fork in the road after its header Station: the road splits diagonally into a left lane (`then`) and a right lane (`else`), the lanes run side by side, and both bend diagonally back into one corridor after the longer lane. The header's signpost SHALL stand in the split. An `if` without `else` SHALL have an empty right lane.
 3. THE layout SHALL place a loop as its header Station, the body below it, a return lane on the right from the end of the body back to the header, and an exit lane on the left from the header to below the body.
 4. THE layout SHALL nest these shapes: a branch or loop inside a branch arm or loop body SHALL use the same rules inside that lane.
 5. WHEN a function's top-level flow is longer than one Column (10.5 m), THE layout SHALL fold it into more Columns side by side, alternating down and up, joined by short corridors at the front or back of the room.
@@ -92,7 +92,7 @@
 
 #### Acceptance Criteria
 
-1. THE room SHALL show stepping stones along every Flow_Path segment.
+1. THE room SHALL show the Flow_Path as one continuous stone road (slabs along every segment, closed at the corners).
 2. THE room walls, floor, back window, front walls around the door, columns and lamps SHALL follow the room's own width and depth.
 3. THE loop SHALL show its return lane and exit lane with stones and a lantern at the return lane's corner.
-4. THE branch SHALL show a divider wall, a gate across each arm's entrance sized to the arm, and a lantern per arm.
+4. THE branch SHALL show a glowing centre line on each arm (blue for `then`, amber for `else`), a TRUE / FALSE sign and a lantern ring at each arm's entrance. WHEN an arm is taken, its line and ring SHALL light up and the other arm's SHALL fade. There SHALL be no divider walls or gates, so the fork stays readable in functions with many branches.

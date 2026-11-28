@@ -8,9 +8,9 @@ import type { Point } from './manor-layout.ts';
 
 export const ROW = 1.5;
 export const PROP = 0.85;
-export const GAP = 0.8;
-export const FORK = 0.9;
-export const MERGE = 0.9;
+export const GAP = 1.6;
+export const FORK = 1.6;
+export const MERGE = 1.3;
 export const LOOP_PAD = 0.9;
 export const COLUMN = 10.5;
 export const COL_GAP = 0.9;
@@ -56,6 +56,9 @@ export interface BranchGeo {
   readonly divider: { readonly x: number; readonly top: number; readonly bottom: number };
   readonly thenWidth: number;
   readonly elseWidth: number;
+  // Each arm from the fork to the merge, for drawing (and lighting) the two roads.
+  readonly thenPath: readonly Point[];
+  readonly elsePath: readonly Point[];
 }
 
 export interface FlowLayout {
@@ -109,6 +112,8 @@ function mapBox(box: Box, f: Map2): Box {
         thenPoint: f(b.thenPoint),
         elsePoint: f(b.elsePoint),
         mergePoint: f(b.mergePoint),
+        thenPath: b.thenPath.map(f),
+        elsePath: b.elsePath.map(f),
         divider: { x: top.x, top: Math.max(top.z, bottom.z), bottom: Math.min(top.z, bottom.z) },
       };
     }),
@@ -170,45 +175,64 @@ function seqBox(nodes: readonly FlowNode[], ctx: Ctx): Box {
   return out;
 }
 
+// An if is a fork in the road: the header stands on the corridor, its signpost sits in the
+// split, and two roads run diagonally out to the then lane (left) and the else lane (right),
+// down side by side, and diagonally back into one corridor after the longer lane.
 function ifBox(node: Extract<FlowNode, { kind: 'if' }>, ctx: Ctx): Box {
-  const head = station(node, ctx, -ROW / 2);
+  const forkZ = -ROW;
+  const armTop = forkZ - FORK;
+  const head: PlacedNode = {
+    ...station(node, ctx, -ROW / 2),
+    // The signpost stands in the middle of the split, just past the fork.
+    prop: p(0, forkZ - FORK * 0.55),
+  };
   const inner = { inLoop: ctx.inLoop, branchHeader: node.line };
   const thenBox = seqBox(node.then, { ...inner, side: 'left', arm: 'then' });
   const elseBox = seqBox(node.else, { ...inner, side: 'right', arm: 'else' });
   const tx = -(thenBox.r + GAP / 2);
   const ex = elseBox.l + GAP / 2;
-  const forkZ = -ROW;
-  const armTop = forkZ - FORK;
   const armH = Math.max(thenBox.h, elseBox.h);
   const mergeZ = armTop - armH - MERGE;
   const thenPlaced = mapBox(thenBox, shift(tx, armTop));
   const elsePlaced = mapBox(elseBox, shift(ex, armTop));
-  const head2 = sideExtents(ctx.side);
+  const headSide = sideExtents(ctx.side);
+  const origin = p(0, forkZ);
+  const merge = p(0, mergeZ);
+  const thenEnd = p(tx, armTop - thenBox.h);
+  const elseEnd = p(ex, armTop - elseBox.h);
+  // A shorter lane runs on straight down to the level of the longer one before merging,
+  // so both roads rejoin at the same angle.
+  const thenTail = p(tx, armTop - armH);
+  const elseTail = p(ex, armTop - armH);
+  const thenPath = [origin, p(tx, armTop), thenEnd, thenTail, merge];
+  const elsePath = [origin, p(ex, armTop), elseEnd, elseTail, merge];
   return {
-    l: Math.max(head2.l, -tx + thenBox.l),
-    r: Math.max(head2.r, ex + elseBox.r),
+    l: Math.max(headSide.l, -tx + thenBox.l),
+    r: Math.max(headSide.r, ex + elseBox.r),
     h: -mergeZ,
     placed: [head, ...thenPlaced.placed, ...elsePlaced.placed],
     edges: [
-      ...path([p(0, 0), head.stand, p(0, forkZ)]),
-      ...path([p(0, forkZ), p(tx, forkZ), p(tx, armTop)]),
+      ...path([p(0, 0), head.stand, origin]),
+      ...path([origin, p(tx, armTop)]),
       ...thenPlaced.edges,
-      ...path([p(tx, armTop - thenBox.h), p(tx, mergeZ), p(0, mergeZ)]),
-      ...path([p(0, forkZ), p(ex, forkZ), p(ex, armTop)]),
+      ...path([thenEnd, thenTail, merge]),
+      ...path([origin, p(ex, armTop)]),
       ...elsePlaced.edges,
-      ...path([p(ex, armTop - elseBox.h), p(ex, mergeZ), p(0, mergeZ)]),
+      ...path([elseEnd, elseTail, merge]),
     ],
     loops: [...thenPlaced.loops, ...elsePlaced.loops],
     branches: [
       {
         headerLine: node.line,
-        origin: p(0, forkZ),
+        origin,
         thenPoint: p(tx, armTop),
         elsePoint: p(ex, armTop),
-        mergePoint: p(0, mergeZ),
-        divider: { x: 0, top: armTop + 0.45, bottom: armTop - armH },
+        mergePoint: merge,
+        divider: { x: 0, top: armTop, bottom: armTop - armH },
         thenWidth: thenBox.l + thenBox.r,
         elseWidth: elseBox.l + elseBox.r,
+        thenPath,
+        elsePath,
       },
       ...thenPlaced.branches,
       ...elsePlaced.branches,

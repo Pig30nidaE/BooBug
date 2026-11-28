@@ -33,6 +33,8 @@ export interface VariableBadge {
   readonly baseLabel: string;
 }
 
+const ROAD_WIDTH = 0.78;
+
 const KIND_ACCENT: Record<StationKind, string> = {
   decl: '#38bdf8',
   assign: '#94a3b8',
@@ -173,23 +175,32 @@ export function createPlaque(
   return mesh;
 }
 
-// Natural stone stepping tiles placed along a path (replaces flat neon strips).
-function addSteppingStones(
-  assets: ManorAssets,
-  parent: Group,
-  ax: number,
-  az: number,
-  bx: number,
-  bz: number,
-  step = 0.95,
-): void {
-  const dist = Math.hypot(bx - ax, bz - az);
-  const count = Math.max(1, Math.floor(dist / step));
-  for (let i = 1; i <= count; i += 1) {
-    const t = i / (count + 1);
-    const tile = prop(assets, 'stone', [0.58, 0.04, 0.52]);
-    tile.position.set(ax + (bx - ax) * t, 0.005, az + (bz - az) * t);
-    parent.add(tile);
+// One straight piece of the code road: a flat stone slab from A to B, plus a round slab at
+// B so the corners of the path stay closed.
+function addRoad(assets: ManorAssets, parent: Group, ax: number, az: number, bx: number, bz: number): void {
+  const len = Math.hypot(bx - ax, bz - az);
+  if (len < 0.02) return;
+  const slab = prop(assets, 'stone', [ROAD_WIDTH, 0.035, len + 0.02]);
+  slab.position.set((ax + bx) / 2, 0.004, (az + bz) / 2);
+  slab.rotation.y = Math.atan2(bx - ax, bz - az);
+  parent.add(slab);
+  const joint = prop(assets, 'stone', [ROAD_WIDTH, 0.035, ROAD_WIDTH]);
+  joint.position.set(bx, 0.004, bz);
+  joint.rotation.y = Math.PI / 4;
+  parent.add(joint);
+}
+
+// A thin glowing line down the middle of a branch road; lit when that arm is taken.
+function addRoadGlow(parent: Group, points: readonly Point[], roomX: number, material: MeshStandardMaterial): void {
+  for (let i = 1; i < points.length; i += 1) {
+    const a = points[i - 1];
+    const b = points[i];
+    const len = Math.hypot(b.x - a.x, b.z - a.z);
+    if (len < 0.02) continue;
+    const strip = new Mesh(new BoxGeometry(0.14, 0.012, len), material);
+    strip.position.set(roomX + (a.x + b.x) / 2, 0.045, (a.z + b.z) / 2);
+    strip.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
+    parent.add(strip);
   }
 }
 
@@ -375,7 +386,7 @@ function buildRoomInterior(
 
   // The code path on the floor: stepping stones along every flow segment.
   for (const edge of plan.edges) {
-    addSteppingStones(assets, group, x + edge.a.x, edge.a.z, x + edge.b.x, edge.b.z, 0.9);
+    addRoad(assets, group, x + edge.a.x, edge.a.z, x + edge.b.x, edge.b.z);
   }
 
   // Each loop (`while`/`for`/`do`): its return lane is part of the path above; a lantern marks
@@ -387,67 +398,43 @@ function buildRoomInterior(
     lamps.push(new Vector3(x + loop.corner.x, 0.5, loop.corner.z));
   }
 
-  // Each `if / else` (and `switch`): a low divider wall between the two lanes with a column at
-  // each end, and an iron gate across each lane's entrance that swings open when taken.
+  // Each `if / else` (and `switch`) is a fork in the road: the signpost (the header station)
+  // stands in the split, the then road bends left and the else road bends right, each with
+  // a glowing centre line and a TRUE / FALSE sign. The taken road lights up, the other dims.
   for (const branch of plan.branches) {
-    const dx = x + branch.divider.x;
-    const wallLen = Math.max(0.9, branch.divider.top - branch.divider.bottom);
-    const wallMidZ = (branch.divider.top + branch.divider.bottom) / 2;
-    const divider = prop(assets, 'lowWall', [wallLen, 1.45, 0.38]);
-    divider.position.set(dx, 0, wallMidZ);
-    divider.rotation.y = Math.PI / 2;
-    group.add(divider);
-    const frontPillar = prop(assets, 'column', [0.5, 1.95]);
-    frontPillar.position.set(dx, 0, branch.divider.top);
-    const backPillar = prop(assets, 'column', [0.5, 1.95]);
-    backPillar.position.set(dx, 0, branch.divider.bottom);
-    group.add(frontPillar, backPillar);
+    // Dark base colour: the road's colour comes from its glow, so an untaken road fades out.
+    const thenMat = new MeshStandardMaterial({
+      color: 0x0b1220, emissive: 0x38bdf8, emissiveIntensity: 0.3, roughness: 0.6,
+    });
+    const elseMat = new MeshStandardMaterial({
+      color: 0x0b1220, emissive: 0xf59e0b, emissiveIntensity: 0.25, roughness: 0.6,
+    });
+    addRoadGlow(group, branch.thenPath, x, thenMat);
+    addRoadGlow(group, branch.elsePath, x, elseMat);
 
-    // Flow runs toward -z in a down column and +z in an up column; "front" faces the fork.
+    // Flow runs toward -z in a down column and +z in an up column.
     const dir = Math.sign(branch.thenPoint.z - branch.origin.z) || -1;
-    const frontZ = dir < 0 ? branch.divider.top : branch.divider.bottom;
-    // Blue banner on the then (left) side of the front column, amber on the else (right) side.
-    const leftBanner = prop(assets, 'blueBanner', [0.42, 0.8]);
-    leftBanner.position.set(dx - 0.42, 0.85, frontZ - dir * 0.16);
-    const rightBanner = prop(assets, 'banner', [0.42, 0.8]);
-    rightBanner.position.set(dx + 0.42, 0.85, frontZ - dir * 0.16);
-    group.add(leftBanner, rightBanner);
+    const signZ = branch.thenPoint.z + dir * 0.2;
+    const thenSign = createBillboard('TRUE', 'then', '#38bdf8', 0.62, 0.2);
+    thenSign.position.set(x + branch.thenPoint.x, 0.72, signZ);
+    const elseSign = createBillboard('FALSE', 'else', '#f59e0b', 0.62, 0.2);
+    elseSign.position.set(x + branch.elsePoint.x, 0.72, signZ);
+    group.add(thenSign, elseSign);
 
-    // Gates hinge on the lane's outer side so they swing away from the divider.
-    const gateZ = branch.thenPoint.z - dir * 0.35;
-    const thenW = Math.max(1.1, Math.min(2.4, branch.thenWidth));
-    const elseW = Math.max(1.1, Math.min(2.4, branch.elseWidth));
-    const thenGate = new Group();
-    thenGate.position.set(x + branch.thenPoint.x - thenW / 2, 0, gateZ);
-    const thenIron = prop(assets, 'iron', [thenW, 1.4, 0.15]);
-    thenIron.position.set(thenW / 2, 0, 0);
-    thenGate.add(thenIron);
-    const elseGate = new Group();
-    elseGate.position.set(x + branch.elsePoint.x + elseW / 2, 0, gateZ);
-    const elseIron = prop(assets, 'iron', [elseW, 1.4, 0.15]);
-    elseIron.position.set(-elseW / 2, 0, 0);
-    elseGate.add(elseIron);
-    group.add(thenGate, elseGate);
-
-    const lanternZ = gateZ - dir * 0.45;
-    const thenLantern = prop(assets, 'lantern', [0.28]);
-    thenLantern.position.set(x + branch.thenPoint.x, 0.02, lanternZ);
-    const elseLantern = prop(assets, 'lantern', [0.28]);
-    elseLantern.position.set(x + branch.elsePoint.x, 0.02, lanternZ);
-    group.add(thenLantern, elseLantern);
     const thenGlow = makeBranchLanternGlow(0x38bdf8, 0.25);
-    thenGlow.mesh.position.set(x + branch.thenPoint.x, 0.03, lanternZ);
+    thenGlow.mesh.position.set(x + branch.thenPoint.x, 0.05, branch.thenPoint.z);
     const elseGlow = makeBranchLanternGlow(0xf59e0b, 0.2);
-    elseGlow.mesh.position.set(x + branch.elsePoint.x, 0.03, lanternZ);
+    elseGlow.mesh.position.set(x + branch.elsePoint.x, 0.05, branch.elsePoint.z);
     group.add(thenGlow.mesh, elseGlow.mesh);
 
     branchVisuals.push({
       room: room.name,
       headerLine: branch.headerLine,
-      thenMats: [thenGlow.material],
-      elseMats: [elseGlow.material],
-      thenGate,
-      elseGate,
+      thenMats: [thenMat, thenGlow.material],
+      elseMats: [elseMat, elseGlow.material],
+      // No gates any more; the groups stay so the world can keep animating them harmlessly.
+      thenGate: new Group(),
+      elseGate: new Group(),
     });
   }
 

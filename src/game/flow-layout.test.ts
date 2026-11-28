@@ -175,3 +175,21 @@ test('Feature: manor-flow, Property 4: every station is reachable from the door 
     { numRuns: 120 },
   );
 });
+
+test('an if is a Y-shaped fork with its signpost in the split', () => {
+  const l = layout(MAIN);
+  const b = l.branches[0];
+  const same = (p: { x: number; z: number }, q: { x: number; z: number }) =>
+    Math.abs(p.x - q.x) < 1e-9 && Math.abs(p.z - q.z) < 1e-9;
+  // Both lanes leave the fork point diagonally, in one segment each.
+  assert.ok(l.edges.some((e) => same(e.a, b.origin) && same(e.b, b.thenPoint)));
+  assert.ok(l.edges.some((e) => same(e.a, b.origin) && same(e.b, b.elsePoint)));
+  // The signpost (the header's prop) stands between the two lanes, past the fork.
+  const sign = at(l, 4).prop;
+  assert.ok(sign.x > b.thenPoint.x && sign.x < b.elsePoint.x);
+  assert.ok(sign.z < b.origin.z && sign.z > b.thenPoint.z);
+  // Each arm's road runs from the fork to the merge.
+  assert.deepEqual(b.thenPath[0], b.origin);
+  assert.deepEqual(b.thenPath.at(-1), b.mergePoint);
+  assert.deepEqual(b.elsePath.at(-1), b.mergePoint);
+});
