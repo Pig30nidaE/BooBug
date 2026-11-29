@@ -73,7 +73,7 @@ test('square() room plan lays out decl and return on distinct stations ending at
   assert.notEqual(plan.stations[0].stand.z, plan.stations[1].stand.z);
 });
 
-test('long functions fold into columns so every station fits inside bounds', () => {
+test('long functions make a deeper room along one road, with every station inside', () => {
   const lines = [
     'int big_fn(int n) {',
     ...Array.from({ length: 24 }, (_, i) => `  int v${i} = ${i};`),
@@ -81,8 +81,8 @@ test('long functions fold into columns so every station fits inside bounds', () 
     '}',
   ];
   const plan = buildRoomPlan({ room: 'big_fn', fn: 'big_fn', startLine: 1, endLine: lines.length, lines });
-  assert.ok(plan.depth < 16, `folded depth should stay bounded, got ${plan.depth}`);
-  assert.ok(plan.halfWidth > 3.8, `folded room should be wider, got ${plan.halfWidth}`);
+  assert.ok(plan.depth > 30, `expected a long room, got depth ${plan.depth}`);
+  assert.ok(plan.halfWidth <= 2.8, `a straight function should stay narrow, got ${plan.halfWidth}`);
   const back = -2 - plan.depth;
   for (const s of plan.stations) {
     assert.ok(s.prop.z > back + 0.3, `line ${s.line} prop.z=${s.prop.z} exceeds back=${back}`);

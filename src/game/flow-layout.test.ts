@@ -97,25 +97,58 @@ test('shapes nest: an if inside a loop sits inside the loop lanes', () => {
   assert.equal(at(l, 4).arm, 'then');
 });
 
-test('a long function folds into columns instead of one long corridor', () => {
-  const body = Array.from({ length: 20 }, (_, i) => `  int v${i} = ${i};`);
-  const l = layout(['int big(void) {', ...body, '  return v0;', '}'].join('\n'));
-  const xs = new Set(l.placed.map((p) => Math.round(p.stand.x * 10)));
-  assert.ok(xs.size >= 3, `expected several columns, got ${xs.size}`);
-  assert.ok(l.depth < 16, `depth ${l.depth} should stay bounded`);
-  assert.ok(l.halfWidth > 2.8);
-  const ok = reachable(l.edges, DOOR);
-  for (const p of l.placed) assert.ok(ok(p.stand), `line ${p.node.line} unreachable`);
+test('more code makes a longer road, not a wider room', () => {
+  const body = (n: number) =>
+    ['int big(void) {', ...Array.from({ length: n }, (_, i) => `  int v${i} = ${i};`), '  return v0;', '}'].join('\n');
+  const short = layout(body(4));
+  const long = layout(body(20));
+  assert.ok(long.depth > short.depth + 20, `depth ${short.depth} -> ${long.depth}`);
+  assert.equal(long.halfWidth, short.halfWidth);
+  for (const p of long.placed) assert.equal(p.stand.x, 0, `line ${p.node.line} left the road`);
+  const ok = reachable(long.edges, DOOR);
+  for (const p of long.placed) assert.ok(ok(p.stand), `line ${p.node.line} unreachable`);
 });
 
 test('a small helper makes a small room', () => {
   const small = layout('int sq(int n) {\n  int r = n * n;\n  return r;\n}');
-  const big = layout(
-    ['int big(void) {', ...Array.from({ length: 20 }, (_, i) => `  int v${i} = ${i};`), '}'].join('\n'),
-  );
-  assert.equal(small.halfWidth, 2.8);
-  assert.ok(big.halfWidth > small.halfWidth);
   assert.equal(small.depth, 7.8);
+  assert.ok(small.halfWidth < layout(MAIN).halfWidth);
+});
+
+const DISPATCH = `int main(int argc, char **argv) {
+  if (argc < 2) return usage();
+  if (strcmp(argv[1], "a") == 0) return run_a();
+  if (strcmp(argv[1], "b") == 0) return run_b();
+  return 1;
+}`;
+
+test('an if without else is a side road off a straight main road', () => {
+  const l = layout(`int f(int x) {
+  if (x > 0) {
+    x = x - 1;
+  }
+  return x;
+}`);
+  const b = l.branches[0];
+  assert.equal(b.elsePoint.x, b.origin.x, 'the main road goes straight on');
+  assert.ok(b.thenPoint.x < b.origin.x - 2, 'the then road branches off to the side');
+  assert.equal(at(l, 5).stand.x, 0, 'code after the if is back on the main road');
+  assert.deepEqual(b.thenPath.at(-1), b.mergePoint, 'the side road rejoins');
+});
+
+test('a lane that returns is a dead end and does not rejoin the road', () => {
+  const l = layout(DISPATCH);
+  assert.equal(l.branches.length, 3);
+  for (const b of l.branches) {
+    const end = b.thenPath.at(-1) as { x: number; z: number };
+    assert.ok(end.x < -2, 'the then lane ends on its side road');
+    const rejoins = l.edges.some((e) => Math.abs(e.a.x - end.x) < 1e-9 && Math.abs(e.a.z - end.z) < 1e-9);
+    assert.equal(rejoins, false, `line ${b.headerLine}: the return lane must not continue`);
+  }
+  // The main road is one straight line down the room.
+  for (const line of [2, 3, 4, 5]) assert.equal(at(l, line).stand.x, 0);
+  const ok = reachable(l.edges, DOOR);
+  for (const p of l.placed) assert.ok(ok(p.stand), `line ${p.node.line} unreachable`);
 });
 
 // Random structured bodies.

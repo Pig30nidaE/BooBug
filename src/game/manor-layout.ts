@@ -1,3 +1,5 @@
+import { type FloorGrid, isOpenAt } from './flow-grid.ts';
+
 export interface Point {
   x: number;
   z: number;
@@ -19,11 +21,14 @@ export interface Room extends Point {
   half: number;
   // True for rooms without a plan: they keep the workbench, shelf, chair (and coffin).
   furnished: boolean;
+  // Flow rooms: which floor cells are corridor (room coordinates, x relative to the centre).
+  grid?: FloorGrid;
 }
 
 export interface RoomSize {
   depth: number;
   half: number;
+  grid?: FloorGrid;
 }
 
 // Default (furnished) room size: 7.6 m wide inside, 7.8 m deep.
@@ -64,6 +69,7 @@ export function manorLayout(names: readonly string[], sizes?: ReadonlyMap<string
       bench: { x, z: -7.5 },
       half,
       furnished: size === undefined,
+      ...(size?.grid === undefined ? {} : { grid: size.grid }),
     };
   });
   const last = rooms[rooms.length - 1];
@@ -93,7 +99,7 @@ export function walkable(layout: Layout, open: Set<string>, x: number, z: number
       return open.has(room.name);
     }
     if (contains(room.bounds, x, z, RADIUS)) {
-      if (!room.furnished) return true;
+      if (!room.furnished) return room.grid === undefined || isOpenAt(room.grid, x - room.x, z);
       const bench = Math.abs(x - room.bench.x) < 1.2 && Math.abs(z - room.bench.z) < 0.52;
       const shelves = Math.abs(x - room.x + 2.8) < 0.55 && Math.abs(z + 7.2) < 1;
       const coffin = room.name === 'main' && Math.abs(x + 2.47) < 0.55 && Math.abs(z + 4.25) < 1;

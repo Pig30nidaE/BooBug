@@ -1,9 +1,10 @@
 import {
   BoxGeometry, BufferGeometry, CanvasTexture, DoubleSide, Float32BufferAttribute, Group,
-  LineBasicMaterial, LineLoop, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  InstancedMesh, LineBasicMaterial, LineLoop, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
   PlaneGeometry, RingGeometry, Sprite, SpriteMaterial, SRGBColorSpace, Vector3,
 } from 'three';
 import type { Material, Object3D } from 'three';
+import { curbCells, solidRuns } from './flow-grid.ts';
 import { CRYPT_DEPTH, type Layout, type Point, ROOM_GAP, type Room } from './manor-layout.ts';
 import { prop } from './manor-models.ts';
 import type { ManorAssets, Model, Size } from './manor-models.ts';
@@ -34,6 +35,9 @@ export interface VariableBadge {
 }
 
 const ROAD_WIDTH = 0.78;
+const CURB_HEIGHT = 0.28;
+const CURB_MATERIAL = new MeshStandardMaterial({ color: 0x6b6f8c, roughness: 0.8 });
+const OFF_PATH_MATERIAL = new MeshStandardMaterial({ color: 0x0c0e18, roughness: 1 });
 
 const KIND_ACCENT: Record<StationKind, string> = {
   decl: '#38bdf8',
@@ -383,6 +387,46 @@ function buildRoomInterior(
   const titlePlaque = createPlaque(`IN: ${plan.room}()`, range, '#76e4ca', 1.95, 0.62);
   titlePlaque.position.set(x, 0.03, -2.55);
   group.add(titlePlaque);
+
+  // The road is the only lit floor: everything off the corridors is a dark, sunken-looking
+  // floor, and a low curb runs along every corridor edge. An if visibly splits the road, a
+  // dead-end lane visibly stops, and nothing blocks the view.
+  const grid = plan.grid;
+  const runs = solidRuns(grid);
+  const m = new Matrix4();
+  if (runs.length > 0) {
+    const dark = new InstancedMesh(new BoxGeometry(1, 1, 1), OFF_PATH_MATERIAL, runs.length);
+    runs.forEach((run, i) => {
+      m.makeScale(run.width, 0.02, grid.cell);
+      m.setPosition(x + run.x, 0.012, run.z);
+      dark.setMatrixAt(i, m);
+    });
+    dark.receiveShadow = true;
+    group.add(dark);
+  }
+  const curbs = curbCells(grid);
+  if (curbs.length > 0) {
+    const curb = new InstancedMesh(new BoxGeometry(1, 1, 1), CURB_MATERIAL, curbs.length);
+    curbs.forEach((c, i) => {
+      m.makeScale(grid.cell, CURB_HEIGHT, grid.cell);
+      m.setPosition(x + c.x, CURB_HEIGHT / 2, c.z);
+      curb.setMatrixAt(i, m);
+    });
+    curb.castShadow = true;
+    curb.receiveShadow = true;
+    group.add(curb);
+  }
+
+  // Candles along the corridors so the walker never steps into the dark: one at every branch
+  // lane entrance, one at every loop corner (below), and one every few stations.
+  for (const branch of plan.branches) {
+    for (const lane of [branch.thenPoint, branch.elsePoint]) {
+      lamps.push(new Vector3(x + lane.x, 1.1, lane.z));
+    }
+  }
+  plan.stations.forEach((st, i) => {
+    if (i % 3 === 0) lamps.push(new Vector3(x + st.stand.x, 1.2, st.stand.z));
+  });
 
   // The code path on the floor: stepping stones along every flow segment.
   for (const edge of plan.edges) {

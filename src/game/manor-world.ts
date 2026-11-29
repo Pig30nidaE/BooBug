@@ -193,7 +193,7 @@ export class ManorWorld {
       for (const src of sources) {
         const plan = buildRoomPlan(src);
         this.plans.set(src.room, plan);
-        sizes.set(src.room, { depth: plan.depth, half: plan.halfWidth });
+        sizes.set(src.room, { depth: plan.depth, half: plan.halfWidth, grid: plan.grid });
       }
     }
     // Rooms follow the calls: main, then each callee the first time it is called.

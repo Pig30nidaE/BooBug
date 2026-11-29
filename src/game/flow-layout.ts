@@ -7,20 +7,21 @@ import type { FlowNode } from './code-flow.ts';
 import type { Point } from './manor-layout.ts';
 
 export const ROW = 1.5;
-export const PROP = 0.85;
-export const GAP = 1.6;
-export const FORK = 1.6;
-export const MERGE = 1.3;
-export const LOOP_PAD = 0.9;
-export const COLUMN = 10.5;
-export const COL_GAP = 0.9;
+// Half the width of every corridor: the walker on the centre line, the prop beside it.
+export const CORRIDOR = 1.15;
+// Solid wall left between two corridors that run side by side (if lanes, loop lanes, columns).
+export const WALL = 0.9;
+export const PROP = 0.7;
+export const FORK = 1.8;
+export const MERGE = 1.5;
 export const DOOR: Point = { x: 0, z: -2.25 };
 const TOP = -3.0;
 const LINK = 0.5;
 const MIN_HALF = 2.8;
 const MIN_DEPTH = 7.8;
-const SIDE_MARGIN = 0.7;
-const BACK_MARGIN = 0.9;
+// Room walls sit a little outside the outermost corridor edge.
+const SIDE_MARGIN = CORRIDOR + 0.35;
+const BACK_MARGIN = CORRIDOR + 0.35;
 
 export type Side = 'left' | 'right';
 
@@ -140,8 +141,9 @@ function station(node: FlowNode, ctx: Ctx, z: number): PlacedNode {
   };
 }
 
-function sideExtents(side: Side): { l: number; r: number } {
-  return side === 'left' ? { l: 1.4, r: 0.6 } : { l: 0.6, r: 1.4 };
+// Every lane is a corridor of the same width; `side` only decides where its props stand.
+function sideExtents(_side: Side): { l: number; r: number } {
+  return { l: CORRIDOR, r: CORRIDOR };
 }
 
 function stmtBox(node: FlowNode, ctx: Ctx): Box {
@@ -159,7 +161,7 @@ function stmtBox(node: FlowNode, ctx: Ctx): Box {
 function seqBox(nodes: readonly FlowNode[], ctx: Ctx): Box {
   if (nodes.length === 0) {
     const edges = path([p(0, 0), p(0, -0.6)]);
-    return { l: 0.5, r: 0.5, h: 0.6, placed: [], edges, loops: [], branches: [] };
+    return { l: CORRIDOR, r: CORRIDOR, h: 0.6, placed: [], edges, loops: [], branches: [] };
   }
   const out: Box = { l: 0, r: 0, h: 0, placed: [], edges: [], loops: [], branches: [] };
   for (const node of nodes) {
@@ -175,60 +177,85 @@ function seqBox(nodes: readonly FlowNode[], ctx: Ctx): Box {
   return out;
 }
 
-// An if is a fork in the road: the header stands on the corridor, its signpost sits in the
-// split, and two roads run diagonally out to the then lane (left) and the else lane (right),
-// down side by side, and diagonally back into one corridor after the longer lane.
+// Whether a lane never reaches the code after it: it ends in return / break / continue / goto /
+// exit(), or in an if whose every lane ends that way.
+const LEAVES = /^(?:return\b|break\s*;|continue\s*;|goto\b|(?:exit|abort|_exit)\s*\()/;
+export function leaves(nodes: readonly FlowNode[]): boolean {
+  const last = nodes[nodes.length - 1];
+  if (last === undefined) return false;
+  if (last.kind === 'stmt') return LEAVES.test(last.code);
+  if (last.kind === 'if') return last.else.length > 0 && leaves(last.then) && leaves(last.else);
+  return false;
+}
+
+// An if is a fork in the road.
+// - With an else: the road splits into a then lane (left) and an else lane (right) that run
+//   side by side with a wall between them, and bend back into one road after the longer lane.
+// - Without an else: the main road goes straight on and the then lane branches off to the left
+//   as a side road that rejoins it further down.
+// - A lane that ends in return (or break, continue, exit) is a dead end: it stops at its exit
+//   and does not rejoin the road.
 function ifBox(node: Extract<FlowNode, { kind: 'if' }>, ctx: Ctx): Box {
   const forkZ = -ROW;
   const armTop = forkZ - FORK;
-  const head: PlacedNode = {
-    ...station(node, ctx, -ROW / 2),
-    // The signpost stands in the middle of the split, just past the fork.
-    prop: p(0, forkZ - FORK * 0.55),
-  };
+  const hasElse = node.else.length > 0;
   const inner = { inLoop: ctx.inLoop, branchHeader: node.line };
   const thenBox = seqBox(node.then, { ...inner, side: 'left', arm: 'then' });
   const elseBox = seqBox(node.else, { ...inner, side: 'right', arm: 'else' });
-  const tx = -(thenBox.r + GAP / 2);
-  const ex = elseBox.l + GAP / 2;
+  const thenLeaves = leaves(node.then);
+  const elseLeaves = hasElse && leaves(node.else);
+  // With an else the two lanes sit either side of the road's line with a wall between them.
+  // Without one, the main road keeps x = 0 and the side road sits a wall away to the left.
+  const tx = hasElse ? -(thenBox.r + WALL / 2) : -(CORRIDOR + WALL + thenBox.r);
+  const ex = hasElse ? elseBox.l + WALL / 2 : 0;
   const armH = Math.max(thenBox.h, elseBox.h);
-  const mergeZ = armTop - armH - MERGE;
-  const thenPlaced = mapBox(thenBox, shift(tx, armTop));
-  const elsePlaced = mapBox(elseBox, shift(ex, armTop));
-  const headSide = sideExtents(ctx.side);
+  // A dead-end side road (if … return; with no else) never rejoins, so the main road does not
+  // wait for a merge: the next statement follows as soon as the side road is out of the way.
+  const deadSpur = !hasElse && thenLeaves;
+  const mergeZ = deadSpur ? armTop - thenBox.h - 0.3 : armTop - armH - MERGE;
   const origin = p(0, forkZ);
   const merge = p(0, mergeZ);
+  const head: PlacedNode = {
+    ...station(node, ctx, -ROW / 2),
+    // The signpost stands in the split, just past the fork.
+    prop: p((tx + ex) / 2, forkZ - FORK * 0.55),
+  };
+  const thenPlaced = mapBox(thenBox, shift(tx, armTop));
+  const elsePlaced = mapBox(elseBox, shift(ex, armTop));
+  const thenStart = p(tx, armTop);
+  const elseStart = p(ex, armTop);
   const thenEnd = p(tx, armTop - thenBox.h);
   const elseEnd = p(ex, armTop - elseBox.h);
   // A shorter lane runs on straight down to the level of the longer one before merging,
   // so both roads rejoin at the same angle.
   const thenTail = p(tx, armTop - armH);
   const elseTail = p(ex, armTop - armH);
-  const thenPath = [origin, p(tx, armTop), thenEnd, thenTail, merge];
-  const elsePath = [origin, p(ex, armTop), elseEnd, elseTail, merge];
+  const thenPath = thenLeaves ? [origin, thenStart, thenEnd] : [origin, thenStart, thenEnd, thenTail, merge];
+  const elsePath = elseLeaves ? [origin, elseStart, elseEnd] : [origin, elseStart, elseEnd, elseTail, merge];
+  const edges: Edge[] = [...path([p(0, 0), head.stand, origin])];
+  edges.push(...path([origin, thenStart]), ...thenPlaced.edges);
+  if (!thenLeaves) edges.push(...path([thenEnd, thenTail, merge]));
+  edges.push(...path([origin, elseStart]), ...elsePlaced.edges);
+  if (!elseLeaves) edges.push(...path([elseEnd, elseTail, merge]));
+  // Code after an if whose every lane leaves is dead code; keep a road to it anyway so its
+  // stations stay reachable.
+  if (thenLeaves && elseLeaves) edges.push(...path([origin, merge]));
+  const headSide = sideExtents(ctx.side);
   return {
     l: Math.max(headSide.l, -tx + thenBox.l),
     r: Math.max(headSide.r, ex + elseBox.r),
     h: -mergeZ,
     placed: [head, ...thenPlaced.placed, ...elsePlaced.placed],
-    edges: [
-      ...path([p(0, 0), head.stand, origin]),
-      ...path([origin, p(tx, armTop)]),
-      ...thenPlaced.edges,
-      ...path([thenEnd, thenTail, merge]),
-      ...path([origin, p(ex, armTop)]),
-      ...elsePlaced.edges,
-      ...path([elseEnd, elseTail, merge]),
-    ],
+    edges,
     loops: [...thenPlaced.loops, ...elsePlaced.loops],
     branches: [
       {
         headerLine: node.line,
         origin,
-        thenPoint: p(tx, armTop),
-        elsePoint: p(ex, armTop),
+        thenPoint: thenStart,
+        elsePoint: elseStart,
         mergePoint: merge,
-        divider: { x: 0, top: armTop, bottom: armTop - armH },
+        divider: { x: (tx + ex) / 2, top: armTop, bottom: armTop - armH },
         thenWidth: thenBox.l + thenBox.r,
         elseWidth: elseBox.l + elseBox.r,
         thenPath,
@@ -246,18 +273,20 @@ function loopBox(node: Extract<FlowNode, { kind: 'loop' }>, ctx: Ctx): Box {
   const body = seqBox(node.body, inner);
   const bodyTop = -ROW - 0.3;
   const bodyEnd = bodyTop - body.h;
+  // The return lane and the exit lane are corridors of their own, a wall away from the body,
+  // and the exit lane leaves below the return lane's turn so the two never merge.
   const back = bodyEnd - 0.45;
-  const bottom = bodyEnd - 0.9;
-  const rx = body.r + LOOP_PAD;
-  const lx = -(body.l + LOOP_PAD);
+  const bottom = back - (2 * CORRIDOR + WALL);
+  const rx = body.r + WALL + CORRIDOR;
+  const lx = -(body.l + WALL + CORRIDOR);
   const enter = p(0, -0.2);
   const placedBody = mapBox(body, shift(0, bodyTop));
   const lane = [p(0, bodyEnd), p(0, back), p(rx, back), p(rx, enter.z), enter];
   const exitLane = [p(0, -ROW), p(lx, -ROW), p(lx, bottom), p(0, bottom)];
   const headSide = sideExtents(ctx.side);
   return {
-    l: Math.max(headSide.l, -lx + 0.4),
-    r: Math.max(headSide.r, rx + 0.4),
+    l: Math.max(headSide.l, -lx + CORRIDOR),
+    r: Math.max(headSide.r, rx + CORRIDOR),
     h: -bottom,
     placed: [head, ...placedBody.placed],
     edges: [
@@ -275,24 +304,6 @@ function nodeBox(node: FlowNode, ctx: Ctx): Box {
   if (node.kind === 'if') return ifBox(node, ctx);
   if (node.kind === 'loop') return loopBox(node, ctx);
   return stmtBox(node, ctx);
-}
-
-// Top-level nodes cut into columns no longer than COLUMN (each column holds at least one node).
-function columnsOf(boxes: readonly Box[]): Box[][] {
-  const cols: Box[][] = [];
-  let cur: Box[] = [];
-  let h = 0;
-  for (const box of boxes) {
-    if (cur.length > 0 && h + box.h > COLUMN) {
-      cols.push(cur);
-      cur = [];
-      h = 0;
-    }
-    cur.push(box);
-    h += box.h;
-  }
-  if (cur.length > 0) cols.push(cur);
-  return cols;
 }
 
 function stack(boxes: readonly Box[]): Box {
@@ -316,45 +327,11 @@ export function layoutFlow(nodes: readonly FlowNode[]): FlowLayout {
     const empty = { placed: [], edges: [], loops: [], branches: [] };
     return { ...empty, halfWidth: MIN_HALF, depth: MIN_DEPTH };
   }
-  const cols = columnsOf(nodes.map((n) => nodeBox(n, top))).map(stack);
-  const centers: number[] = [];
-  cols.forEach((c, i) => {
-    centers.push(i === 0 ? 0 : centers[i - 1] + cols[i - 1].r + COL_GAP + c.l);
-  });
-  const minX = centers[0] - cols[0].l;
-  const maxX = centers[cols.length - 1] + cols[cols.length - 1].r;
-  const offset = -(minX + maxX) / 2;
-  const height = Math.max(...cols.map((c) => c.h));
-  const bottom = TOP - height;
-  const topLink = TOP + LINK;
-  const bottomLink = bottom - LINK;
-  const out: Box = { l: 0, r: 0, h: 0, placed: [], edges: [], loops: [], branches: [] };
-  cols.forEach((col, i) => {
-    const cx = centers[i] + offset;
-    const down = i % 2 === 0;
-    const place: Map2 = down ? (q) => p(cx + q.x, TOP + q.z) : (q) => p(cx + q.x, bottom - q.z);
-    const placed = mapBox(col, place);
-    out.placed.push(...placed.placed);
-    out.edges.push(...placed.edges);
-    out.loops.push(...placed.loops);
-    out.branches.push(...placed.branches);
-    const entry = down ? p(cx, TOP) : p(cx, bottom);
-    if (i === 0) {
-      const fromDoor = cx === 0 ? [DOOR, entry] : [DOOR, p(0, topLink), p(cx, topLink), entry];
-      out.edges.push(...path(fromDoor));
-    }
-    if (i + 1 < cols.length) {
-      const nx = centers[i + 1] + offset;
-      const exit = down ? p(cx, TOP - col.h) : p(cx, bottom + col.h);
-      out.edges.push(
-        ...path(
-          down
-            ? [exit, p(cx, bottomLink), p(nx, bottomLink), p(nx, bottom)]
-            : [exit, p(cx, topLink), p(nx, topLink), p(nx, TOP)],
-        ),
-      );
-    }
-  });
+  // One road from the door to the end: a longer function makes a longer road (and a deeper
+  // room), never a wider one. Width comes only from forks and loops.
+  const body = mapBox(stack(nodes.map((n) => nodeBox(n, top))), shift(0, TOP));
+  const out: Box = { ...body, edges: [...path([DOOR, p(0, TOP)]), ...body.edges] };
+  const bottomLink = TOP - body.h - LINK;
   let widest = 0;
   for (const n of out.placed) widest = Math.max(widest, Math.abs(n.stand.x), Math.abs(n.prop.x));
   for (const e of out.edges) widest = Math.max(widest, Math.abs(e.a.x), Math.abs(e.b.x));
@@ -373,10 +350,10 @@ export function layoutFlow(nodes: readonly FlowNode[]): FlowLayout {
 // --- Routing along the flow path -----------------------------------------------------------
 
 const keyOf = (q: Point) => `${Math.round(q.x * 100)},${Math.round(q.z * 100)}`;
-const BACKWARD = 3;
+const BACKWARD = 6;
 
 // Shortest walk along the edges from the node nearest `from` to the node nearest `to`.
-// Walking with the flow costs the length; against it, three times the length.
+// Walking with the flow costs the length; against it, six times the length.
 export function routeOnEdges(edges: readonly Edge[], from: Point, to: Point): Point[] {
   const nodes = new Map<string, Point>();
   const out = new Map<string, { to: string; cost: number }[]>();

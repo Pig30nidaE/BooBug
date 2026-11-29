@@ -3,8 +3,9 @@
 // stations along the path, if/else forks into two lanes, loops get a return lane, calls are
 // inner doors, malloc/free drive in-room heap planks, and return marks the exit.
 import { type FlowNode, parseFlow } from './code-flow.ts';
+import { buildFloorGrid, type FloorGrid } from './flow-grid.ts';
 import {
-  type BranchGeo, DOOR, type Edge, type LoopGeo, layoutFlow, routeOnEdges,
+  type BranchGeo, CORRIDOR, DOOR, type Edge, type LoopGeo, layoutFlow, routeOnEdges,
 } from './flow-layout.ts';
 import type { Point } from './manor-layout.ts';
 
@@ -64,6 +65,8 @@ export interface RoomPlan {
   readonly branches: readonly BranchFork[];
   // The floor path in flow direction, from the front door through every station.
   readonly edges: readonly Edge[];
+  // Corridor cells around the floor path; everything else in the room is solid wall.
+  readonly grid: FloorGrid;
 }
 
 function extractVarName(trimmed: string, kind: StationKind): string | undefined {
@@ -185,6 +188,7 @@ export function buildRoomPlan(source: RoomSource): RoomPlan {
     loops: flow.loops,
     branches: flow.branches,
     edges: flow.edges,
+    grid: buildFloorGrid(flow.edges, flow.halfWidth, flow.depth, CORRIDOR),
   };
 }
 
