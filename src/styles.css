@@ -2121,3 +2121,31 @@ button:disabled {
   font-style: italic;
   white-space: pre;
 }
+
+/* argv field next to START DEBUG */
+.args-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted, #94a3b8);
+}
+.args-field input {
+  width: 220px;
+  background: var(--lowest);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 5px 8px;
+  font-family: var(--mono);
+  font-size: 12px;
+  outline: none;
+}
+.args-field input:focus {
+  border-color: var(--green);
+}
+.args-field input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

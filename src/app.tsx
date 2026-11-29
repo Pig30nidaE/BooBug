@@ -1254,6 +1254,11 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
           onOpenHelp={frame.onOpenHelp}
           run={isDebug ? run : null}
           onReset={isDebug ? onReset : null}
+          args={file.kind === 'c' ? {
+            value: state.runArgs,
+            enabled: state.native.available,
+            onChange: (value) => actions.setRunConfig({ args: value }),
+          } : null}
         />
       }
     >

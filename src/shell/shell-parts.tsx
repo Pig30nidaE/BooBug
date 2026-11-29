@@ -67,9 +67,11 @@ interface TopBarProps {
   // null in edit mode.
   run: RunControls | null;
   onReset: (() => void) | null;
+  // Command-line arguments for the next run (argv[1..]); null hides the field.
+  args?: { value: string; enabled: boolean; onChange: (value: string) => void } | null;
 }
 
-export function TopBar({ mode, fileName, canDebug, onStartDebug, onOpenHelp, run, onReset }: TopBarProps) {
+export function TopBar({ mode, fileName, canDebug, onStartDebug, onOpenHelp, run, onReset, args = null }: TopBarProps) {
   const modeLabel =
     mode === 'edit' ? 'EDIT · DAY' : run?.debugView === 'explore' ? 'DEBUG · EXPLORE' : 'DEBUG · PLAY';
   const modeTone = mode === 'edit' ? 'edit' : run?.debugView === 'explore' ? 'explore' : 'play';
@@ -101,6 +103,25 @@ export function TopBar({ mode, fileName, canDebug, onStartDebug, onOpenHelp, run
 
       {mode === 'edit' ? (
         <div className="deck">
+          {args !== null && (
+            <label className="args-field" title={args.enabled
+              ? 'Arguments passed to main(argc, argv) on Start Debug. Quote an argument with spaces.'
+              : 'Arguments need the clang + lldb-dap bridge (pnpm dev with clang and lldb-dap installed)'}>
+              <span>argv</span>
+              <input
+                type="text"
+                value={args.value}
+                disabled={!args.enabled}
+                placeholder={args.enabled ? 'e.g. status --verbose' : 'needs clang + lldb-dap'}
+                aria-label="Program arguments (argv)"
+                spellCheck={false}
+                onChange={(e) => args.onChange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && canDebug && onStartDebug !== null) onStartDebug();
+                }}
+              />
+            </label>
+          )}
           <button
             type="button"
             className="btn-run"
