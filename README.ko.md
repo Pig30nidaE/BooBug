@@ -4,15 +4,13 @@
 
 - 코드가 곧 게임 맵이다. 함수는 **방**, 실행 위치는 **주민**이 된다.
 - 코드를 한 단계씩 실행하면 주민이 방을 오가고, `malloc`과 `free`에서 물건이 생기고 사라진다.
-- 실행은 두 가지다. 브라우저 안의 **C 해석기**는 C 일부를 돌리고, 단계마다 상태를 저장해서 되감기와 "고친 곳부터 이어서 실행"이 된다. 개발 서버의 **clang + LLDB 브리지**는 실제 C를 컴파일해 LLDB로 한 줄씩 돌리고, 그 기록을 같은 화면에서 되감는다.
+- C는 개발 서버의 **clang + LLDB 브리지**가 실제로 컴파일해 LLDB로 한 줄씩 돌린다. 그 기록을 같은 화면에서 되감는다.
 
 > **실행 조건**
 > - 개발에는 Node.js 24와 pnpm(corepack)이 있어야 한다. 화면은 최신 브라우저에서 본다.
 > - 실제 C 실행에는 `clang`과 `lldb-dap`이 있어야 한다. macOS는 Xcode Command Line Tools(`xcrun -f lldb-dap`)를 설치한다. 확인한 곳은 macOS다. Linux는 LLVM을 설치해 `PATH`에 두면 되지만 아직 확인하지 않았고, Windows는 지원하지 않는다. 브리지는 `pnpm dev`에서만 돈다.
-> - clang이나 lldb-dap이 없거나 `pnpm build`로 만든 정적 파일이면 해석기만 쓴다.
+> - clang이나 lldb-dap이 없거나 `pnpm build`로 만든 정적 파일이면 C를 돌리지 않는다. 화면과 에디터는 열린다.
 > - Electron은 쓰지 않는다.
-> - 해석기는 C의 일부만 지원한다. 범위는 `## 언어`를 본다.
-
 ## 에디터와 게임
 
 | 방향 | 무엇을 하면 | 일어나는 일 |
@@ -104,7 +102,7 @@ flowchart LR
 
 ## 언어
 
-해석기가 지금 지원하는 C 범위다. 넓히는 계획은 interpreter-pointers spec에 있다. clang + LLDB 브리지는 clang이 컴파일하는 C를 돌린다. 해석기가 거부한 파일은 브리지가 있으면 브리지로 돈다.
+C는 clang이 컴파일하는 그대로 돈다(2026-11-29부터 해석기로 C를 돌리지 않는다). 아래 표는 `src/interp/` 해석기의 범위이며, 지금은 테스트에서 기록을 만들 때만 쓴다.
 
 | 지원 | 내용 |
 |---|---|
@@ -160,7 +158,7 @@ pnpm dev                          # http://127.0.0.1:5173/
 - **Reset**은 에디터의 지금 코드로 처음부터 다시 시작한다.
 - 다음에 실행할 줄은 초록 띠, 실행 오류가 난 줄은 주황 띠로 보인다.
 - 브리지가 있으면 C 파일의 **Start Debug**는 live LLDB 세션으로 시작한다. Step in, Step over, Step out, Continue와 브레이크포인트가 LLDB로 간다. 콘솔에서 `c`, `n`, `s`, `finish`, `jump`, `until`, `return`, `expr`을 쓸 수 있다.
-- 브리지 실행에서 Reset과 Resume with edits는 처음부터 다시 컴파일하고 실행한다. 고친 곳부터 이어서 실행하는 것은 해석기 실행에서만 된다.
+- Reset과 Resume with edits는 처음부터 다시 컴파일하고 실행한다.
 - 코드를 고치면 "Editor has unapplied edits"가 뜬다. **Resume with edits**를 누르면 고친 문장 앞까지 유지하고 이어서 실행한 뒤 "Kept 10 snapshots, dropped 21 (first changed line 13)."처럼 알려 준다. 문법 오류면 오류만 보여 주고 실행 기록은 그대로 둔다.
 
 ### 되감기
@@ -369,7 +367,7 @@ pnpm install --frozen-lockfile
 pnpm dev                          # 개발 서버와 브리지, http://127.0.0.1:5173/
 ```
 
-실제 C 실행에는 `clang`과 `lldb-dap`이 필요하다. macOS는 `xcode-select --install`을 실행한다. Linux(확인 안 함)는 LLVM을 설치하고 `clang --version`과 `lldb-dap`이 `PATH`에서 찾히는지 확인한다. Windows는 지원하지 않는다. 없으면 해석기만 쓴다. 자세한 내용은 `.kiro/specs/native-bridge/`에 있다.
+실제 C 실행에는 `clang`과 `lldb-dap`이 필요하다. macOS는 `xcode-select --install`을 실행한다. Linux(확인 안 함)는 LLVM을 설치하고 `clang --version`과 `lldb-dap`이 `PATH`에서 찾히는지 확인한다. Windows는 지원하지 않는다. 없으면 C를 돌리지 않는다. 자세한 내용은 `.kiro/specs/native-bridge/`에 있다.
 
 확인:
 

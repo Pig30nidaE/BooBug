@@ -12,7 +12,7 @@ inclusion: always
 |---|---|---|
 | `codemirror-spike` | Phaser + CodeMirror + TS 해석기 비교 시제품 | 끝남. `feat/codemirror-spike`에 비교 기록으로 남김 |
 | `workspace-tools` | 게임 화면을 뺀 도구: 패널, 파일, 에디터, 실행 툴바, 콘솔, 수첩, 타임라인, 단축키, 도움말. 게임이 붙을 연결 지점 | 진행 중. 작업 1–10, 12, 13 끝남. 11(겹친 점 쌓기), 14 체크포인트, 선택 속성 테스트 남음 |
-| `interpreter-pointers` | 해석기 확장: 포인터, NULL, 배열, `++`/`--`, `printf`, 오류 감지 | 다음. spec 폴더 아직 없음 |
+| `interpreter-pointers` | 해석기 확장 | 하지 않음(2026-11-29). C는 clang + lldb-dap으로만 돈다 |
 | `manor-3d` | Three.js 3D 저택: 함수는 작업실, 복도·지하실·묘지, 실행 상태 연결 | 끝남 |
 | `manor-flow` | 방 안을 코드 흐름(갈림길, 막다른 갈래, 반복 복도)으로 짜는 순수 모듈 | 순수 모듈과 테스트 끝남. PR #14 저택에 다시 연결하는 작업 8 남음 |
 | `manor-integration` | 저택 에셋을 웹 앱에 옮기고 세션과 연결 | 9번(배열 다리, 포인터 밧줄)만 남음. 실행 기록이 포인터를 지원해야 함 |

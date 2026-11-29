@@ -94,7 +94,8 @@ try {
   // 4. Switch to a clean built-in C example if present, Start Debug, Step in/out, Explore/Play
   const hasExample = await page.evaluate(() => {
     const tabs = [...document.querySelectorAll(".etab")];
-    const target = tabs.find((t) => /lantern-sample|clean\.c|leak\.c/.test(t.textContent ?? ""));
+    // Built-in examples only (real C); a user copy such as "lantern-sample (copy).c" may hold anything.
+    const target = tabs.find((t) => /^C?(clean|leak|lantern-sample)\.c/.test(t.textContent ?? ""));
     if (target) {
       target.click();
       return true;

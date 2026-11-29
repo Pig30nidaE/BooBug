@@ -24,7 +24,7 @@ inclusion: always
 
 Electron, VSCodium은 쓰지 않는다.
 
-clang과 lldb-dap은 실제 C 실행에 쓴다(2026-11-29 결정). `server/bridge/`가 `pnpm dev`에서 `clang`과 `xcrun -f lldb-dap` 또는 `PATH`의 `lldb-dap`을 찾는다. 없으면 해석기만으로 돈다. macOS는 Xcode Command Line Tools를 설치한다. Linux는 확인 안 함, Windows는 지원 안 함(`native-bridge` N3).
+clang과 lldb-dap은 실제 C 실행에 쓴다(2026-11-29 결정). `server/bridge/`가 `pnpm dev`에서 `clang`과 `xcrun -f lldb-dap` 또는 `PATH`의 `lldb-dap`을 찾는다. 없으면 C를 돌리지 않는다(해석기는 C 실행에 쓰지 않는다). macOS는 Xcode Command Line Tools를 설치한다. Linux는 확인 안 함, Windows는 지원 안 함(`native-bridge` N3).
 
 ## 도구 검사 현황
 

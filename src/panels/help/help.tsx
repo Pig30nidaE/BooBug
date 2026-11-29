@@ -3,24 +3,11 @@
 import { useEffect, useRef } from 'react';
 import { KEY } from '../../state/keys.ts';
 import { EDITOR_SHORTCUTS } from '../../state/shortcut-list.ts';
-import { UNSUPPORTED_FEATURES } from '../../state/supported-features.ts';
 import { DEBUGGER_SHORTCUTS } from '../toolbar/shortcuts.ts';
 
 interface HelpModalProps {
   nativeAvailable: boolean;
   onClose(): void;
-}
-
-function UnsupportedChips() {
-  return (
-    <div className="help-chips">
-      {UNSUPPORTED_FEATURES.map((f) => (
-        <span key={f.keyword} className="help-chip" title={f.label.replace(/`/g, '')}>
-          <code>{f.keyword}</code>
-        </span>
-      ))}
-    </div>
-  );
 }
 
 export function HelpModal({ nativeAvailable, onClose }: HelpModalProps) {
@@ -64,22 +51,21 @@ export function HelpModal({ nativeAvailable, onClose }: HelpModalProps) {
         </div>
         <div className="help-body">
           <section className="help-section">
-            <h3>Supported C Scope</h3>
+            <h3>C</h3>
             <p>
-              <strong>Built-in interpreter (instant rewind):</strong> <code>int</code> functions,
-              parameters, calls, <code>return</code>, <code>int</code> declarations and assignments,
-              arithmetic (<code>+ - * / %</code>), comparisons, <code>if / else</code>,{' '}
-              <code>while</code>, simulated <code>malloc / free</code>, and comments.
+              Programs are compiled with <strong>clang</strong> and run line by line under{' '}
+              <strong>lldb-dap</strong>, so any C that clang compiles works: pointers, arrays,
+              structs, strings, <code>printf</code> / <code>scanf</code>, several files and headers.
+              Put command-line arguments in the <strong>argv</strong> field next to Start Debug.
             </p>
             <p>
-              <strong>Limits:</strong> 10,000 steps per run, call stack depth 100, single-statement
-              lines.{' '}
               {nativeAvailable
-                ? 'The local clang + lldb-dap bridge is connected, so full C projects run natively on Start Debug.'
-                : 'Start pnpm dev with clang and lldb-dap installed to run full C projects natively.'}
+                ? 'clang + lldb-dap are connected.'
+                : 'clang + lldb-dap are not connected. Start BooBug with pnpm dev on a computer with clang and lldb-dap installed (macOS: xcode-select --install).'}{' '}
+              A run records up to 3,000 steps. Editing and pressing Resume with edits compiles and
+              runs the program again from the start.
             </p>
           </section>
-
           <section className="help-section">
             <h3>Debugger &amp; View Shortcuts (Global in Debug Mode)</h3>
             <table className="help-table">
@@ -131,26 +117,6 @@ export function HelpModal({ nativeAvailable, onClose }: HelpModalProps) {
             </div>
           </section>
 
-          <section className="help-section">
-            <h3>Only without clang + lldb-dap</h3>
-            {nativeAvailable ? (
-              <details>
-                <summary>
-                  The bridge is connected, so every C feature below runs on clang + lldb-dap. These
-                  limits only apply to the built-in interpreter, used when the bridge is missing.
-                </summary>
-                <UnsupportedChips />
-              </details>
-            ) : (
-              <>
-                <p>
-                  The built-in interpreter cannot run these. Install clang and lldb-dap and use{' '}
-                  <code>pnpm dev</code> to run full C.
-                </p>
-                <UnsupportedChips />
-              </>
-            )}
-          </section>
         </div>
       </div>
     </div>

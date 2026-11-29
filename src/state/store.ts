@@ -1,7 +1,6 @@
 // Hand-written store: getState returns a frozen snapshot, subscribe matches useSyncExternalStore.
 import { EXAMPLE_SOURCE } from '../example-program.ts';
 import { createExampleFiles, type ExampleSource } from './files/examples.ts';
-import { createController } from './session.ts';
 import type { WorkspaceState } from './types.ts';
 
 export interface Store {
@@ -43,8 +42,6 @@ export function initialWorkspace(
   const files = createExampleFiles(examples);
   const first = files[0];
   if (first === undefined) throw new Error('At least one example is required');
-  const opened = createController().createSession(first.text);
-  if (!opened.ok) throw new Error(`Example does not parse: ${opened.error.message}`);
   return {
     mode: 'edit',
     debugView: 'play',
@@ -54,7 +51,8 @@ export function initialWorkspace(
     openTabs: [first.id],
     folders: [],
     parked: new Map(),
-    session: opened.value,
+    // C runs on clang + lldb-dap only; there is no session until Start Debug.
+    session: null,
     sourceError: null,
     breakpoints: new Set(),
     cursor: { line: 1, selection: null },

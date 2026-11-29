@@ -4,15 +4,13 @@ A game that moves through code. First language: **C**.
 
 - Code is the game map. Functions become **rooms**, and the execution point is an **inhabitant**.
 - Stepping through the code moves the inhabitant between rooms. `malloc` and `free` make objects appear and disappear.
-- There are two ways to run code. A **C interpreter** in the browser runs a subset of C and saves the state at every step, so you can rewind and resume after an edit. A **clang + LLDB bridge** on the dev server compiles real C, runs it line by line under LLDB, and the same screens rewind its recording.
+- C is compiled by the **clang + LLDB bridge** on the dev server and run line by line under LLDB. The same screens rewind that recording.
 
 > **Requirements**
 > - Development needs Node.js 24 and pnpm (via corepack). The app is shown in a current web browser.
 > - Running real C needs `clang` and `lldb-dap`. On macOS install the Xcode Command Line Tools (`xcrun -f lldb-dap`). Only macOS has been tested. Linux should work with LLVM on `PATH` but is untested; Windows is not supported. The bridge runs only under `pnpm dev`. Details are in `.kiro/specs/native-bridge/`.
-> - Without clang or lldb-dap, or in the static `pnpm build` output, only the interpreter runs.
+> - Without clang or lldb-dap, or in the static `pnpm build` output, C does not run. The screens and editor still open.
 > - No Electron.
-> - The interpreter supports a subset of C. See [Language](#language).
-
 ## Editor and game
 
 | Direction | Action | What happens |
@@ -124,7 +122,7 @@ One package at the repository root, no monorepo. Folder boundaries are enforced 
 
 ## Language
 
-The C subset the interpreter supports today. Plans to extend it are in the interpreter-pointers spec. The clang + LLDB bridge runs whatever C clang compiles. When the bridge is available, a file the interpreter rejects runs on the bridge.
+C runs as clang compiles it (since 2026-11-29 the interpreter no longer runs C). The table below is the scope of the `src/interp/` interpreter, now only used by tests to build recordings.
 
 | Supported | Details |
 |---|---|
@@ -190,7 +188,7 @@ LLDB bridge. This example intentionally crashes. Zero-valued variables and
 - **Step** runs one statement. **Run to end** runs until exit or an error. Both are disabled after the run ends. **Reset** restarts with the code in the editor.
 - The next line to run has a green band; a line with a runtime error has an orange band.
 - With the bridge available, **Start Debug** on a C file starts a live LLDB session. Step in, Step over, Step out, Continue and breakpoints go to LLDB. The console accepts `c`, `n`, `s`, `finish`, `jump`, `until`, `return` and `expr`.
-- On a bridge run, Reset and Resume with edits compile and run again from the start. Resuming from the changed statement works only with the interpreter.
+- Reset and Resume with edits compile and run again from the start.
 - After an edit, "Editor has unapplied edits" appears. **Resume with edits** keeps history up to the changed statement and continues, then reports, for example, "Kept 10 snapshots, dropped 21 (first changed line 13)." A syntax error is shown and the history stays as it is.
 - Drag the timeline, or click an event marker (malloc purple, free green, error or leak at exit orange `!`) or a log row, to jump to that step without re-running. **Step** from a rewound point drops the later history. A bridge run rewinds its recorded tape, and you can re-enter live LLDB at a tape step (a temporary breakpoint with `hitCondition` runs to it).
 - On the map, the running room has a green label and floor. The inhabitant walks the corridor on each call. A grave is a live `malloc` block in the room that allocated it; a ghost is a block never freed at exit. Hover a ghost to see its block number, size and line in the inspector.

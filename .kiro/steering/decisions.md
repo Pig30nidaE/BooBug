@@ -11,7 +11,9 @@ inclusion: always
 Phaser 4 + CodeMirror 6 + React + Vite + TypeScript 해석기로 만들고, pnpm을 쓰며, 웹 브라우저에서 실행한다.
 이전 결정(A: VSCodium 확장, B: 단독 Electron 앱)은 "버린 대안"에 남겼다.
 
-2026-11-29: clang + LLDB를 다시 쓰기로 정함. 해석기와 함께 두 실행 경로를 둔다. 실제 C는 개발 서버의 clang + lldb-dap 브리지(`server/bridge/`)가 돌리고, 브리지가 없으면 해석기가 돌린다.
+2026-11-29: clang + LLDB를 다시 쓰기로 정함.
+
+2026-11-29: C는 clang + lldb-dap으로만 돌린다. TypeScript 해석기는 C 실행과 진단에 쓰지 않는다. 브리지가 없으면 C를 돌리지 않고 필요한 것을 알린다. `src/interp/`는 공통 타입(`types.ts`)과 테스트용 기록 만들기에만 남는다. 내장 예제는 실제 C(`examples/c/`)다.
 
 ## 근거
 
@@ -35,7 +37,7 @@ Phaser 4 + CodeMirror 6 + React + Vite + TypeScript 해석기로 만들고, pnpm
 |---|---|---|
 | 앱은 웹 앱이다. React 19 + Vite 8, 브라우저에서 실행한다 | 설치 없이 열리고 OS를 가리지 않는다. 실제 C 실행만 개발 서버와 clang, lldb-dap이 필요하다 | A: VSCodium 확장. macOS 앱 묶음과 확장 호스트·webview 메시지 길이 필요해 무겁다 |
 | | | B: 단독 Electron 앱. 실행 방식은 A와 같고 껍데기만 다르며, 웹보다 배포가 무겁다 |
-| 실행은 두 경로다. TypeScript C 해석기는 단계마다 상태를 저장한다 | 되감기와 "고친 곳 앞까지 유지하고 이어서 실행"이 된다 | 해석기만 쓰기. C 범위가 좁아 실제 C 예제(포인터, 문자열, 여러 파일)를 못 돌린다 |
+| C는 clang + lldb-dap으로만 돌린다 (2026-11-29) | C 프로그램은 실제 컴파일러로 돌려야 한다. 해석기는 C 일부만 읽어서 실제 C(`argv[1]`, `!`, 포인터)에 엉뚱한 오류를 냈다 | 해석기와 브리지 두 경로. 해석기가 읽는 파일만 해석기로 돌리면, 같은 C가 파일에 따라 다르게 돌고 해석기 오류가 섞인다 |
 | clang + lldb-dap 브리지는 실제 C를 컴파일해 줄마다 기록하고, 그 기록을 해석기와 같은 `Session`으로 바꾼다. C 파일의 Start Debug는 브리지가 있으면 live LLDB로 시작한다 (2026-11-29) | 실제 C 전체를 돌리고, 되감기·타임라인·맵을 해석기 실행과 같이 쓴다. jump, until, return, expr을 LLDB로 한다 | clang + LLDB만 쓰기. 코드를 바꾸면 기록이 무효가 되어 고친 곳부터 이어서 실행할 수 없다(브리지 실행은 처음부터 다시 돈다). 개발 서버와 도구 설치가 필요해 정적 배포에서는 못 쓴다 |
 | 에디터는 CodeMirror 6 | 작고 브라우저에서 바로 뜬다. 줄 강조, 여백 표시, 장식을 직접 다룬다 | Monaco |
 | 게임 화면은 Phaser 4 (2.5D 아이소메트릭, 픽셀 아트) | 기존 Pixelbolt 스프라이트를 그대로 쓴다. 타일, 카메라, 트윈이 기본으로 있다 | 직접 짠 Canvas 던전 렌더러(`desktop/dungeon.js`) |
@@ -60,7 +62,7 @@ Phaser 4 + CodeMirror 6 + React + Vite + TypeScript 해석기로 만들고, pnpm
 | 정수가 아닌 변수 표시(구조체, 배열, `double`, 문자열) | `Frame.vars`가 숫자만 담아 버린다. 계약 변경 필요 (`native-bridge` N4) |
 | 브리지 실행에서 이어서 실행 | 지금은 Resume with edits가 처음부터 다시 컴파일하고 실행한다. 고친 곳부터 이어 가는 방법은 미정 |
 | 브리지 배포 | 브리지는 Vite 개발 서버 플러그인이라 `pnpm build` 결과물에는 없다. 정적 배포에서 실제 C를 돌릴 방법은 미정 |
-| 해석기 C 범위 확장(포인터, NULL, 배열, `++`/`--`, `printf`, 오류 감지) | interpreter-pointers spec에서 정함 |
+| 해석기 C 범위 확장 | 하지 않음(2026-11-29). C는 clang이 돌린다. `interpreter-pointers` spec은 만들지 않는다 |
 | 런타임 행동(free, kill, reap, close)을 해석기 상태에 적용하는 방법 | 미정 |
 | 좀비 프로세스·교착 상태 예제에 필요한 `fork`, 스레드 | 범위 밖. 나중에 정함 |
 | Kiro 훅 | `post-task-verify`, `examples-regression`, `biome-on-save`(새 구조 `src`·`scripts`, `.tsx` 포함으로 수정함), `kiro-usage-log`, `ui-english-check`를 `.kiro/hooks/`에 만들었다. 프롬프트 훅 둘은 실제 발동을 아직 확인하지 못했다 |

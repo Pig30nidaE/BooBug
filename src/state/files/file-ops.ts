@@ -57,15 +57,10 @@ function runOf(state: WorkspaceState): ParkedRun {
   return { session, sourceError, breakpoints, cursor, output };
 }
 
-// A fresh run for a file: a new session from its text. A file that does not parse gets session
-// null and keeps the parse error in sourceError. A header has no session.
-function freshRun(file: WorkspaceFile | null, ctrl: Controller): ParkedRun {
-  const base = { breakpoints: new Set<number>(), cursor: { line: 1, selection: null }, output: [] };
-  if (file === null || file.kind !== 'c') return { ...base, session: null, sourceError: null };
-  const created = ctrl.createSession(file.text);
-  return created.ok
-    ? { ...base, session: created.value, sourceError: null }
-    : { ...base, session: null, sourceError: created.error };
+// A fresh run for a file: nothing has run yet. C runs on clang + lldb-dap only, so there is no
+// session until Start Debug.
+function freshRun(): ParkedRun {
+  return { breakpoints: new Set<number>(), cursor: { line: 1, selection: null }, output: [], session: null, sourceError: null };
 }
 
 // Makes `id` the active tab. The run of the tab being left is parked so switching back shows
@@ -73,7 +68,7 @@ function freshRun(file: WorkspaceFile | null, ctrl: Controller): ParkedRun {
 // keepCurrent false drops the current run instead of parking it (the tab is closing).
 function activate(
   state: WorkspaceState,
-  ctrl: Controller,
+  _ctrl: Controller,
   id: string | null,
   keepCurrent = true,
 ): WorkspaceState {
@@ -86,7 +81,7 @@ function activate(
       parked.set(state.openFileId, runOf(state));
     } else parked.delete(state.openFileId);
   }
-  const run = (nextId !== null && parked.get(nextId)) || freshRun(file, ctrl);
+  const run = (nextId !== null && parked.get(nextId)) || freshRun();
   if (nextId !== null) parked.delete(nextId);
   return { ...state, ...run, openFileId: nextId, parked };
 }

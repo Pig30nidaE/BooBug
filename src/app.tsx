@@ -49,7 +49,6 @@ import { manorPresentation, orderProjectRooms, projectRoomPurposes } from './sta
 import type { ExecutionBeat } from './state/manor-execution.ts';
 import { changedLines, frameLine } from './state/changed-lines.ts';
 import { openFileNotice } from './state/files/explorer-model.ts';
-import { computeDiagnostics, interpreterAccepts } from './state/diagnostics.ts';
 import { unsavedDiskFiles } from './state/files/local-sources.ts';
 import { KEY } from './state/keys.ts';
 import { appendLiveSteps, functionsOf, liveNativeSession } from './state/native/to-session.ts';
@@ -377,16 +376,9 @@ function EditorPane(props: EditorPaneProps) {
       ),
     [state.native.diagnostics, state.native.fileId, file.id, fileRel, file.name],
   );
-  const isDiskFile = file.origin.startsWith('folder:') || file.origin === 'local';
-  // The engine that will run the file reports its problems: the built-in interpreter when it can
-  // read the file, otherwise clang (checked as you type) when the bridge is there.
-  const nativeMode =
-    (state.native.available && file.kind === 'c' && !interpreterAccepts(file.text)) ||
-    state.session?.native === true ||
-    compiler.length > 0 ||
-    (isDiskFile && state.sourceError !== null && state.session === null);
+  // clang reports every C file's problems (checked as you type). Nothing else checks C.
   const diagnostics = useMemo(() => {
-    const found = file.kind !== 'c' ? [] : nativeMode ? [...compiler] : computeDiagnostics(file.text);
+    const found = file.kind !== 'c' ? [] : [...compiler];
     if (runtimeError === null) return found;
     const line = file.text.split('\n')[runtimeError.line - 1] ?? '';
     const indent = line.length - line.trimStart().length;
@@ -399,7 +391,7 @@ function EditorPane(props: EditorPaneProps) {
       source: 'runtime',
     };
     return [...found, runtime];
-  }, [file.kind, file.text, runtimeError, nativeMode, compiler]);
+  }, [file.kind, file.text, runtimeError, compiler]);
   const errorList = diagnostics.filter((d) => d.severity === 'error');
   const warningList = diagnostics.filter((d) => d.severity === 'warning');
   const errors = errorList.length;
@@ -536,9 +528,9 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const native = state.native;
   const nativeHere = native.available && native.fileId === file.id;
   // With the bridge, clang checks the open C file 500 ms after typing stops, so the editor
-  // shows real compile errors instead of the built-in interpreter's narrower rules.
+  // shows clang's compile errors and warnings.
   useEffect(() => {
-    if (!native.available || file.kind !== 'c' || interpreterAccepts(file.text)) return;
+    if (!native.available || file.kind !== 'c') return;
     const fileId = file.id;
     const text = file.text;
     const timer = window.setTimeout(() => {
@@ -918,7 +910,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   function onReset(): void {
     setAnimating(false);
     setExecution(null);
-    if (liveIdRef.current !== null || session?.native) {
+    if (liveIdRef.current !== null || session?.native || state.native.available) {
       void startLiveAt({ targetStep: 0 });
       return;
     }
@@ -929,6 +921,11 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   function onResume(): void {
     setAnimating(false);
     setExecution(null);
+    // On clang + LLDB an edited program is compiled and started again from the beginning.
+    if (state.native.available) {
+      void startLiveAt({ targetStep: 0 });
+      return;
+    }
     const before = session;
     actions.resumeWithEdits();
     const after = store.getState();
@@ -1049,14 +1046,15 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     void sendLiveLldbCommand(sid, { kind: 'breakpoints', breakpoints: projectBreakpoints(s, active) });
   }, [state.breakpoints, state.openFileId]);
 
-  // The built-in interpreter runs what it can read (instant rewind, resume after edits); any
-  // other C file runs on clang + lldb-dap when the bridge is there.
+  // C runs on live LLDB (clang + lldb-dap). Without the bridge, startDebug only tells the user
+  // what is needed; nothing else runs C.
   const onStartDebug = useCallback(() => {
-    actions.startDebug();
-    const after = store.getState();
-    if (after.mode !== 'debug' && after.native.available) {
+    const s = store.getState();
+    if (s.native.available) {
       void startLiveAt({ targetStep: 0 });
+      return;
     }
+    actions.startDebug();
   }, [startLiveAt]);
 
   const ensureLiveLldb = useCallback(

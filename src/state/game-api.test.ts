@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { EXAMPLE_SOURCE } from '../example-program.ts';
 import { createGameApi } from './game-api.ts';
+import { createController } from './session.ts';
 import { createSessionActions } from './session-actions.ts';
 import { createStore, initialWorkspace } from './store.ts';
 import { parseRunArgs } from './native/native-run.ts';
@@ -8,8 +10,10 @@ import { parseRunArgs } from './native/native-run.ts';
 test('game-api exposes location, selection, breakpoints, incremental run events and unsubscribes', () => {
   const store = createStore(initialWorkspace());
   const actions = createSessionActions(store);
+  const made = createController().createSession(EXAMPLE_SOURCE);
+  if (!made.ok) throw new Error(made.error.message);
+  actions.replaceSession(made.value);
   const api = createGameApi(store);
-
   const loc0 = api.getExecutionLocation();
   assert.equal(loc0?.fn, 'main');
   assert.equal(loc0?.step, 0);

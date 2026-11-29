@@ -81,7 +81,7 @@ test('addFolder opens the entry file even when the example is open', () => {
   );
   const state = store.getState();
   assert.equal(state.openFileId, `folder:${id}/src/game.c`);
-  assert.equal(state.session?.source, MAIN); // the run (and the map) uses the project file
+  assert.equal(state.files.find((f) => f.id === state.openFileId)?.text, MAIN);
 });
 
 test('addFolder lists the files, opens main.c, and makes headers read-only', () => {
