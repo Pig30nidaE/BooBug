@@ -63,3 +63,10 @@
   - [x] 7.3 브라우저 확인: `else if` 사슬과 두 갈래 `if`를 live LLDB로 걸었다. 고른 길이 밝아지고 다른 길은 흐려진다. 테스트용 파일은 되돌렸다.
   - `pnpm dev`에서 예제 프로그램(`main`의 if/else, `fill`의 while, `square`)과 큰 폴더 프로젝트를 Step, Step in, 되감기로 걸어 본다. 주민이 벽을 뚫지 않고 길을 따라가는지, 갈림길 문이 따로 열리는지, 긴 함수가 꺾여 들어가는지 본다. 캡처를 PR 설명에 붙인다(G5).
   - 커밋: `6f6311f`(작업 1–2, 순수 모듈과 테스트), `fb626b6`(작업 3–5, 저택). PR은 이 두 커밋으로 나눈다(G4).
+
+- [ ] 8. `main`의 저택(PR #14)에 흐름 방 다시 연결하기
+  - (2026-11-29) PR #13에 `main`을 병합하면서 저택 파일(`manor-world.ts`, `manor-architecture.ts`, `manor-layout.ts`, `manor-play.tsx`)은 PR #14 쪽을 택했다(병합 커밋 `5d599c7`). 그래서 작업 3–5와 7의 저택 연결(방마다 다른 크기, 호출 순서, 길 따라 걷기, 갈림길 표시, 복도와 턱)은 지금 화면에 없다. 순수 모듈 `code-flow.ts`, `flow-layout.ts`, `flow-grid.ts`, `room-plan.ts`와 테스트는 남아 있다. 연결하기 전 코드는 `backup/live-lldb-before-merge-main`(`c85d728`)에 있다.
+  - [ ] 8.1 PR #14의 방 모델(동, 복도 양쪽 방 `side`, 슬롯 유지)에 방마다 반폭·깊이를 받게 한다. 방 안 좌표를 `side`에 맞춰 뒤집는다.
+  - [ ] 8.2 `ManorPlay`가 방 소스(`RoomSource`)를 받아 `buildRoomPlan`으로 흐름 배치를 만든다. 값 상자(`ManorRoomStage`)는 길을 따라 그 줄의 자리에 둔다.
+  - [ ] 8.3 바닥 길, 턱, 길 밖 어두운 바닥, 갈림길 빛 선을 PR #14의 방 껍데기 위에 그린다. 주민은 흐름 길 위로 걷는다.
+  - [ ] 8.4 브라우저 확인: 예제와 `c_tools`의 `main()`(막다른 갈래가 많은 분배 함수).
