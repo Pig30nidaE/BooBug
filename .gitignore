@@ -2,14 +2,13 @@
 .claude/
 node_modules/
 dist/
-desktop/dist/
 release/
 coverage/
 .env
 .env.*
 .DS_Store
-# Local C build output
-/examples/lantern
+
+# Local native debug symbols
 *.dSYM/
 
 # Local assistant notes

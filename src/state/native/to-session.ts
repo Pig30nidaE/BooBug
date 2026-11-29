@@ -1,10 +1,10 @@
 // Turns a run recorded by the native bridge into a Session, so stepping, rewinding, the
 // timeline, breakpoints (Continue), line-end values and the map work as with the TS
 // interpreter. The whole run is recorded up front; stepping moves through it.
-import type { Frame, FunctionDef, HeapBlock, Program, Snapshot } from '../../interp/types.ts';
+import type { Frame, FunctionDef, HeapBlock, ObservedValue, Program, Snapshot } from '../../interp/types.ts';
 import { blankBlockComments } from '../directives.ts';
 import type { Session } from '../session.ts';
-import type { NativeFrame, NativeRunResult, NativeStep } from './protocol.ts';
+import type { NativeFrame, NativeRunResult, NativeStep, NativeValue } from './protocol.ts';
 
 type OkResult = Extract<NativeRunResult, { ok: true }>;
 
@@ -48,13 +48,13 @@ interface HeapState {
   nextId: number;
 }
 
-function applyHeap(heap: HeapState, step: NativeStep, fn: string): void {
+function applyHeap(heap: HeapState, step: NativeStep, fn: string, file?: string): void {
   for (const e of step.heap) {
     if (e.kind === 'alloc') {
       const id = heap.nextId;
       heap.nextId += 1;
       heap.byPtr.set(e.ptr.toLowerCase(), id);
-      heap.blocks = [...heap.blocks, { id, size: e.size, freed: false, allocLine: e.line, allocFn: fn }];
+      heap.blocks = [...heap.blocks, { id, size: e.size, freed: false, allocLine: e.line, allocFn: fn, allocFile: file, address: e.ptr.toLowerCase() }];
     } else {
       const id = heap.byPtr.get(e.ptr.toLowerCase());
       if (id === undefined) continue;
@@ -64,17 +64,46 @@ function applyHeap(heap: HeapState, step: NativeStep, fn: string): void {
   }
 }
 
-// Integer variables only (Frame.vars is numbers). A pointer to a heap block shows that
-// block's number, like malloc in the TS interpreter, so the map can link them.
-function frameOf(f: NativeFrame, byPtr: ReadonlyMap<string, number>): Frame {
+// Preserve display values even when the legacy numeric panels cannot represent them.
+function observed(v: NativeValue, blocks: readonly HeapBlock[], old?: ObservedValue): ObservedValue {
+  const pointer = v.type.includes('*') && !/\[\d*\]/.test(v.type);
+  const match = pointer ? /^0x[0-9a-f]+/i.exec(v.text.trim()) : null;
+  const address = match ? '0x' + BigInt(match[0]).toString(16)
+    : pointer && /^(NULL|nullptr|0)$/.test(v.text) ? '0x0' : undefined;
+  let target: ObservedValue['target'];
+  if (address && address !== '0x0') {
+    const value = BigInt(address);
+    // A retained pointer keeps its allocation generation when an address is reused.
+    const retained = old?.address === address && old.target
+      ? blocks.find(block => block.id === old.target?.blockId) : undefined;
+    const latest = blocks.findLast(block => block.address &&
+      value >= BigInt(block.address) && value < BigInt(block.address) + BigInt(block.size));
+    const reused = retained?.freed && latest && latest.id !== retained.id;
+    const block = reused ? undefined : retained ?? latest;
+    if (block?.address) target = {
+      blockId: block.id, offset: Number(value - BigInt(block.address)), freed: block.freed,
+    };
+  }
+  const children = v.children ? Object.fromEntries(Object.entries(v.children).map(([key, child]) =>
+    [key, observed(child, blocks, old?.children?.[key])])) : undefined;
+  return {
+    kind: /unavailable|optimized out|not available/i.test(v.text) ? 'unavailable'
+      : pointer ? 'pointer' : children || /\[|struct |union /.test(v.type) ? 'aggregate' : 'scalar',
+    text: v.text, type: v.type, address, target, children, truncated: v.truncated,
+  };
+}
+
+function frameOf(f: NativeFrame, heap: HeapState, id: string, previous?: Frame): Frame {
   const vars: Record<string, number> = {};
+  const values: Record<string, ObservedValue> = {};
   for (const [name, v] of Object.entries(f.vars)) {
+    values[name] = observed(v, heap.blocks, previous?.values?.[name]);
     if (v.num === null) continue;
-    const block = /^0x/i.test(v.text) ? byPtr.get(`0x${BigInt(v.text).toString(16)}`) : undefined;
-    if (block !== undefined) vars[name] = block;
+    const block = values[name].target;
+    if (block && !block.freed) vars[name] = block.blockId;
     else if (Number.isSafeInteger(v.num)) vars[name] = v.num;
   }
-  return { fn: f.fn, vars, cont: [], pending: null, file: f.file, line: f.line };
+  return { id, fn: f.fn, vars, values, cont: [], pending: null, file: f.file, line: f.line };
 }
 
 export function nativeSession(source: string, mainPath: string, run: OkResult): Session {
@@ -83,15 +112,29 @@ export function nativeSession(source: string, mainPath: string, run: OkResult): 
   const heap: HeapState = { blocks: [], byPtr: new Map(), nextId: 1 };
   const log: Snapshot[] = [];
   let stdout = '';
+  let nextFrameId = 0;
   run.steps.forEach((step, i) => {
     const top = step.frames[step.frames.length - 1];
-    applyHeap(heap, step, top?.fn ?? 'main');
+    applyHeap(heap, step, top?.fn ?? 'main', top?.file);
+    heap.blocks = heap.blocks.map(block => {
+      const bytes = block.address ? step.memory?.[block.address] : undefined;
+      return { ...block, bytes: !block.freed ? bytes?.bytes : undefined,
+        bytesTruncated: !block.freed ? bytes?.truncated : undefined };
+    });
     stdout += step.output.replace(/\r\n/g, '\n');
     const loc = topLocation(step.frames, mainPath);
+    const before = log.at(-1)?.frames ?? [];
+    let shared = true;
+    const frames = step.frames.map((frame, depth) => {
+      const old = before[depth];
+      shared = shared && old?.fn === frame.fn && old?.file === frame.file;
+      return frameOf(frame, heap, shared && old?.id ? old.id : 'native:' + nextFrameId++,
+        shared ? old : undefined);
+    });
     log.push({
       step: i,
       status: 'running',
-      frames: step.frames.map((f) => frameOf(f, heap.byPtr)),
+      frames,
       heap: heap.blocks,
       nextBlockId: heap.nextId,
       returnValue: null,
@@ -112,9 +155,11 @@ export function nativeSession(source: string, mainPath: string, run: OkResult): 
     returnValue: end.status === 'terminated' ? end.exitCode : null,
     error:
       end.status === 'error'
-        ? { line: end.line ?? last?.line ?? 1, message: end.message ?? 'The program stopped' }
+        ? { file: last?.file, line: end.line ?? last?.line ?? 1,
+          message: end.message ?? 'The program stopped' }
         : null,
     line: end.status === 'error' ? (end.line ?? last?.line) : undefined,
+    file: end.status === 'error' ? last?.file : undefined,
     stdout,
   });
   // The map expects main among the functions.

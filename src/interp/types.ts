@@ -50,6 +50,10 @@ export interface HeapBlock {
   freed: boolean;
   allocLine: number;
   allocFn: string;
+  allocFile?: string;
+  readonly address?: string;
+  readonly bytes?: readonly number[];
+  readonly bytesTruncated?: boolean;
 }
 
 // 'body' with line === function line means the function body.
@@ -66,7 +70,19 @@ export type PendingTarget =
   | { kind: 'return' }
   | { kind: 'discard' };
 
+export interface ObservedValue {
+  readonly kind: 'scalar' | 'pointer' | 'aggregate' | 'unavailable';
+  readonly type: string;
+  readonly text: string;
+  readonly address?: string;
+  readonly target?: { readonly blockId: number; readonly offset: number; readonly freed: boolean };
+  readonly children?: Readonly<Record<string, ObservedValue>>;
+  readonly truncated?: boolean;
+}
+
 export interface Frame {
+  readonly id?: string;
+  readonly values?: Readonly<Record<string, ObservedValue>>;
   fn: string;
   vars: Record<string, number>;
   cont: ContItem[];

@@ -23,8 +23,10 @@ is a paid listing with conflicting license information and is excluded.
 
 - **Universal Animation Library.** The Unreal/Godot Standard no-root-motion
   GLB supplies a 65-joint rig and idle, walk, jog and interact clips.
+  The execution resident also uses spell cast, spell exit, table pickup
+  and chest-hit clips for local changes, memory and runtime faults.
 - **Universal Animation Library 2.** The compatible Standard GLB supplies
-  lantern idle and carry walk for the execution resident. Motion uses the
+  lantern idle, carry walk and a pointing gesture for the execution resident. Motion uses the
   existing game position, collision and route.
 - **Universal Base Characters.** The Superhero Female FullBody Godot/UE glTF
   supplies the player mesh, 65-joint rig, and hair, eye and suit textures.
@@ -33,7 +35,9 @@ is a paid listing with conflicting license information and is excluded.
 - **KayKit.** Both archives ship glTF, FBX and OBJ. BooBug uses selected glTF
   meshes with their PNG atlases. Dungeon supplies walls, floors, the doorframe,
   furnishings, candles and stairs. Halloween supplies arches, pumpkins, trees,
-  fences, a shrine and a coffin.
+  fences, a shrine and a coffin. The exploration update adds Dungeon's
+  decorated tile, torch, chest and broken shield, and Halloween's crypt,
+  yellow jack-o'-lantern, candle plaque, bench, standing lantern and orange pine.
 - **Kenney.** The archive ships GLB, FBX and OBJ. BooBug uses GLB grave markers,
   grave plots, lanterns, iron railings and a ghost. The GLB texture URI is
   embedded alongside the mesh for local loading.
@@ -47,6 +51,7 @@ Save the six upstream ZIPs as `ual1.zip`, `ual2.zip`, `character.zip`,
 the repository root, run `python3 scripts/prepare-manor-assets.py <directory>`.
 The script uses FFmpeg for character texture sizing and prints the ZIP hashes.
 The app ships only selected models and clips.
+Pass pack names after the directory to regenerate only those packs.
 
 | ZIP | SHA-256 |
 | --- | --- |

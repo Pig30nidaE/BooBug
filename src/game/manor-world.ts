@@ -1,15 +1,29 @@
 import {
   ACESFilmicToneMapping, BufferGeometry, Color, DirectionalLight, Float32BufferAttribute,
   FogExp2, Group, HemisphereLight, MathUtils, OrthographicCamera, PCFShadowMap, PointLight,
-  Points, PointsMaterial, Scene, Vector3, WebGLRenderer,
+  Points, PointsMaterial, Ray, Scene, Vector3, WebGLRenderer,
 } from 'three';
 import type { HeapBlock, Snapshot } from '../interp/types.ts';
 import { KEY_CODE } from '../state/keys.ts';
+import type { ExecutionBeat } from '../state/manor-execution.ts';
+import { PREPARE_SECONDS, APPLY_SECONDS, RESULT_SECONDS, presentationPhase } from '../state/manor-presentation.ts';
+import type { PresentationPhase } from '../state/manor-presentation.ts';
+import { FALL_SECONDS, manorHazard } from '../state/manor-hazard.ts';
+import type { RoomPurpose } from '../state/manor-rooms.ts';
+import type { ManorMapPosition } from './manor-minimap.tsx';
+import { ManorTrap } from './manor-trap.ts';
+import { ManorRoomStage } from './manor-room-stage.ts';
 import { buildManor, plotPosition } from './manor-architecture.ts';
+import { ManorEffects } from './manor-effects.ts';
+import { EXECUTION_MOTION } from './manor-execution-motion.ts';
+import type { ExecutionPose } from './manor-execution-motion.ts';
 import {
-  contains, CRYPT_DEPTH, floorHeight, manorLayout, roomExit, roomRoute, walkable,
+  contains, CRYPT_DEPTH, floorHeight, graveyardRoute, manorLayout, roomRoute,
+  walkable, wingAt, workbenchRoute, workbenchStand,
 } from './manor-layout.ts';
 import type { Point } from './manor-layout.ts';
+import { approachSpeed, GAITS, speedBeforeStop, steerFacing } from './manor-locomotion.ts';
+import type { Gait } from './manor-locomotion.ts';
 import { disposeModels, loadManorAssets, ManorActor, prop } from './manor-models.ts';
 import type { ManorAssets } from './manor-models.ts';
 
@@ -22,6 +36,15 @@ const PLOTS_PER_PAGE = 12;
 const MOTION = '(prefers-reduced-motion: reduce)';
 const MOON = new Color(0x201e35);
 const DUSK = new Color(0x403346);
+const ACTION_DURATION = APPLY_SECONDS;
+const ARRIVAL_RADIUS = 0.045;
+const WALK_TO_RUN = 2.35;
+
+interface Motor {
+  speed: number;
+  x: number;
+  z: number;
+}
 
 type Target =
   | { kind: 'room'; label: string; name: string }
@@ -30,19 +53,35 @@ type Target =
   | { kind: 'heap'; label: string; block: HeapBlock; status: string };
 
 export interface ManorHud {
+  phase: PresentationPhase;
+  paused: boolean;
+  shownStep: number;
   where: string;
+  wing: number;
+  room: string | undefined;
+  destination: string;
   offer: string;
   page: number;
   pages: number;
   heaps: number;
+  executionDestination: string;
+  map: ManorMapPosition;
 }
 
 interface Actions {
   hud: (state: ManorHud) => void;
-  source: (fn: string, line?: number) => void;
+  source: (fn: string, line?: number, file?: string) => void;
   inspect: (text: string) => void;
   explore: () => void;
   fail: () => void;
+  sound: (cue: NonNullable<(typeof EXECUTION_MOTION)[ExecutionBeat['kind']]['sound']> |
+    'wood-step') => void;
+}
+
+interface SnapshotPresentation {
+  active?: boolean;
+  onDrawn?: () => void;
+  execution?: ExecutionBeat | null;
 }
 
 export class ManorWorld {
@@ -53,12 +92,21 @@ export class ManorWorld {
   private readonly signal = new PointLight(0x76e4ca, 0, 3.8, 2);
   private readonly sky = new HemisphereLight(0xb4b5ff, 0x5b2e43, 2.1);
   private readonly moon = new DirectionalLight(0xa4b7ff, 2.15);
+  private readonly effects = new ManorEffects(this.scene, this.lamps.length);
+  private readonly trap = new ManorTrap(this.scene);
+  private readonly roomStage: ManorRoomStage;
+  private readonly waypoint = new Vector3();
   private readonly followPoint = new Vector3();
   private readonly viewTarget = new Vector3();
+  private readonly cameraRay = new Ray();
+  private readonly intersection = new Vector3();
   private readonly keys = new Set<string>();
   private readonly unlocked = new Set<string>();
   private readonly open = new Set<string>();
   private readonly plots = new Group();
+  private readonly relic = new Group();
+  private readonly eventOrigin = new Vector3();
+  private readonly plotMotion: { object: Group; release: boolean }[] = [];
   private readonly fog = new FogExp2(MOON, 0.039);
   private readonly dust: Points<BufferGeometry, PointsMaterial>;
   private readonly resize: ResizeObserver;
@@ -68,22 +116,41 @@ export class ManorWorld {
   private readonly actions: Actions;
   private readonly player: ManorActor;
   private readonly resident: ManorActor;
+  private readonly explorerMotor: Motor = { speed: 0, x: 0, z: 1 };
+  private readonly residentMotor: Motor = { speed: 0, x: 0, z: 1 };
   private layout = manorLayout([]);
   private building: ReturnType<typeof buildManor> | undefined;
   private residentRoute: Point[] = [];
   private walkRoute: Point[] = [];
-  private plotTargets: { position: Point; block: HeapBlock; status: string }[] = [];
+  private plotTargets: { position: Point; block: HeapBlock; status: string; head: Group }[] = [];
+  private ghosts: Group[] = [];
   private target: Target | undefined;
   private snapshot: Snapshot | undefined;
+  private pendingSnapshot: Snapshot | undefined;
+  private preparedAt: number | null = null;
+  private paused = false;
+  private lastFrameTime = 0;
+  private execution: ExecutionBeat | null = null;
+  private executionAt: number | null = null;
+  private pose: ExecutionPose | undefined;
   private host: HTMLElement;
   private roomNames: readonly string[] | undefined;
+  private purposeKey = '';
+  private active = false;
   private residentRoom: string | undefined;
   private follow = false;
   private zoom = 1;
+  private orbitZoom = 1;
+  private yaw = START_YAW;
+  private desiredYaw = START_YAW;
+  private pitch = START_PITCH;
+  private desiredPitch = START_PITCH;
+  private drag: { id: number; x: number; y: number } | undefined;
   private width = 1;
   private height = 1;
   private clock = 0;
   private actUntil = 0;
+  private destination = '';
   private page = 0;
   private hudKey = '';
   private lastTargetAt = -1;
@@ -111,8 +178,12 @@ export class ManorWorld {
     this.moon.shadow.bias = -0.00035;
     this.moon.shadow.normalBias = 0.06;
     this.scene.add(this.sky, this.moon, this.moon.target, this.plots, this.signal, ...this.lamps);
+    this.relic.add(prop(assets, 'chest', [0.62, 0.48]));
+    this.relic.visible = false;
+    this.scene.add(this.relic);
     this.player = new ManorActor(assets, this.scene, false);
     this.resident = new ManorActor(assets, this.scene, true);
+    this.roomStage = new ManorRoomStage(this.scene, assets);
     this.resident.object.visible = false;
     const points = new Float32Array(96 * 3);
     for (let i = 0; i < points.length; i += 3) {
@@ -128,6 +199,10 @@ export class ManorWorld {
     this.scene.add(this.dust);
     const options = { signal: this.abort.signal };
     host.addEventListener('keydown', this.keyDown, options);
+    host.addEventListener('pointerdown', this.startOrbit, options);
+    host.addEventListener('pointermove', this.dragOrbit, options);
+    host.addEventListener('lostpointercapture', () => { this.drag = undefined; }, options);
+    host.addEventListener('wheel', this.wheelZoom, { ...options, passive: false });
     window.addEventListener('keyup', this.keyUp, options);
     window.addEventListener('blur', this.clearInput, options);
     host.addEventListener('blur', this.clearInput, options);
@@ -149,20 +224,20 @@ export class ManorWorld {
     }
   }
 
-  setRooms(names: readonly string[]): void {
-    if (this.roomNames === names) return;
+  setRooms(names: readonly string[], purposes: ReadonlyMap<string, RoomPurpose>): void {
+    const purposeKey = names.map(name => purposes.get(name) ?? 'study').join(',');
+    if (this.roomNames === names && purposeKey === this.purposeKey) return;
     this.roomNames = names;
-    if (this.layout.rooms.length === names.length &&
-      names.every(name => this.layout.rooms.some(room => room.name === name))) return;
-    this.layout = manorLayout(names);
-    if (this.building) {
-      for (const door of this.building.doors) {
-        for (const material of door.cutaway) material.dispose();
-      }
-      this.building.root.removeFromParent();
-    }
-    this.building = buildManor(this.assets, this.layout);
+    const sameRooms = this.layout.rooms.length === names.length &&
+      names.every(name => this.layout.rooms.some(room => room.name === name));
+    if (sameRooms && purposeKey === this.purposeKey) return;
+    this.purposeKey = purposeKey;
+    this.trap.clear();
+    this.layout = manorLayout(names, this.layout);
+    this.clearBuilding();
+    this.building = buildManor(this.assets, this.layout, purposes);
     this.scene.add(this.building.root);
+    if (sameRooms) return;
     this.residentRoom = undefined;
     this.residentRoute = [];
     this.walkRoute = [];
@@ -171,6 +246,18 @@ export class ManorWorld {
     this.page = 0;
     this.resetView();
     this.drawPlots();
+  }
+
+  private clearBuilding(): void {
+    if (!this.building) return;
+    for (const cutaway of this.building.cutaways) {
+      for (const material of cutaway.materials) material.dispose();
+    }
+    for (const sign of this.building.signs) {
+      sign.material.map?.dispose();
+      sign.material.dispose();
+    }
+    this.building.root.removeFromParent();
   }
 
   setPresentation(follow: boolean, zoom: number, mode: 'day' | 'night'): void {
@@ -183,83 +270,215 @@ export class ManorWorld {
     this.fog.color.copy(mode === 'day' ? DUSK : MOON);
   }
 
-  showSnapshot(snapshot: Snapshot, onDrawn?: () => void): void {
+  isInTransit(): boolean {
+    return this.residentRoute.length > 0;
+  }
+
+  setPaused(paused: boolean): void { this.paused = paused; }
+
+  private phase(): PresentationPhase {
+    if (this.isInTransit()) return 'travel';
+    return presentationPhase(false, this.preparedAt === null ? null : this.clock - this.preparedAt);
+  }
+
+  isPresenting(): boolean {
+    if (this.paused || this.trap.busy || this.isInTransit()) return true;
+    if (this.execution === null) return false;
+    const hold = this.snapshot?.error && manorHazard(this.snapshot.error)?.pit ? FALL_SECONDS
+      : this.execution.kind === 'line' ? 0.18 : ACTION_DURATION + RESULT_SECONDS;
+    return this.executionAt === null || this.clock - this.executionAt < hold;
+  }
+
+  private applyPending(): void {
+    if (!this.pendingSnapshot) return;
+    this.snapshot = this.pendingSnapshot;
+    this.pendingSnapshot = undefined;
+    this.drawPlots();
+    this.roomStage.show(this.snapshot, this.layout, this.execution, this.active);
+  }
+
+  showSnapshot(snapshot: Snapshot, {
+    active = true, onDrawn, execution = null,
+  }: SnapshotPresentation = {}): void {
     const last = this.snapshot;
-    this.snapshot = snapshot;
-    const top = snapshot.status === 'terminated' ? undefined : snapshot.frames.at(-1)?.fn;
-    const room = this.layout.rooms.find(item => item.name === top);
+    this.pendingSnapshot = snapshot;
+    this.paused = false;
+    this.active = active;
+    const top = snapshot.frames.at(-1)?.fn ?? last?.frames.at(-1)?.fn ?? this.layout.rooms[0]?.name;
+    const room = active ? this.layout.rooms.find(item => item.name === top) : undefined;
     const position = this.resident.object.position;
+    if (!active) this.trap.clear();
+    else if (!snapshot.error) this.trap.show(null, undefined, position, this.clock);
     this.resident.object.visible = room !== undefined;
     if (room && room.name !== this.residentRoom) {
-      if (!this.residentRoom || !last || Math.abs(snapshot.step - last.step) > 1 || this.motion.matches) {
+      if (this.residentRoom === undefined) {
+        const stand = workbenchStand(room);
         this.residentRoute = [];
-        position.set(room.x + 1.65, 0, -5.72);
+        this.residentMotor.speed = 0;
+        position.set(stand.x, 0, stand.z);
       } else {
-        this.residentRoute = roomRoute(position, room);
-        this.residentRoute.push({ x: room.x + 1.65, z: -5.72 });
+        this.residentRoute = workbenchRoute(this.layout, position, room);
       }
     }
-    if (!room) this.residentRoute = [];
+    if (!room) {
+      this.residentRoute = [];
+      this.residentMotor.speed = 0;
+    }
     this.residentRoom = room?.name;
-    if (snapshot.heap !== last?.heap || snapshot.status !== last?.status) this.drawPlots();
+    if (execution !== this.execution || !execution) this.showExecution(execution);
+    if (!last || !execution) this.applyPending();
     if (onDrawn) this.frameRendered = onDrawn;
   }
 
-  // Places the explorer directly inside a function room (used when the editor cursor moves
-  // to another function) without walking across the hall or stealing editor focus.
-  placeInRoom(name: string): void {
-    const room = this.layout.rooms.find(item => item.name === name);
-    if (!room) return;
-    this.walkRoute = [];
-    this.keys.clear();
-    this.player.object.position.set(room.x, 0, room.z);
-    this.player.object.rotation.y = Math.PI * 0.16;
-    this.followPoint.copy(this.player.object.position);
+  private showExecution(execution: ExecutionBeat | null): void {
+    this.execution = execution;
+    this.executionAt = null;
+    this.preparedAt = null;
+    this.effects.clearExecution();
+    this.relic.visible = false;
+    this.pose = undefined;
+    this.signal.color.setHex(this.snapshot?.error ? 0xff735e : 0x76e4ca);
+    for (const plot of this.plotMotion) {
+      if (plot.release) plot.object.removeFromParent();
+      else plot.object.scale.setScalar(1);
+    }
+    this.plotMotion.length = 0;
+
   }
 
-  goTo(name: string, focus = true): void {
-    this.actions.explore();
-    const room = this.layout.rooms.find(item => item.name === name);
+  private startExecution(execution: ExecutionBeat): void {
+    this.executionAt = this.clock;
+    const style = EXECUTION_MOTION[execution.kind];
+    this.signal.color.setHex(style.color);
+    const room = this.layout.rooms.find(item => item.name === execution.room);
     if (room) {
-      const from = this.player.object.position;
-      // For faraway rooms in a multi-file project, step into the hall near the room's door
-      // and walk through the doorway so editor-cursor navigation feels responsive.
-      if (Math.abs(room.x - from.x) > 24 && from.z <= 2) {
-        this.player.object.position.set(room.x - Math.sign(room.x - from.x) * 2.2, 0, 0);
-        this.walkRoute = roomRoute(this.player.object.position, room);
-      } else {
-        const hall = { x: this.layout.east, z: 0 };
-        this.walkRoute = from.z > 2
-          ? [{ x: hall.x, z: from.z }, hall, ...roomRoute(hall, room)]
-          : roomRoute(from, room);
+      if (style.anchor === 'bench') this.eventOrigin.set(room.bench.x, 1.18, room.bench.z - room.side * 0.35);
+      if (style.anchor === 'door') this.eventOrigin.set(room.door.x, 0.045, room.door.z);
+      if (style.anchor === 'room') this.eventOrigin.set(room.x, 0.05, room.z);
+    } else this.eventOrigin.copy(this.resident.object.position);
+    const changed = execution.changes.some(change => change.kind === 'value' || change.kind === 'memory' || change.kind === 'allocate' || change.kind === 'release');
+    if (changed && this.snapshot?.frames.length) this.eventOrigin.copy(this.roomStage.target);
+    this.effects.cast(style, this.eventOrigin, this.clock);
+    const sound = execution.kind === 'exit' && this.snapshot?.returnValue !== 0 ? 'failure' : style.sound;
+    if (sound) this.actions.sound(sound);
+    this.relic.visible = execution.heap.length > 0;
+    if (this.relic.visible) this.relic.position.copy(this.eventOrigin);
+    if (style.pose && !this.motion.matches && !this.isInTransit() && this.resident.object.visible) {
+      this.pose = style.pose;
+      this.resident.play(this.pose, ACTION_DURATION);
+    }
+
+    if (this.motion.matches) return;
+    for (const plot of this.plotTargets) {
+      const change = execution.heap.findLast(event => event.block.id === plot.block.id);
+      if (change?.kind === 'allocate') {
+        this.plotMotion.push({ object: plot.head, release: false });
+      } else if (change?.kind === 'release') {
+        const previous = new Group();
+        const stone = prop(this.assets, 'cross', [0.78, 0.98]);
+        previous.position.copy(plot.head.position);
+        previous.add(stone);
+        this.plots.add(previous);
+        this.plotMotion.push({ object: previous, release: true });
+        this.plotMotion.push({ object: plot.head, release: false });
       }
     }
-    if (focus) this.host.focus({ preventScroll: true });
+  }
+
+  private animateExecution(time: number): void {
+    if (this.executionAt === null) return;
+    const phase = MathUtils.clamp((time - this.executionAt) / ACTION_DURATION, 0, 1);
+    if (this.relic.visible) {
+      this.relic.visible = phase < 1;
+      const t = this.motion.matches ? 0.45 : phase;
+      const rising = this.execution?.kind === 'allocate';
+      this.relic.position.y = this.eventOrigin.y + (rising ? 0.12 + t * 0.75 : 0.62 - t * 0.45);
+      this.relic.scale.setScalar(rising ? Math.max(0.05, Math.sin(t * Math.PI)) : Math.max(0.05, 1 - t));
+      this.relic.rotation.y = this.motion.matches ? 0 : t * Math.PI;
+    }
+    for (const plot of this.plotMotion) {
+      const progress = 1 - Math.pow(1 - phase, 3);
+      plot.object.scale.setScalar(plot.release ? Math.max(0.001, 1 - progress) : Math.max(0.001, progress));
+      if (plot.release && phase === 1) plot.object.removeFromParent();
+    }
+    if (phase === 1) {
+      this.pose = undefined;
+      this.plotMotion.length = 0;
+    }
+  }
+
+  // Route editor navigation without taking focus away from the editor.
+  walkToRoom(name: string): void {
+    const room = this.layout.rooms.find(item => item.name === name);
+    if (!room) return;
+    const position = this.player.object.position;
+    if (contains(room.bounds, position.x, position.z)) {
+      this.cancelWalk();
+      return;
+    }
+    this.walkRoute = roomRoute(this.layout, position, room);
+    this.destination = room.name + '()';
+  }
+
+  goTo(name: string): void {
+    this.actions.explore();
+    this.walkToRoom(name);
+    this.host.focus({ preventScroll: true });
   }
 
   goToGraveyard(): void {
     this.actions.explore();
-    const from = this.player.object.position;
-    const east = this.layout.east;
-    if (from.z > this.layout.crypt.back) {
-      this.walkRoute = [{ x: east, z: from.z }, { x: east, z: 13.45 }];
-    } else if (from.z > 2) {
-      this.walkRoute = [{ x: east, z: from.z }, { x: east, z: 13.45 }];
-    } else {
-      this.walkRoute = [];
-      if (from.z < -2) this.walkRoute.push(...roomExit(from));
-      this.walkRoute.push({ x: east, z: 0 }, { x: east, z: 13.45 });
-    }
+    this.walkRoute = graveyardRoute(this.layout, this.player.object.position);
+    this.destination = 'Heap graveyard';
     this.host.focus({ preventScroll: true });
   }
 
   resetView(): void {
-    this.walkRoute = [];
+    this.cancelWalk();
+    this.explorerMotor.speed = 0;
     const spawn = this.layout.rooms[0];
     this.player.object.position.set(spawn?.x ?? 0, 0, spawn?.z ?? 0);
     this.player.object.rotation.y = Math.PI * 0.16;
     this.followPoint.copy(this.player.object.position);
   }
+
+  cancelWalk(): void {
+    this.walkRoute.length = 0;
+    this.destination = '';
+  }
+
+  turnCamera(radians: number, elevation = 0): void {
+    this.desiredYaw += radians;
+    this.desiredPitch = MathUtils.clamp(this.desiredPitch + elevation, 0.31, 1.3);
+  }
+
+  resetCamera(): void {
+    this.desiredYaw = this.yaw + MathUtils.euclideanModulo(START_YAW - this.yaw + Math.PI, Math.PI * 2) - Math.PI;
+    this.desiredPitch = START_PITCH;
+    this.orbitZoom = 1;
+    this.fit();
+  }
+
+  private startOrbit = (event: PointerEvent): void => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    this.host.setPointerCapture(event.pointerId);
+  };
+
+  private dragOrbit = (event: PointerEvent): void => {
+    const drag = this.drag;
+    if (drag?.id !== event.pointerId) return;
+    this.turnCamera((drag.x - event.clientX) * 0.008, (event.clientY - drag.y) * 0.007);
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+  };
+
+  private wheelZoom = (event: WheelEvent): void => {
+    if (event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    this.orbitZoom = MathUtils.clamp(this.orbitZoom * Math.exp(-Math.sign(event.deltaY) * 0.075), 0.62, 1.75);
+    this.fit();
+  };
 
   editPage(delta: number): void {
     this.page += delta;
@@ -271,18 +490,24 @@ export class ManorWorld {
     if (!target) return;
     this.player.play('interact');
     this.actUntil = this.clock + 0.7;
+    this.effects.flash(this.player.object.position, this.clock);
     switch (target.kind) {
       case 'door':
-        if (this.unlocked.has(target.name)) this.unlocked.delete(target.name);
-        else this.unlocked.add(target.name);
+        if (this.unlocked.delete(target.name)) this.actions.sound('door-close');
+        else {
+          this.unlocked.add(target.name);
+          this.actions.sound('door-open');
+        }
         break;
       case 'resident':
       case 'room':
+        this.actions.sound('spark');
         this.actions.source(target.name);
         break;
       case 'heap':
+        this.actions.sound('spark');
         this.actions.inspect(target.label + ' · ' + target.status);
-        this.actions.source(target.block.allocFn, target.block.allocLine);
+        this.actions.source(target.block.allocFn, target.block.allocLine, target.block.allocFile);
         break;
     }
   };
@@ -290,6 +515,7 @@ export class ManorWorld {
   private drawPlots(): void {
     this.plots.clear();
     this.plotTargets = [];
+    this.ghosts = [];
     const blocks = this.snapshot?.heap ?? [];
     const pages = Math.max(1, Math.ceil(blocks.length / PLOTS_PER_PAGE));
     this.page = Math.max(0, Math.min(pages - 1, this.page));
@@ -299,16 +525,18 @@ export class ManorWorld {
       const position = plotPosition(this.layout, i, start / 4);
       const leak = !block.freed && this.snapshot?.status === 'terminated';
       const status = block.freed ? 'Released' : leak ? 'Live at exit' : 'Allocated';
-      this.plotTargets.push({ position, block, status });
       const ground = prop(this.assets, 'plot', [1.42, 0.1, 1.55]);
       ground.position.set(position.x, -CRYPT_DEPTH, position.z);
-      const head = prop(this.assets, block.freed ? 'broken' : 'cross', [0.78, block.freed ? 0.38 : 0.98]);
+      const head = new Group();
+      head.add(prop(this.assets, block.freed ? 'broken' : 'cross', [0.78, block.freed ? 0.38 : 0.98]));
       head.position.set(position.x, -CRYPT_DEPTH, position.z - 0.61);
+      this.plotTargets.push({ position, block, status, head });
       this.plots.add(ground, head);
       if (leak) {
         const ghost = prop(this.assets, 'ghost', [0.69]);
         ghost.position.set(position.x, -CRYPT_DEPTH + 0.45, position.z);
         this.plots.add(ghost);
+        this.ghosts.push(ghost);
       }
     }
   }
@@ -320,10 +548,17 @@ export class ManorWorld {
       if (!e.repeat) this.interact();
     } else if (e.code === KEY_CODE.Space) {
       e.preventDefault();
+    } else if (e.code === 'KeyQ' || e.code === 'KeyR' || e.code === 'KeyF') {
+      e.preventDefault();
+      if (e.code === 'KeyF') this.resetCamera();
+      else this.turnCamera(e.code === 'KeyQ' ? -Math.PI / 8 : Math.PI / 8);
+    } else if (e.code === 'Escape' && this.walkRoute.length) {
+      e.preventDefault();
+      this.cancelWalk();
     } else if (KEYS.has(e.code)) {
       e.preventDefault();
       if (this.follow || this.walkRoute.length) this.actions.explore();
-      this.walkRoute.length = 0;
+      this.cancelWalk();
       this.keys.add(e.code);
     }
   };
@@ -334,7 +569,7 @@ export class ManorWorld {
   private fit(): void {
     this.width = Math.max(1, this.host.clientWidth);
     this.height = Math.max(1, this.host.clientHeight);
-    const half = 5.15 / this.zoom;
+    const half = 5.15 / (this.zoom * this.orbitZoom);
     const span = half * this.width / this.height;
     Object.assign(this.camera, {
       left: -span, right: span, top: half, bottom: -half, near: 0.1, far: 70,
@@ -343,33 +578,73 @@ export class ManorWorld {
     this.renderer.setSize(this.width, this.height, false);
   }
 
-  private advanceRoute(actor: ManorActor, path: Point[], distance: number, collide: boolean): boolean {
-    const next = path[0];
-    if (!next) return false;
+  private advanceRoute(
+    actor: ManorActor, motor: Motor, path: Point[], walk: Gait, collide: boolean, dt: number,
+  ): number {
     const p = actor.object.position;
-    const dx = next.x - p.x, dz = next.z - p.z;
-    const gap = Math.hypot(dx, dz);
-    if (gap < 0.055) {
+    while (path[0] && Math.hypot(path[0].x - p.x, path[0].z - p.z) < ARRIVAL_RADIUS) path.shift();
+    // A hallway can have several markers on the same line. Brake at corners, not at markers.
+    while (path.length > 1) {
+      const [corner, after] = path;
+      const ax = corner.x - p.x, az = corner.z - p.z;
+      const bx = after.x - corner.x, bz = after.z - corner.z;
+      const span = Math.hypot(ax, az) * Math.hypot(bx, bz);
+      if (span > 0 && ax * bx + az * bz < span * 0.999) break;
       path.shift();
-      return false;
     }
-    const step = Math.min(distance, gap) / gap;
-    return this.move(actor, dx * step, dz * step, collide);
+    const next = path[0];
+    if (!next) {
+      motor.speed = 0;
+      return 0;
+    }
+    const dx = next.x - p.x;
+    const dz = next.z - p.z;
+    const gap = Math.hypot(dx, dz);
+    const inCorridor = Math.abs(dx) > Math.abs(dz)
+      ? this.layout.wings.some(wing => contains(wing.bounds, p.x, p.z, 0.2))
+      : this.layout.spines.some(spine => contains(spine, p.x, p.z, 0.2));
+    const canJog = inCorridor && gap > (motor.speed >= WALK_TO_RUN ? 2.25 : 4.25);
+    const pace = canJog ? GAITS.run.speed : GAITS[walk].speed;
+    return this.drive(actor, motor, dx / gap, dz / gap, pace, gap, collide, dt);
   }
 
-  private move(actor: ManorActor, dx: number, dz: number, collide: boolean): boolean {
+  private drive(
+    actor: ManorActor, motor: Motor, x: number, z: number,
+    pace: number, distance: number, collide: boolean, dt: number,
+  ): number {
+    const rotation = actor.object.rotation;
+    const steering = steerFacing(rotation.y, Math.atan2(x, z), dt);
+    rotation.y = steering.heading;
+    const target = Math.min(pace, speedBeforeStop(distance)) * steering.alignment;
+    motor.speed = approachSpeed(motor.speed, target, dt);
+    motor.x = x;
+    motor.z = z;
+    if (dt <= 0) return 0;
+    const stride = Math.min(motor.speed * dt * steering.alignment, distance);
+    const travelled = this.move(actor, x * stride, z * stride, collide);
+    const speed = travelled / dt;
+    if (travelled + 0.001 < stride) motor.speed = Math.min(motor.speed, speed);
+    return speed;
+  }
+
+  private canStand(actor: ManorActor, x: number, z: number): boolean {
+    const pit = this.trap.location;
+    if (!walkable(this.layout, this.open, x, z)) return false;
+    if (!pit || actor === this.resident || Math.abs(x - pit.x) > 1.1 || Math.abs(z - pit.z) > 1.1) return true;
+    const current = actor.object.position;
+    // If the opening appeared beneath an exploring player, let them retreat out.
+    return Math.abs(current.x - pit.x) < 1.1 && Math.abs(current.z - pit.z) < 1.1 &&
+      Math.hypot(x - pit.x, z - pit.z) > Math.hypot(current.x - pit.x, current.z - pit.z);
+  }
+
+  private move(actor: ManorActor, dx: number, dz: number, collide: boolean): number {
     const p = actor.object.position;
-    const x = !collide || walkable(this.layout, this.open, p.x + dx, p.z) ? dx : 0;
+    const x = !collide || this.canStand(actor, p.x + dx, p.z) ? dx : 0;
     p.x += x;
-    const z = !collide || walkable(this.layout, this.open, p.x, p.z + dz) ? dz : 0;
+    const z = !collide || this.canStand(actor, p.x, p.z + dz) ? dz : 0;
     p.z += z;
     p.y = floorHeight(this.layout, p.x, p.z);
-    if (Math.abs(x) + Math.abs(z) > 0.0001) {
-      const turn = Math.atan2(x, z) - actor.object.rotation.y;
-      actor.object.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * 0.32;
-      return true;
-    }
-    return false;
+    return Math.hypot(x, z);
   }
 
   private findTarget(): void {
@@ -378,10 +653,11 @@ export class ManorWorld {
     let distance = 1.54;
     let candidate: Target | undefined;
     const room = this.layout.rooms.find(item => contains(item.bounds, x, z));
-    let where = room ? room.name + '()' : 'Main corridor';
-    if (z > this.layout.crypt.back) where = 'Heap graveyard';
-    else if (z > this.layout.stairs.back) where = 'Crypt stairs';
-    else if (z > this.layout.garden.back) where = 'Walled garden';
+    const wing = wingAt(this.layout, { x, z });
+    let where = room ? room.name + '()' : wing === 0 ? 'Entry corridor' : 'Wing ' + (wing + 1) + ' corridor';
+    if (contains(this.layout.crypt, x, z)) where = 'Heap graveyard';
+    else if (contains(this.layout.stairs, x, z)) where = 'Crypt stairs';
+    else if (contains(this.layout.garden, x, z)) where = 'Walled garden';
 
     for (const { room: door } of this.building?.doors ?? []) {
       const gap = Math.hypot(x - door.x, z - door.door.z);
@@ -415,26 +691,53 @@ export class ManorWorld {
     const pages = Math.max(1, Math.ceil(heaps / PLOTS_PER_PAGE));
     const offer = candidate?.kind === 'heap'
       ? candidate.label + ' · ' + candidate.status : candidate?.label ?? '';
-    const key = where + offer + this.page + heaps;
+    const player = this.player.object.position;
+    const playerWing = following ? wingAt(this.layout, player) : wing;
+    const playerRoom = following
+      ? this.layout.rooms.find(item => contains(item.bounds, player.x, player.z))?.name : room?.name;
+    const executionDestination = this.isInTransit() && this.residentRoom ? this.residentRoom : '';
+    const route = this.follow ? this.residentRoute : this.walkRoute;
+    const pit = this.trap.location;
+    const map: ManorMapPosition = {
+      player: { x: player.x, z: player.z },
+      guide: this.resident.object.visible ? { x: resident.x, z: resident.z } : null,
+      heading: this.yaw,
+      route: route.map(point => ({ x: point.x, z: point.z })),
+      hazard: pit ? { x: pit.x, z: pit.z } : null,
+    };
+    const key = JSON.stringify([
+      this.phase(), this.paused, this.snapshot?.step, where, offer, this.page, heaps, this.destination, playerWing, playerRoom, executionDestination,
+      Math.round(player.x * 10), Math.round(player.z * 10),
+      Math.round(resident.x * 10), Math.round(resident.z * 10),
+      Math.round(this.yaw * 10), route.length, pit !== null, this.follow,
+      this.resident.object.visible,
+    ]);
     if (key !== this.hudKey) {
       this.hudKey = key;
-      this.actions.hud({ where, offer, page: this.page, pages, heaps });
+      this.actions.hud({
+        phase: this.phase(), paused: this.paused, shownStep: this.snapshot?.step ?? 0,
+        where, wing: playerWing, room: playerRoom, destination: this.destination,
+        offer, page: this.page, pages, heaps, executionDestination, map,
+      });
     }
   }
 
   private frame = (ms: number): void => {
-    const time = ms / 1000;
-    const dt = Math.min(0.035, time - this.clock);
-    this.clock = time;
+    const wallTime = ms / 1000;
+    const wallDelta = Math.min(0.065, Math.max(0, wallTime - this.lastFrameTime));
+    const dt = this.paused ? 0 : wallDelta;
+    this.lastFrameTime = wallTime;
+    this.clock += dt;
+    const time = this.clock;
     if (!this.building) return;
 
     const player = this.player.object.position;
     const resident = this.resident.object.position;
     for (const door of this.building.doors) {
       const { x, z } = door.room.door;
-      const guide = this.walkRoute.length > 0 && Math.abs(x - player.x) < 1.35;
+      const guide = this.walkRoute.length > 0 && Math.hypot(x - player.x, z - player.z) < 1.5;
       const npc = this.resident.object.visible && Math.hypot(x - resident.x, z - resident.z) < 1.35;
-      const occupied = Math.abs(x - player.x) < 0.9 && Math.abs(z - player.z) < 0.32;
+      const occupied = Math.abs(x - player.x) < 0.9 && Math.abs(z - player.z) < 0.19;
       const open = this.unlocked.has(door.room.name) || guide || npc || occupied;
       door.panel.rotation.y = MathUtils.damp(door.panel.rotation.y, open ? -1.4 : 0, 14, dt);
       if (open) this.open.add(door.room.name);
@@ -447,35 +750,98 @@ export class ManorWorld {
     const right = Number(this.keys.has(KEY_CODE.KeyD) || this.keys.has(KEY_CODE.ArrowRight));
     const dx = right - left, dz = back - forward;
     const jog = this.keys.has(KEY_CODE.ShiftLeft) || this.keys.has(KEY_CODE.ShiftRight);
-    const speed = (jog ? 5.3 : 3.25) * dt / Math.max(1, Math.hypot(dx, dz));
-    const walking = dx || dz ? this.move(this.player, dx * speed, dz * speed, true)
-      : this.advanceRoute(this.player, this.walkRoute, 4.3 * dt, true);
-    const executing = this.advanceRoute(this.resident, this.residentRoute, 5.7 * dt, false);
-    if (walking || time >= this.actUntil) this.player.play(walking ? jog ? 'run' : 'walk' : 'idle');
-    this.resident.play(executing ? 'residentWalk' : 'resident');
-    this.player.mixer.update(dt);
-    if (this.resident.object.visible) this.resident.mixer.update(dt);
+    const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
+    const input = Math.hypot(dx, dz);
+    const explorer = this.explorerMotor;
+    let explorerSpeed = 0;
+    if (input > 0) {
+      const pace = jog ? GAITS.run.speed : GAITS.walk.speed;
+      explorerSpeed = this.drive(this.player, explorer, (dx * cos + dz * sin) / input,
+        (dz * cos - dx * sin) / input, pace, Infinity, true, dt);
+    } else if (this.walkRoute.length) {
+      explorerSpeed = this.advanceRoute(this.player, explorer, this.walkRoute, 'walk', true, dt);
+    } else if (explorer.speed > 0) {
+      explorerSpeed = this.drive(this.player, explorer, explorer.x, explorer.z, 0, Infinity, true, dt);
+    }
+    if (!this.walkRoute.length) this.destination = '';
+    const residentSpeed = this.trap.occupied ? 0 : this.advanceRoute(this.resident, this.residentMotor,
+      this.residentRoute, 'residentWalk', true, dt);
+    if (this.execution !== null && this.executionAt === null && !this.isInTransit()) {
+      this.preparedAt ??= time;
+      if (time - this.preparedAt >= PREPARE_SECONDS) {
+        this.applyPending();
+        this.startExecution(this.execution);
+      }
+    }
+    if (explorerSpeed > 0.035 || time >= this.actUntil) {
+      this.player.play(explorerSpeed > WALK_TO_RUN ? 'run' : explorerSpeed > 0.035 ? 'walk' : 'idle');
+    }
+    this.animateExecution(time);
+    if (this.active && this.snapshot?.error && !this.isInTransit()) {
+      this.trap.show(this.snapshot.error, this.building.hatches.get(this.residentRoom ?? ''), resident, time);
+    }
+    resident.y = floorHeight(this.layout, resident.x, resident.z) +
+      this.trap.update(time, dt, this.motion.matches);
+    this.resident.object.rotation.z = this.motion.matches ? 0 : resident.y * 0.1;
+    this.roomStage.update(dt, this.motion.matches, this.camera);
+    if (residentSpeed > WALK_TO_RUN) this.resident.play('run');
+    else if (residentSpeed > 0.035) this.resident.play('residentWalk');
+    else {
+      this.resident.play(this.pose ?? 'resident');
+      if (this.pose) {
+        const facing = Math.atan2(this.eventOrigin.x - resident.x, this.eventOrigin.z - resident.z);
+        const rotation = this.resident.object.rotation;
+        rotation.y = steerFacing(rotation.y, facing, dt).heading;
+      }
+    }
+    if (this.player.animate(dt, explorerSpeed) && !this.follow) this.actions.sound('wood-step');
+    if (this.resident.object.visible &&
+      this.resident.animate(dt, residentSpeed) && this.follow) this.actions.sound('wood-step');
 
     const focus = this.follow && this.resident.object.visible ? resident : player;
-    this.followPoint.lerp(focus, this.motion.matches ? 1 : 1 - Math.exp(-6 * dt));
+    this.player.object.visible = !this.follow || !this.resident.object.visible;
+    this.viewTarget.copy(focus);
+    if (this.follow && !this.isInTransit() && this.snapshot?.frames.length && !this.trap.occupied) {
+      this.viewTarget.lerp(this.roomStage.target, 0.3);
+    }
+    this.followPoint.lerp(this.viewTarget, this.motion.matches ? 1 : 1 - Math.exp(-6 * dt));
     this.viewTarget.copy(this.followPoint);
+    // Keep the camera above the opening while the guide falls below the floor.
+    this.viewTarget.y = floorHeight(this.layout, focus.x, focus.z);
     this.viewTarget.y += 0.68;
-    this.viewTarget.z -= 1.45;
+    const response = this.motion.matches ? 1 : 1 - Math.exp(-13 * wallDelta);
+    this.yaw = MathUtils.lerp(this.yaw, this.desiredYaw, response);
+    const pitch = this.follow && this.trap.occupied ? Math.max(0.92, this.desiredPitch) : this.desiredPitch;
+    this.pitch = MathUtils.lerp(this.pitch, pitch, response);
+    const orbit = 12.6;
+    const horizontal = Math.cos(this.pitch) * orbit;
     this.camera.position.copy(this.viewTarget);
-    this.camera.position.addScaledVector(CAMERA_OFFSET, 1);
+    this.camera.position.x += Math.sin(this.yaw) * horizontal;
+    this.camera.position.y += Math.sin(this.pitch) * orbit;
+    this.camera.position.z += Math.cos(this.yaw) * horizontal;
     this.camera.lookAt(this.viewTarget);
-    const eye = this.camera.position;
-    for (const door of this.building.doors) {
-      const depth = door.room.door.z;
-      const t = (depth - focus.z) / (eye.z - focus.z);
-      const across = focus.x + (eye.x - focus.x) * t;
-      const height = focus.y + 0.95 + (eye.y - focus.y - 0.95) * t;
-      const obscured = t > 0 && t < 1 && height < 2.8 && Math.abs(across - door.room.x) < 1.55;
-      const opacity = obscured ? 0.23 : 1;
-      door.opacity = this.motion.matches ? opacity : MathUtils.damp(door.opacity, opacity, 12, dt);
-      for (const material of door.cutaway) {
-        material.opacity = door.opacity;
-        material.depthWrite = door.opacity > 0.985;
+    this.cameraRay.origin.set(focus.x, floorHeight(this.layout, focus.x, focus.z) + 0.82, focus.z);
+    this.cameraRay.direction.copy(this.camera.position).sub(this.cameraRay.origin).normalize();
+    for (const cutaway of this.building.cutaways) {
+      let obscured = this.cameraRay.intersectBox(cutaway.bounds, this.intersection) !== null &&
+        this.intersection.distanceToSquared(this.cameraRay.origin) < orbit * orbit;
+      if (this.follow && !this.isInTransit() && this.snapshot?.frames.length) {
+        this.cameraRay.origin.copy(this.roomStage.target);
+        this.cameraRay.direction.copy(this.camera.position).sub(this.cameraRay.origin).normalize();
+        obscured ||= this.cameraRay.intersectBox(cutaway.bounds, this.intersection) !== null &&
+          this.intersection.distanceToSquared(this.cameraRay.origin) < orbit * orbit;
+        this.cameraRay.origin.set(focus.x, floorHeight(this.layout, focus.x, focus.z) + 0.82, focus.z);
+        this.cameraRay.direction.copy(this.camera.position).sub(this.cameraRay.origin).normalize();
+      }
+      const cx = (cutaway.bounds.min.x + cutaway.bounds.max.x) / 2 - focus.x;
+      const cz = (cutaway.bounds.min.z + cutaway.bounds.max.z) / 2 - focus.z;
+      const foreground = Math.hypot(cx, cz) < 6.3 && cx * Math.sin(this.yaw) + cz * Math.cos(this.yaw) > 0.4;
+      const opacity = obscured || foreground ? 0.08 : 1;
+      cutaway.opacity = this.motion.matches ? opacity : MathUtils.damp(cutaway.opacity, opacity, 12, wallDelta);
+      for (const material of cutaway.materials) {
+        material.opacity = cutaway.opacity;
+        material.transparent = cutaway.opacity < 0.985;
+        material.depthWrite = !material.transparent;
       }
     }
     this.signal.position.set(resident.x, resident.y + 0.7, resident.z + 0.2);
@@ -483,7 +849,9 @@ export class ManorWorld {
     this.moon.target.position.copy(this.followPoint);
     this.moon.position.copy(this.followPoint).add(LIGHT_OFFSET);
     const cameraX = this.followPoint.x;
-    for (const bay of this.building.bays) bay.group.visible = Math.abs(cameraX - bay.x) < 22;
+    for (const bay of this.building.bays) {
+      bay.group.visible = Math.abs(cameraX - bay.x) < 25 && Math.abs(this.followPoint.z - bay.z) < 25;
+    }
     const stageLamps = this.building.lamps;
     for (let i = 0; i < this.lamps.length; i++) {
       const lamp = this.lamps[i];
@@ -499,12 +867,22 @@ export class ManorWorld {
       if (best) lamp.position.copy(best);
       lamp.intensity = best ? 11 + (this.motion.matches ? 0 : 1.8 * Math.sin(time * 8 + i)) : 0;
     }
+    const guide = this.follow ? this.residentRoute : this.walkRoute;
+    const next = guide.find(point => Math.hypot(point.x - focus.x, point.z - focus.z) > 0.55);
+    if (next) this.waypoint.set(next.x, floorHeight(this.layout, next.x, next.z), next.z);
+    this.effects.update(this.lamps, focus, next ? this.waypoint : undefined, time, this.motion.matches);
+    for (const [index, ghost] of this.ghosts.entries()) {
+      ghost.position.y = -CRYPT_DEPTH + 0.52 + (this.motion.matches ? 0 : Math.sin(time * 1.7 + index) * 0.16);
+      ghost.rotation.y = this.yaw;
+    }
     this.dust.position.set(cameraX, 0, this.followPoint.z);
     this.dust.rotation.y = this.motion.matches ? 0 : time * 0.043;
-    if (time - this.lastTargetAt > 0.09) {
+    if (wallTime - this.lastTargetAt > 0.09) {
       this.findTarget();
-      this.lastTargetAt = time;
+      this.lastTargetAt = wallTime;
     }
+    this.host.dataset.presentation = this.paused ? 'paused' : this.phase();
+    this.host.dataset.shownStep = String(this.snapshot?.step ?? 0);
     this.renderer.render(this.scene, this.camera);
     this.frameRendered?.();
     this.frameRendered = undefined;
@@ -519,9 +897,14 @@ export class ManorWorld {
     this.moon.shadow.dispose();
     this.dust.geometry.dispose();
     this.dust.material.dispose();
+    this.effects.dispose();
+    this.trap.dispose();
+    this.roomStage.dispose();
+    this.clearBuilding();
     disposeModels(this.scene, this.assets.rig, this.assets.explorer, ...[...this.assets.assets.values()].map(asset => asset.object));
   }
 }
 
-const CAMERA_OFFSET = new Vector3(4.35, 7.65, 9.3);
+const START_YAW = Math.atan2(4.35, 9.3);
+const START_PITCH = 0.66;
 const LIGHT_OFFSET = new Vector3(-4, 11, -6);

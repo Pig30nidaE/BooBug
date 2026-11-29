@@ -168,6 +168,11 @@ function atBreakpoint(
   return typeof at === 'number' && hasBreakpoint(snap, at);
 }
 
+export function atWorkspaceBreakpoint(state: WorkspaceState, session: Session): boolean {
+  if (session.log[session.selected].status !== 'running') return false;
+  return atBreakpoint(session, (snapshot, line) => breakpointsForSnapshot(state, snapshot).has(line));
+}
+
 // Steps until the next line to run holds a breakpoint. The first step always runs, so
 // pressing it again at a breakpoint moves on.
 export function continueTo(
