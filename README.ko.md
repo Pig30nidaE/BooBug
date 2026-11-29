@@ -8,7 +8,8 @@
 
 > **실행 조건**
 > - 개발에는 Node.js 24와 pnpm(corepack)이 있어야 한다. 실행은 최신 브라우저에서 한다.
-> - clang, LLDB, Xcode Command Line Tools, Electron은 쓰지 않는다. OS를 가리지 않는다.
+> - 브라우저의 C 일부 해석에는 네이티브 도구가 필요 없다.
+> - 로컬 개발 서버의 전체 C 예제는 clang과 lldb-dap가 필요하다. 실제 실행을 먼저 기록하고, 게임은 그 기록을 재생한다.
 > - 해석기는 C의 일부만 지원한다. 범위는 `## 언어`를 본다.
 
 ## 에디터와 게임
@@ -48,7 +49,7 @@ flowchart LR
 | 패널 | 에디터(CodeMirror 6), 툴바, 인스펙터(수첩), 타임라인, 콘솔(예정), 도움말(예정) | `src/panels/` |
 | 게임 | 2.5D 맵. 방, 주민, 무덤, 유령을 그린다 | `src/game/` |
 | 예제 | C 예제 파일 | `examples/` |
-| 스프라이트 | Pixelbolt 아틀라스(`lantern-crypt.png`, `.atlas.json`) | `public/assets/` |
+| 스프라이트 | 저택 아틀라스·음원, 3D 모델 | `public/assets/` |
 
 ### 게임 행동 두 가지
 
@@ -162,7 +163,30 @@ pnpm dev                          # http://127.0.0.1:5173/
 
 ### 3D 저택
 
+- **Focus game**으로 게임을 넓히고 **Restore panels**로 패널을 되돌린다.
+- 실행은 이동 → 준비 → 적용 → 결과 순서로 보인다. 이동 중에는 이전 단계의 값이 유지된다.
+- **Pause trace**는 장면 재생을 멈춘다. 정지 중에도 카메라를 돌릴 수 있다. 이미 끝난 네이티브 프로그램을 멈추는 버튼은 아니다.
+- 위쪽에는 현재 동작과 값 변화가 나온다. **All changes / Details**에서 같은 단계의 모든 관측값을 본다.
+- 변수 상자는 이름·타입·값을 표시한다. 포인터는 관측된 블록에 선으로 연결되며, 같은 블록을 가리키는 별칭은 목적지를 공유한다.
+- 미니맵은 한 동씩 보여준다. 화살표로 동을 바꾸고 **Locate**로 현재 위치에 돌아온다. **Floor plan**은 함수 전체 이름으로 검색한다.
+- 처음 배치할 때 알려진 함수 호출 관계를 활용한다. 편집 중 기존 방 위치는 유지한다.
+- 네이티브 관측값은 초기화 여부를 보장하지 않는다. 구조체·배열은 깊이 2, 노드별 12개, 프레임별 64개 자식까지 읽는다.
+- 메모리는 살아 있는 최근 6개 블록에서 각각 최대 32바이트를 읽는다. 나머지는 관측되지 않은 값이며, 부분 자료는 `partial`로 표시한다.
+- 작은 예제는 `examples/interp/readable-flow.c`, 실제 포인터 예제는 `examples/native/readable-memory.c`다.
+
+- **Minimap**은 탐험자(금색 원), 실행 안내자(청록 마름모), 이동 경로와 오류(!)를 표시한다. 방을 누르거나 키보드로 선택하면 걸어서 이동한다.
+- 좁은 게임 화면에서는 **Details**로 실행 설명을, **Show**로 미니맵을 펼친다. 펼치는 동안 검사창은 잠시 숨고 닫으면 돌아온다.
+- 함수 소스에 따라 입구, 메모리 작업실, 제어실, 출력실, 서재의 바닥과 가구 구역이 달라진다. 작업대에는 기록된 지역 변수·호출 깊이·살아 있는 힙 블록이 나타난다.
+- 실제 분기 결과에는 TRUE/FALSE 표지, 반복에는 회전하는 바닥 문양이 나타난다. 네이티브 기록에 분기 결과가 없으면 추정해서 표시하지 않는다.
+- NULL 접근 또는 다른 메모리 접근 위반은 안내자 아래의 구덩이로 표시한다. **Rewind before fault**로 이전 기록과 바닥을 복구하고 **Open failing line**으로 오류 줄을 연다. 일반 실행 오류는 구덩이와 구분한다.
+- `examples/native/null-access.c`는 로컬 개발 서버의 clang + LLDB로 추락을 확인하는 의도적인 오류 예제다. `free(NULL)` 또는 단순히 값이 0인 변수는 추락을 만들지 않는다. 모션 감소 설정에서는 낙하와 회전을 생략한다.
 - 저택을 클릭하고 `WASD` 또는 방향키로 걷는다. `Shift`는 달리기, `E`는 상호작용이다.
+- 드래그로 시점을 돌리거나 기울이고, 휠로 확대한다. `Q`와 `R`은 회전, `F`는 시점 복원이다.
+- **Floor plan**에서 동과 방을 본다. 방을 고르면 걸어서 이동하며, `Esc`로 경로를 취소한다.
+- 지도에서 금색은 내 방, 청록색은 실행 중인 함수 방이다.
+- 디버그에서 **Play trace**를 누르면 C 실행을 한 동작씩 본다. 중단점에서는 멈춘다.
+- 변수에는 룬이, 할당과 해제에는 상자와 묘비 변화가 나타난다.
+- 저택의 실행 알림을 누르면 해당 코드 줄을 연다.
 - `Find a room`은 복도를 따라 함수 방으로 안내한다. 작업대를 조사하면 편집기에 함수 선언이 열린다.
 - `Follow execution`은 호출과 반환을 따라간다. 직접 움직이면 자유 탐험으로 돌아간다.
 - 정원 계단을 내려가면 묘지가 나온다. 무덤을 조사하면 할당 줄, 크기와 상태를 볼 수 있다.
@@ -177,7 +201,8 @@ pnpm dev                          # http://127.0.0.1:5173/
 
 - `.kiro/specs/codemirror-spike/` (`feat/codemirror-spike` 브랜치) — 비교 실험 spec과 결과(`results.md`)
 - `.kiro/specs/workspace-tools/`, `.kiro/specs/interpreter-pointers/` — 다음 spec (예정)
-- `.kiro/specs/live-sync/`, `execution-state/`, `map-edit/`, `room-state/`, `replay-limit-notice/` — 옛 방향 기준. 근거로 쓰지 않는다
+- `.kiro/specs/manor-3d/`, `manor-integration/`, `manor-playability/`, `manor-execution/`, `manor-hazards/`, `manor-readability/` — 현재 저택 구현과 검증 기록
+- 삭제한 데스크톱 설계와 아틀라스는 Git 이력에서 확인한다. 현재 구현의 근거로 쓰지 않는다
 - `CONTRIBUTING.md` — 부품별 폴더, 담당, 로컬 환경. 규칙은 README의 협업 규칙을 따른다
 - `.kiro/steering/` — Kiro가 읽는 안내. 늘: 제품, 기술, 구조, 결정, 팀 규칙
 - `.kiro/hooks/` — main 보호, force push 금지, 저장 시 Biome 검사, 작업 뒤 타입 검사·테스트·빌드
@@ -196,7 +221,7 @@ pnpm dev                          # http://127.0.0.1:5173/
 ```
 package.json, pnpm-lock.yaml, tsconfig.json, vite.config.ts, index.html
 examples/        interp/(해석기로 도는 예제와 기대 결과)
-public/assets/   Pixelbolt 스프라이트 아틀라스 (lantern-crypt.png, .atlas.json)
+public/assets/   저택 아틀라스·음원(haunted-manor/), 3D 모델(manor-3d/)
 src/
   interp/        해석기: parser.ts, interpreter.ts, types.ts (순수 TS)
   state/         공통 상태: 소스, 실행 기록, 선택, 브레이크포인트, 출력. 되감기·이어서 실행. 게임 연결 지점

@@ -15,5 +15,5 @@
 - [x] C1: Audit module imports, dynamic model keys and audio manifests.
 - [x] C2: Remove superseded desktop specs, unused atlas and stale local evidence.
 - [x] C3: Repair documentation links and the web PR checklist.
-- [ ] C4: Run tests, typecheck, build and browser checks after cleanup.
-- [ ] C5: Commit, push the feature branch and open the review PR.
+- [x] C4: Run tests, typecheck, build and browser checks after cleanup.
+- Delivery status is recorded by the branch commits and review PR.
