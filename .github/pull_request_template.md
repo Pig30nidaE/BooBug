@@ -1,21 +1,24 @@
 ## 무엇을
 
-<!-- 한두 줄 -->
+<!-- 문제와 변경 후 동작을 한두 줄로 적는다. -->
 
 ## 왜
 
-<!-- .kiro/specs/*/tasks.md의 작업 번호. 예) Task 2.2 / T7 -->
+<!-- .kiro/specs/*/tasks.md의 작업 번호 또는 체크 항목을 적는다. -->
 
 ## 어떻게 확인했나
 
-- [ ] `npx tsc -b`, `npx biome check` 통과 (tsconfig·biome.json이 생긴 뒤)
-- [ ] `npm run verify:desktop` 통과 (CodeEditor 병합 뒤. 지금 main에는 package.json이 없다)
-- [ ] 직접 실행해 봄 (`npm run package:mac` → `npm start`, CodeEditor 병합 뒤)
-- [ ] 화면이 바뀌면 캡처나 짧은 녹화 첨부
-- [ ] 작업이 끝났으면 `.kiro/specs/*/tasks.md` 상태도 바꿈
+- [ ] `pnpm typecheck` 통과
+- [ ] `pnpm test` 통과 (LLDB 검사는 필요하면 순차 실행)
+- [ ] `pnpm build` 통과
+- [ ] 화면 변경은 실제 브라우저에서 확인하고 캡처·녹화 첨부
+- [ ] `.kiro/specs/*/tasks.md` 상태 갱신
 
 ## 계약 변경
 
-<!-- webview ↔ 확장 메시지, 수정 요청 packet, 확장이 내보내는 API(`contracts/`)를 바꿨으면: 제목 앞에 [계약], 무엇이 바뀌고 누가 영향을 받는지 적기 -->
+<!-- 공통 상태, 해석기 타입, 네이티브 기록 형식 변경 시 제목에 [계약]을 붙인다.
+바뀐 필드와 영향을 받는 읽기·쓰기 경로를 적는다. -->
 
-Refs: #
+## 남은 확인
+
+<!-- 미실시 검사, 관측 한계, 기존 경고와 규칙 예외를 적는다. -->

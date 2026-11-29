@@ -91,3 +91,45 @@ test('symbolAtCursor returns null on global variable declarations outside functi
   // Inside main (lines 12..14)
   assert.equal(symbolAtCursor(index, guardFile.id, 13)?.room, 'main');
 });
+
+
+test('initial room order follows known calls and ignores calls in comments and strings', async () => {
+  const { orderProjectRooms } = await import('./manor-rooms.ts');
+  const store = createStore(initialWorkspace());
+  createSessionActions(store).addFolder({ name: 'routes', access: 'readwrite', notice: null,
+    entries: [{ path: 'main.c', text: [
+      'int ignored() { return 0; }', 'int leaf() { return 1; }',
+      'int worker() { return leaf(); }',
+      'int main() { /* ignored(); */ const char *label = "ignored()"; return worker(); }',
+    ].join('\n') }] }, null);
+  const state = store.getState();
+  const file = state.files.find(file => file.name === 'main.c')!;
+  const project = buildProjectIndex(state, file);
+  assert.deepEqual(orderProjectRooms(project, state.files), ['main', 'worker', 'leaf', 'ignored']);
+});
+
+
+test('same-named runtime frames map to their file rooms without mutating execution state', async () => {
+  const { manorPresentation } = await import('./manor-rooms.ts');
+  const { nativeSession } = await import('./native/to-session.ts');
+  const { describeExecutionBeat } = await import('./manor-execution.ts');
+  const store = createStore(initialWorkspace());
+  createSessionActions(store).addFolder({ name: 'twins', access: 'readwrite', notice: null,
+    entries: ['a', 'b'].map(name => ({ path: name + '.c', text: 'int helper() { return 1; }' })),
+  }, null);
+  const state = store.getState();
+  const project = buildProjectIndex(state, state.files.find(file => file.name === 'a.c')!);
+  const frames = ['a', 'b'].map(name => ({ fn: 'helper', file: name + '.c', line: 1, vars: {} }));
+  const session = nativeSession('int main(void) { return 0; }', 'main.c', {
+    ok: true, ms: 1, warnings: [], steps: [
+      { frames: [frames[0]], heap: [], output: '' },
+      { frames, heap: [], output: '' },
+    ], end: { status: 'terminated', exitCode: 0, message: null, line: null },
+  });
+  const beat = describeExecutionBeat(session.log[0], session.log[1], session.program);
+  const shown = manorPresentation(project, session.log[1], beat);
+  assert.deepEqual(shown.snapshot.frames.map(frame => frame.fn), ['a.c:helper', 'b.c:helper']);
+  assert.equal(shown.beat?.fromRoom, 'a.c:helper');
+  assert.equal(shown.beat?.toRoom, 'b.c:helper');
+  assert.deepEqual(session.log[1].frames.map(frame => frame.fn), ['helper', 'helper']);
+});

@@ -66,4 +66,4 @@ Phaser 4 + CodeMirror 6 + React + Vite + TypeScript 해석기로 만들고, pnpm
 | Kiro 훅 | `post-task-verify`, `examples-regression`, `biome-on-save`(새 구조 `src`·`scripts`, `.tsx` 포함으로 수정함), `kiro-usage-log`, `ui-english-check`를 `.kiro/hooks/`에 만들었다. 프롬프트 훅 둘은 실제 발동을 아직 확인하지 못했다 |
 | 예제 회귀의 출력 비교 | 해석기에 `printf`가 없어 종료 값·상태·누수 개수·오류·단계 수만 비교한다. `interpreter-pointers`에서 출력 필드를 더함 |
 | `biome.json` 작성 | 준비 중 |
-| 스프라이트 다시 만드는 방법(`art/`를 지웠으므로) | 미정. 지금 `public/assets/`에는 `lantern-crypt.*`, `haunted-manor/`, `manor-3d/`가 있고, `haunted-characters.*`, `haunted-tiles.*`는 아직 커밋 전이다. 저택 에셋은 `scripts/prepare-manor-assets.py`로 준비한다 |
+| 에셋 다시 만들기 | `media/haunted-manor/draw.py`가 2D 아틀라스·음원을 만든다. `scripts/prepare-manor-assets.py`가 선택한 3D 모델을 가져온다. 제작 원본과 라이선스를 유지한다 |

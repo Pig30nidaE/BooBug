@@ -19,6 +19,8 @@ export interface NativeRunRequest {
 }
 
 export interface NativeValue {
+  readonly children?: Readonly<Record<string, NativeValue>>;
+  readonly truncated?: boolean;
   readonly text: string;
   // Integer value when the variable holds one (int, char, long, pointer as address), else null.
   readonly num: number | null;
@@ -43,6 +45,7 @@ export interface NativeHeapEvent {
 }
 
 export interface NativeStep {
+  readonly memory?: Readonly<Record<string, { readonly bytes: readonly number[]; readonly truncated: boolean }>>;
   // Frames bottom-first (main first). Only frames in the user's files.
   readonly frames: readonly NativeFrame[];
   // Heap events that happened while reaching this step.

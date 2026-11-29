@@ -5,6 +5,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -32,7 +33,7 @@ import { Notebook } from './panels/notebook/notebook.tsx';
 import { peekNextLine, peekNextStmt } from './interp/interpreter.ts';
 import { roomLinks } from './game/map-model.ts';
 import { ManorPlay } from './game/manor-play.tsx';
-import type { RoomSource } from './game/room-plan.ts';
+import type { ManorPlayHandle } from './game/manor-play.tsx';
 import { firstChangedLine, type Session } from './state/session.ts';
 import {
   type ManorCue,
@@ -43,6 +44,9 @@ import {
   watchedValue,
 } from './state/manor-cue.ts';
 import { actions, store } from './state/app-store.ts';
+import { describeExecutionBeat } from './state/manor-execution.ts';
+import { manorPresentation, orderProjectRooms, projectRoomPurposes } from './state/manor-rooms.ts';
+import type { ExecutionBeat } from './state/manor-execution.ts';
 import { changedLines, frameLine } from './state/changed-lines.ts';
 import { openFileNotice } from './state/files/explorer-model.ts';
 import { computeDiagnostics } from './state/diagnostics.ts';
@@ -57,7 +61,7 @@ import {
   symbolAtCursor,
   symbolByRoom,
 } from './state/project.ts';
-import { activeDebugSession, openFile } from './state/session-actions.ts';
+import { activeDebugSession, atWorkspaceBreakpoint, openFile } from './state/session-actions.ts';
 import type { Diagnostic, WorkspaceFile, WorkspaceState } from './state/types.ts';
 import type { Snapshot, SourceError } from './interp/types.ts';
 import type { ValueView } from './panels/editor/decorations/value-widgets.ts';
@@ -534,38 +538,29 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   // Manor (3D walk-through) or the call map (Phaser). Both show the same snapshot.
   const [view, setView] = useState<'manor' | 'map'>('manor');
   const [cue, setCue] = useState<ManorCue | null>(null);
+  const [execution, setExecution] = useState<{
+    snapshot: Snapshot;
+    beat: ExecutionBeat | null;
+    selection: { kind: 'history' } | { kind: 'advance'; steps: number };
+  } | null>(null);
+  const [animating, setAnimating] = useState(false);
   const [muted, setMuted] = useState(true);
   const [watch, setWatch] = useState<ManorWatch | null>(null);
   const [liveId, setLiveId] = useState<string | null>(null);
   const [liveBusy, setLiveBusy] = useState(false);
-  const manorHandle = useRef<Pick<ManorMapHandle, 'resetView' | 'showSnapshot'> | null>(null);
+  const manorHandle = useRef<ManorPlayHandle | null>(null);
   const project = useMemo(() => buildProjectIndex(state, file), [state.files, state.folders, file]);
   const projectRef = useRef(project);
+  const purposes = useMemo(() => projectRoomPurposes(project, state.files), [project, state.files]);
   projectRef.current = project;
+  const orderedRooms = useMemo(() => orderProjectRooms(project, state.files), [project, state.files]);
   const rooms = useMemo(() => {
-    if (project.isFolder || !isDebug) return project.rooms;
+    if (project.isFolder || !isDebug) return orderedRooms;
     if (session !== null && session.program.functions.length > 0) {
-      return session.program.functions.map((fn) => fn.name);
+      return orderedRooms.filter(name => session.program.functions.some(fn => fn.name === name));
     }
-    return project.rooms;
-  }, [project, isDebug, session]);
-  const roomSources = useMemo<RoomSource[]>(() => {
-    const byId = new Map(state.files.map((f) => [f.id, f]));
-    const out: RoomSource[] = [];
-    for (const sym of project.symbols) {
-      const srcFile = byId.get(sym.fileId);
-      if (!srcFile) continue;
-      const allLines = srcFile.text.split('\n');
-      out.push({
-        room: sym.room,
-        fn: sym.fn,
-        startLine: sym.line,
-        endLine: sym.endLine,
-        lines: allLines.slice(sym.line - 1, sym.endLine),
-      });
-    }
-    return out;
-  }, [project.symbols, state.files]);
+    return orderedRooms;
+  }, [project, orderedRooms, isDebug, session]);
   // The function room that holds the editor caret, so moving the caret walks the manor character.
   const cursorRoom = useMemo(
     () => symbolAtCursor(project, file.id, state.cursor.line)?.room ?? null,
@@ -691,6 +686,20 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   // read the current layout through a ref.
   const frameRef = useRef(frame);
   frameRef.current = frame;
+  const focusPanels = useRef<PanelName[]>([]);
+  const [gameFocused, setGameFocused] = useState(false);
+  const focusGame = () => {
+    const { layout, onToggle } = frameRef.current;
+    if (gameFocused) {
+      for (const name of focusPanels.current) if (!layout[name]) onToggle(name);
+      focusPanels.current = [];
+    } else {
+      focusPanels.current = (['code', 'inspector', 'timeline', 'files'] as PanelName[])
+        .filter(name => layout[name]);
+      for (const name of focusPanels.current) onToggle(name);
+    }
+    setGameFocused(!gameFocused);
+  };
   const showPanel = useCallback((name: PanelName) => {
     const { layout: now, onToggle } = frameRef.current;
     if (!now[name]) onToggle(name);
@@ -710,8 +719,16 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     if (state.debugView === 'explore') showPanel('code');
   }, [isDebug, state.debugView, showPanel, onResize]);
   const onManorSource = useCallback(
-    (fn: string, line?: number) => {
+    (fn: string, line?: number, path?: string) => {
       const s = store.getState();
+      const active = openFile(s);
+      const recorded = path !== undefined && active !== null ? projectFileByPath(s, active, path) : null;
+      if (line !== undefined && recorded !== null) {
+        if (recorded.id !== s.openFileId) actions.openFile(recorded.id);
+        actions.setCursor(line, null, true);
+        showPanel('code');
+        return;
+      }
       const sym = symbolByRoom(projectRef.current, fn);
       if (sym !== null) {
         if (sym.fileId !== s.openFileId) actions.openFile(sym.fileId);
@@ -737,16 +754,43 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     [showPanel],
   );
 
+  const canAnimate = running && !dirty && !compiling && view === 'manor';
+  const playsTrace = animating && canAnimate;
+  const visibleExecution = isDebug && !dirty && execution?.snapshot === current ? execution : null;
+  const visibleBeat = visibleExecution?.beat ?? null;
+  const presented = useMemo(() => manorPresentation(project, current, visibleBeat),
+    [project, current, visibleBeat]);
+  const recordedSource = useMemo(() => session?.source.split('\n'), [session?.source]);
+  const sourcePreview = visibleBeat?.kind === 'line' && visibleBeat.line !== null &&
+    (visibleBeat.file === undefined || visibleBeat.file === session?.log[0]?.file)
+    ? recordedSource?.[visibleBeat.line - 1]?.trim() : undefined;
+
+  function captureBeat(before: Snapshot, after: Session | null): void {
+    if (after === null || after.selected === 0 || after.log[after.selected] === before) return;
+    const next = after.log[after.selected];
+    const beat = describeExecutionBeat(after.log[after.selected - 1], next, after.program, stoppedAtBreakpoint(after));
+    setExecution({
+      snapshot: next,
+      beat,
+      selection: { kind: 'advance', steps: next.step - before.step },
+    });
+  }
+
   function rewindTo(step: number): void {
+    setAnimating(false);
     setCue(null);
     rewindStart.current = performance.now();
     actions.select(step);
+    const after = store.getState().session;
+    if (after === null) return;
+    const snapshot = after.log[after.selected];
+    const before = after.log[after.selected - 1];
+    const beat = before === undefined ? null : describeExecutionBeat(before, snapshot, after.program);
+    setExecution({ snapshot, beat, selection: { kind: 'history' } });
   }
 
   function stoppedAtBreakpoint(after: Session | null): boolean {
-    if (after === null || dirty) return false;
-    const line = peekNextLine(after.log[after.selected], after.program);
-    return typeof line === 'number' && state.breakpoints.has(line);
+    return after !== null && !dirty && atWorkspaceBreakpoint(store.getState(), after);
   }
 
   function stepWithCue(runAction: () => void): void {
@@ -754,6 +798,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     runAction();
     const after = store.getState().session;
     if (after === null) return;
+    captureBeat(before, after);
     setCue(
       stoppedAtBreakpoint(after)
         ? { kind: 'breakpoint' }
@@ -773,7 +818,34 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     return out;
   }
 
+  const advanceTrace = useEffectEvent(() => {
+    if (!playsTrace) return true;
+    if (manorHandle.current === null || manorHandle.current.isPresenting()) return false;
+    const before = current;
+    stepWithCue(actions.stepIn);
+    const after = store.getState().session;
+    if (after === null || after.log[after.selected] === before ||
+        stoppedAtBreakpoint(after) || after.log[after.selected].status !== 'running') {
+      setAnimating(false);
+    }
+    return true;
+  });
+
+  useEffect(() => {
+    if (!playsTrace) return;
+    const tick = () => {
+      if (!advanceTrace()) timer = window.setTimeout(tick, 120);
+    };
+    let timer = window.setTimeout(tick, 120);
+    return () => window.clearTimeout(timer);
+  }, [playsTrace, current]);
+
+  useEffect(() => {
+    if (!canAnimate) setAnimating(false);
+  }, [canAnimate]);
+
   function onStep(): void {
+    setAnimating(false);
     if (liveIdRef.current !== null) {
       void runLiveCommand({ kind: 'step', mode: 'over' }, 'step over');
       return;
@@ -782,6 +854,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   }
 
   function onStepIn(): void {
+    setAnimating(false);
     if (liveIdRef.current !== null) {
       void runLiveCommand({ kind: 'step', mode: 'in' }, 'step in');
       return;
@@ -790,6 +863,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   }
 
   function onStepOut(): void {
+    setAnimating(false);
     if (liveIdRef.current !== null) {
       void runLiveCommand({ kind: 'step', mode: 'out' }, 'step out');
       return;
@@ -798,16 +872,19 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   }
 
   function onRun(): void {
+    setAnimating(false);
     if (liveIdRef.current !== null) {
       void runLiveCommand({ kind: 'step', mode: 'continue' }, 'continue');
       return;
     }
     if (hasBreakpoints) actions.continueRun();
     else actions.runToEnd();
+    captureBeat(current, store.getState().session);
     setCue(stoppedAtBreakpoint(store.getState().session) ? { kind: 'breakpoint' } : null);
   }
 
   function onRunToEnd(): void {
+    setAnimating(false);
     if (liveIdRef.current !== null) {
       void runLiveCommand({ kind: 'breakpoints', breakpoints: {} }, 'clear breakpoints').then(() =>
         runLiveCommand({ kind: 'step', mode: 'continue' }, 'run to end'),
@@ -815,10 +892,13 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
       return;
     }
     actions.runToEnd();
+    captureBeat(current, store.getState().session);
     setCue(null);
   }
 
   function onReset(): void {
+    setAnimating(false);
+    setExecution(null);
     if (liveIdRef.current !== null || session?.native) {
       void startLiveAt({ targetStep: 0 });
       return;
@@ -828,6 +908,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   }
 
   function onResume(): void {
+    setAnimating(false);
+    setExecution(null);
     const before = session;
     actions.resumeWithEdits();
     const after = store.getState();
@@ -848,6 +930,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   function onBench(): void {
     const target = view === 'manor' ? manorHandle.current : scene.current;
     if (target === null) return;
+    setAnimating(false);
+    setExecution(null);
     setCue(null);
     setBench(actions.benchmarkRewinds((s) => target.showSnapshot(s), BENCH_COUNT));
     const after = store.getState().session;
@@ -1119,8 +1203,15 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
       if (session !== null) rewindTo(session.selected - 1);
     },
     onResume,
-    onToggleView: actions.toggleDebugView,
-    onStop: onStopDebug,
+    onToggleView: () => {
+      setAnimating(false);
+      actions.toggleDebugView();
+    },
+    onStop: () => {
+      setAnimating(false);
+      setExecution(null);
+      onStopDebug();
+    },
   };
 
   // Sizes are clamped to the room there is now, so a smaller window never hides the map.
@@ -1159,10 +1250,14 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                 </span>
               </div>
               <div className="group">
+                <button type="button" className="btn-chip" aria-pressed={gameFocused}
+                  onClick={focusGame}>{gameFocused ? 'Restore panels' : 'Focus game'}</button>
                 <button
                   type="button"
                   className="btn-chip"
                   onClick={() => {
+                    setAnimating(false);
+                    setExecution(null);
                     setView(view === 'manor' ? 'map' : 'manor');
                     setHover(null);
                   }}
@@ -1183,17 +1278,17 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                         ›
                       </button>
                     </div>
-                    <button
-                      type="button"
-                      className="btn-chip"
-                      aria-label="Manor sound"
-                      aria-pressed={!muted}
-                      onClick={() => setMuted((value) => !value)}
-                    >
-                      Sound {muted ? 'off' : 'on'}
-                    </button>
                   </>
                 )}
+                <button
+                  type="button"
+                  className="btn-chip"
+                  aria-label="Manor sound"
+                  aria-pressed={!muted}
+                  onClick={() => setMuted((value) => !value)}
+                >
+                  Sound {muted ? 'off' : 'on'}
+                </button>
                 <div className="zoom">
                   <button
                     type="button"
@@ -1231,10 +1326,25 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
               {view === 'manor' ? (
                 <ManorPlay
                   rooms={rooms}
-                  roomSources={roomSources}
-                  snapshot={current}
-                  activeLine={isDebug ? highlightLine : null}
+                  purposes={purposes}
+                  snapshot={presented.snapshot}
+                  execution={presented.beat}
+                  sourcePreview={sourcePreview}
+                  progress={isDebug && session !== null ? {
+                    atBreakpoint,
+                    reviewing: visibleExecution?.selection.kind === 'history',
+                    advancedBy: visibleExecution?.selection.kind === 'advance'
+                      ? visibleExecution.selection.steps : 0,
+                    total: session.native || !running ? session.log.length - 1 : null,
+                    nextLine,
+                    onStep: onStepIn,
+                    onBack: () => rewindTo(session.selected - 1),
+                  } : null}
+                  canAnimate={canAnimate}
+                  animating={playsTrace}
+                  onToggleAnimation={() => setAnimating(value => !value)}
                   mode={manorMode}
+                  muted={muted}
                   zoom={ZOOM_STEPS[zoomIndex]}
                   cursorRoom={isDebug && state.debugView === 'play' ? null : cursorRoom}
                   followExecution={isDebug && state.debugView === 'play'}

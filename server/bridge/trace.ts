@@ -111,6 +111,7 @@ interface DapVariable {
   name: string;
   value: string;
   type?: string;
+  variablesReference?: number;
 }
 
 // A .c file with its own main() is another program (a test, a bonus driver), never linked in.
@@ -330,6 +331,7 @@ async function trace(
     let stop = await firstStop;
     const steps: NativeStep[] = [];
     let printed = 0;
+    const liveMemory = new Map<string, number>();
     let end: NativeEnd | null = null;
     while (end === null) {
       if (stop.event !== 'stopped') {
@@ -383,15 +385,47 @@ async function trace(
         const locals = scopes.find((s) => /local/i.test(s.name));
         if (locals !== undefined && locals.variablesReference > 0) {
           const { variables } = await dap.request<{ variables: DapVariable[] }>('variables', { variablesReference: locals.variablesReference });
-          for (const v of variables) vars[v.name] = toValue(v.value, v.type ?? '');
+          let budget = 64;
+          const readValue = async (v: DapVariable, depth: number): Promise<NativeValue> => {
+            const value = toValue(v.value, v.type ?? '');
+            // Do not dereference pointers just to decorate the scene.
+            if (!v.variablesReference || /\*/.test(v.type ?? '') && !/\[/.test(v.type ?? '')) return value;
+            if (depth >= 2 || budget <= 0) return { ...value, truncated: true };
+            const result = await dap.request<{ variables: DapVariable[] }>('variables', {
+              variablesReference: v.variablesReference, start: 0, count: Math.min(12, budget),
+            });
+            const children: Record<string, NativeValue> = {};
+            for (const child of result.variables.slice(0, Math.min(12, budget))) {
+              if (budget <= 0) break;
+              budget -= 1;
+              children[child.name] = await readValue(child, depth + 1);
+            }
+            return { ...value, children, truncated: result.variables.length >= 12 || budget <= 0 };
+          };
+          for (const v of variables) vars[v.name] = await readValue(v, 0);
         }
         const file = (f.source?.path ?? '').slice(srcRoot.length + 1);
         frames.push({ fn: f.name.replace(/\(.*$/, ''), file, line: f.line, vars });
       }
       const heap = await newHeapEvents();
+      for (const event of heap) {
+        if (event.kind === 'alloc') liveMemory.set(event.ptr, event.size);
+        else liveMemory.delete(event.ptr);
+      }
+      const memory: Record<string, { bytes: number[]; truncated: boolean }> = {};
+      for (const [address, size] of [...liveMemory].slice(-6)) {
+        try {
+          const count = Math.min(size, 32);
+          const read = await dap.request<{ data?: string }>('readMemory', { memoryReference: address, count });
+          if (read.data) {
+            const bytes = [...Buffer.from(read.data, 'base64')];
+            memory[address] = { bytes, truncated: bytes.length < size };
+          }
+        } catch { /* Unsupported/unreadable memory remains unknown; never synthesize bytes. */ }
+      }
       const text = output.slice(printed);
       printed = output.length;
-      return { frames, heap, output: text };
+      return { frames, heap, output: text, memory };
     }
   } finally {
     dap.request('disconnect', { terminateDebuggee: true }, 2000).catch(() => {});

@@ -47,3 +47,81 @@ test('clang diagnostics underline the word at the column', () => {
   ]);
   assert.deepEqual([d.line, d.from, d.to, d.source], [2, 9, 12, 'compiler']);
 });
+
+test('a fault keeps the actual source file for the game source link', () => {
+  const session = nativeSession('int main(void) { return read_value(); }', 'main.c', {
+    ok: true, ms: 1, warnings: [],
+    steps: [{ frames: [{ fn: 'read_value', file: 'lib/read.c', line: 7, vars: {} }],
+      heap: [], output: '' }],
+    end: { status: 'error', exitCode: null, message: 'EXC_BAD_ACCESS (address=0x0)', line: 7 },
+  });
+  assert.equal(session.log.at(-1)?.file, 'lib/read.c');
+  assert.deepEqual(session.log.at(-1)?.error, {
+    file: 'lib/read.c', line: 7, message: 'EXC_BAD_ACCESS (address=0x0)',
+  });
+});
+
+
+test('typed observations retain floats, aggregate elements, aliases and freed addresses', () => {
+  const scalar = (text: string, type: string) => ({ text, type, num: null });
+  const pointer = { text: '0x0000600000001000', type: 'int *', num: 105553116270592 };
+  const frame = (line: number) => ({ fn: 'main', file: 'm.c', line, vars: {
+    p: pointer, q: pointer, pi: scalar('3.5', 'double'),
+    items: { ...scalar('int[2]', 'int[2]'), children: { '[0]': scalar('7', 'int') }, truncated: true },
+  } });
+  const session = nativeSession('int main(void) { return 0; }', 'm.c', {
+    ok: true, ms: 1, warnings: [], steps: [
+      { frames: [frame(2)], output: '', heap: [{ kind: 'alloc', ptr: '0x600000001000', size: 16, line: 1 }] },
+      { frames: [frame(3)], output: '', heap: [{ kind: 'free', ptr: '0x600000001000', size: 16, line: 2 }] },
+      { frames: [frame(4)], output: '', heap: [{ kind: 'alloc', ptr: '0x600000001000', size: 16, line: 3 }] },
+    ], end: { status: 'terminated', exitCode: 0, message: null, line: null },
+  });
+  const initial = session.log[0].frames[0].values;
+  assert.equal(initial?.pi.text, '3.5');
+  assert.equal(initial?.items.children?.['[0]'].text, '7');
+  assert.equal(initial?.items.truncated, true);
+  assert.equal(initial?.p.address, '0x600000001000');
+  assert.deepEqual(initial?.p.target, initial?.q.target);
+  assert.equal(session.log[1].frames[0].values?.p.target?.freed, true);
+  assert.equal(session.log[2].frames[0].values?.p.target, undefined, 'address reuse without an observed write is ambiguous');
+  assert.equal(session.log[0].frames[0].values?.p.target?.freed, false, 'rewind remains immutable');
+});
+
+
+test('observed bytes retain writes and immutable history without filling missing bytes', async () => {
+  const { describeExecutionBeat } = await import('../manor-execution.ts');
+  const frame = { fn: 'main', file: 'm.c', line: 2, vars: {} };
+  const session = nativeSession('int main(void) { return 0; }', 'm.c', {
+    ok: true, ms: 1, warnings: [], steps: [
+      { frames: [frame], output: '', heap: [{ kind: 'alloc', ptr: '0x1000', size: 16, line: 1 }],
+        memory: { '0x1000': { bytes: [0, 0, 0, 0], truncated: true } } },
+      { frames: [{ ...frame, line: 3 }], output: '', heap: [],
+        memory: { '0x1000': { bytes: [1, 0, 7, 0], truncated: true } } },
+      { frames: [{ ...frame, line: 4 }], output: '', heap: [], memory: {} },
+    ], end: { status: 'terminated', exitCode: 0, message: null, line: null },
+  });
+  const beat = describeExecutionBeat(session.log[0], session.log[1], { functions: [] });
+  assert.equal(beat?.title, 'Memory bytes changed');
+  assert.deepEqual(beat?.changes.map(change => [change.kind, change.before, change.after]),
+    [['memory', '00 00', '01 07']]);
+  assert.deepEqual(session.log[0].heap[0].bytes, [0, 0, 0, 0]);
+  assert.equal(session.log[1].heap[0].bytesTruncated, true);
+  assert.equal(session.log[2].heap[0].bytes, undefined);
+});
+
+
+test('typed float changes receive a visible action and allocations retain their source file', async () => {
+  const { describeExecutionBeat } = await import('../manor-execution.ts');
+  const frame = (text: string) => ({ fn: 'helper', file: 'worker.c', line: 3,
+    vars: { ratio: { type: 'double', text, num: null } } });
+  const session = nativeSession('int main(void) { return 0; }', 'main.c', {
+    ok: true, ms: 1, warnings: [], steps: [
+      { frames: [frame('1.5')], heap: [{ kind: 'alloc', ptr: '0x1000', size: 8, line: 2 }], output: '' },
+      { frames: [frame('3.5')], heap: [], output: '' },
+    ], end: { status: 'terminated', exitCode: 0, message: null, line: null },
+  });
+  const beat = describeExecutionBeat(session.log[0], session.log[1], { functions: [] });
+  assert.equal(beat?.kind, 'write');
+  assert.equal(beat?.changes[0].after, '3.5');
+  assert.equal(session.log[0].heap[0].allocFile, 'worker.c');
+});

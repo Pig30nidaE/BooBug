@@ -38,6 +38,16 @@ Click the manor to give it keyboard focus. Walk with WASD or the arrow keys,
 run with Shift, and use E to interact. A workbench opens its C function in
 the editor. Follow execution tracks the resident as calls enter and return.
 
+Drag to rotate and tilt the camera, or use the camera buttons. Scroll to zoom.
+Q and R turn the camera, and F restores its angle without moving the explorer.
+Open **Floor plan** to see the connected wings and choose a room to walk to.
+Amber marks your room, and teal marks the running function. Esc cancels a route.
+
+In Debug mode, **Play trace** animates each C step and pauses at breakpoints.
+Locals light up the workbench, allocations lift a chest, and releases shrink
+the chest and change the gravestone. Click an execution cue to open its source.
+Try the built-in **manor-asset-tour.c** example to see these events.
+
 The garden stairs lead to the heap graveyard. Inspect a grave to find its
 allocation line, size and state. Rewind restores the graves at the selected
 step. Use **Call map** to switch to the 2.5D overview.
@@ -63,7 +73,7 @@ See bugs such as memory leaks, and fix them inside the game.
 | Panels | Editor (CodeMirror 6), toolbar, inspector (notebook), timeline, console (planned), help (planned) | `src/panels/` |
 | Game | 2.5D map with rooms, inhabitant, graves and ghosts | `src/game/` |
 | Examples | C example files | `examples/` |
-| Sprites | Pixelbolt atlas (`lantern-crypt.png`, `.atlas.json`) | `public/assets/` |
+| Sprites | Manor atlas, audio and 3D models | `public/assets/` |
 
 ### Two kinds of game action
 
@@ -147,6 +157,35 @@ pnpm build                        # static build into dist/
 ## Usage
 
 Only features that work today are listed. Others are marked planned.
+
+Use **Focus game** to expand the scene and **Restore panels** to restore the editor layout.
+Execution presents travel, preparation, application and result in order. Old values remain
+visible until arrival. **Pause trace** freezes presentation while camera controls remain usable;
+it does not pause a native process that has already finished recording.
+
+The action strip shows changed values; **All changes / Details** retains the full observed
+change set. Typed value chests connect pointer aliases to the same observed allocation.
+The minimap shows one wing; **Locate** restores following. **Floor plan** searches complete
+function names. Initial placement follows known source calls; existing rooms retain their slots.
+
+Native observations do not establish initialization. Aggregate capture is bounded to depth 2,
+12 children per node and 64 children per frame. At most six recent live allocations are sampled,
+up to 32 bytes each. Missing data remains unobserved; truncated aggregates say `partial`.
+Try `examples/interp/readable-flow.c` or `examples/native/readable-memory.c`.
+
+The 3D manor has a live **Minimap**: gold marks the explorer, cyan marks execution,
+and `!` marks a fault. Select a room to walk there. Source features select entry,
+memory, control, output or study furnishings. Workbenches display recorded locals,
+call depth and live heap blocks. Observed branches select TRUE/FALSE signs; loops
+turn a floor dial. Native steps without a recorded branch outcome do not guess one.
+On a narrow game view, open **Details** for execution or **Show** for the minimap.
+The inspector stays hidden while either is expanded and returns when it closes.
+
+An actual NULL or invalid-memory access opens a pit beneath the execution guide.
+**Rewind before fault** restores the floor; **Open failing line** opens the source.
+Try `examples/native/null-access.c` with the local development server's clang +
+LLDB bridge. This example intentionally crashes. Zero-valued variables and
+`free(NULL)` do not trigger a pit. Reduced motion disables falling and rotation.
 
 - **Step** runs one statement. **Run to end** runs until exit or an error. Both are disabled after the run ends. **Reset** restarts with the code in the editor.
 - The next line to run has a green band; a line with a runtime error has an orange band.

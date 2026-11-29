@@ -93,7 +93,7 @@ export function initialSnapshot(program: Program): Snapshot {
   return deepFreeze({
     step: 0,
     status: 'running',
-    frames: [{ fn: 'main', vars: {}, cont: [bodyItem(main.line)], pending: null }],
+    frames: [{ id: 'frame:0', fn: 'main', vars: {}, cont: [bodyItem(main.line)], pending: null }],
     heap: [],
     nextBlockId: 1,
     returnValue: null,
@@ -283,7 +283,7 @@ function runRhs(
     vars[param] = evaluate(rhs.args[i], frame);
   });
   frame.pending = target;
-  draft.frames.push({ fn: callee.name, vars, cont: [bodyItem(callee.line)], pending: null });
+  draft.frames.push({ id: `frame:${draft.step}`, fn: callee.name, vars, cont: [bodyItem(callee.line)], pending: null });
   return null;
 }
 

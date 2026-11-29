@@ -6,7 +6,7 @@ import { functionsOf } from './native/to-session.ts';
 import { entryFileFor, projectPath } from './native/native-run.ts';
 import type { WorkspaceFile, WorkspaceState } from './types.ts';
 
-const MAX_MANOR_ROOMS = 40;
+const MAX_MANOR_ROOMS = 100;
 
 export interface ProjectSymbol {
   // Unique manor room id ("main", "agent_remember", or "agents.c:add" when duplicated across files).
