@@ -3,7 +3,7 @@ import hashlib
 import json
 import struct
 import subprocess
-import sys
+from argparse import ArgumentParser
 from pathlib import Path, PurePosixPath
 from zipfile import ZipFile
 
@@ -12,9 +12,12 @@ MODELS = {
                 'wall_doorway_sides', 'pillar_decorated', 'table_medium_tablecloth_decorated_B',
                 'table_medium_decorated_A', 'shelf_large', 'chair', 'candle_lit',
                 'banner_patternA_red', 'banner_patternA_blue', 'stairs_long',
-                'floor_dirt_large'),
+                'floor_dirt_large', 'floor_tile_small_decorated', 'torch_lit',
+                'chest', 'sword_shield_broken'),
     'halloween': ('arch', 'pumpkin_orange_jackolantern', 'tree_dead_large_decorated',
-                  'fence', 'shrine_candles', 'coffin_decorated'),
+                  'fence', 'shrine_candles', 'coffin_decorated', 'crypt',
+                  'pumpkin_yellow_jackolantern', 'plaque_candles', 'bench_decorated',
+                  'lantern_standing', 'tree_pine_orange_medium'),
     'kenney': ('gravestone-cross', 'gravestone-broken', 'gravestone-round',
                'lantern-candle', 'grave', 'iron-fence', 'character-ghost'),
 }
@@ -112,15 +115,22 @@ def trim_animation_data(gltf, binary):
 
 
 def main():
-    incoming = Path(sys.argv[1])
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument('incoming', type=Path)
+    parser.add_argument('packs', nargs='*')
+    args = parser.parse_args()
     output = Path('public/assets/manor-3d')
     output.mkdir(parents=True, exist_ok=True)
     notices = output / 'licenses'
     notices.mkdir(exist_ok=True)
-    clips = {'ual1': {'Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Interact'},
-             'ual2': {'Idle_Lantern_Loop', 'Walk_Carry_Loop'}}
-    for key in (*MODELS, *clips, 'character'):
-        path = incoming / f'{key}.zip'
+    clips = {'ual1': {'Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Interact',
+                      'Spell_Simple_Shoot', 'Spell_Simple_Exit', 'PickUp_Table', 'Hit_Chest'},
+             'ual2': {'Idle_Lantern_Loop', 'Walk_Carry_Loop', 'Idle_Rail_Call'}}
+    keys = (*MODELS, *clips, 'character')
+    if unknown := set(args.packs).difference(keys):
+        parser.error(f'Unknown packs: {", ".join(sorted(unknown))}')
+    for key in args.packs or keys:
+        path = args.incoming / f'{key}.zip'
         with ZipFile(path) as archive:
             license_suffix = 'License_Standard.txt' if key == 'character' else 'License.txt'
             license_entry = archive_member(archive, license_suffix)

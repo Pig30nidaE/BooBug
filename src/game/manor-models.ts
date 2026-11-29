@@ -4,6 +4,9 @@ import {
 import type { AnimationAction, AnimationClip, Object3D, Scene } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { dressExplorer } from './manor-costume.ts';
+import { crossedContact, GAITS } from './manor-locomotion.ts';
+import type { Gait } from './manor-locomotion.ts';
 
 const MODELS = {
   stone: 'dungeon/tile_large', wood: 'dungeon/wood_large_dark',
@@ -21,14 +24,25 @@ const MODELS = {
   cross: 'kenney/gravestone-cross', broken: 'kenney/gravestone-broken',
   round: 'kenney/gravestone-round', lantern: 'kenney/lantern-candle',
   plot: 'kenney/grave', iron: 'kenney/iron-fence', ghost: 'kenney/character-ghost',
+  medallion: 'dungeon/floor_tile_small_decorated', torch: 'dungeon/torch_lit',
+  chest: 'dungeon/chest', shield: 'dungeon/sword_shield_broken',
+  mausoleum: 'halloween/crypt', yellowPumpkin: 'halloween/pumpkin_yellow_jackolantern',
+  memorial: 'halloween/plaque_candles', bench: 'halloween/bench_decorated',
+  standingLight: 'halloween/lantern_standing', orangePine: 'halloween/tree_pine_orange_medium',
 };
 export type Model = keyof typeof MODELS;
 
 const CLIPS = {
   idle: 'Idle_Loop', walk: 'Walk_Loop', run: 'Jog_Fwd_Loop',
   interact: 'Interact', resident: 'Idle_Lantern_Loop', residentWalk: 'Walk_Carry_Loop',
+  inscribe: 'Spell_Simple_Shoot', gather: 'PickUp_Table', dispel: 'Spell_Simple_Exit',
+  signal: 'Idle_Rail_Call', flinch: 'Hit_Chest',
 };
 type Motion = keyof typeof CLIPS;
+
+function isGait(motion: Motion | undefined): motion is Gait {
+  return motion === 'walk' || motion === 'run' || motion === 'residentWalk';
+}
 
 export async function loadManorAssets() {
   const loader = new GLTFLoader();
@@ -49,7 +63,7 @@ export async function loadManorAssets() {
     center.y = box.min.y;
     scene.traverse(object => {
       if (object instanceof Mesh) {
-        object.castShadow = !['stone', 'wood', 'dirt', 'plot'].includes(name);
+        object.castShadow = !['stone', 'wood', 'dirt', 'plot', 'medallion'].includes(name);
         object.receiveShadow = true;
       }
     });
@@ -79,7 +93,7 @@ export function prop(assets: ManorAssets, name: Model, size: Size): Group {
 
 export class ManorActor {
   readonly object = new Group();
-  readonly mixer: AnimationMixer;
+  private readonly mixer: AnimationMixer;
   private action: AnimationAction | undefined;
   private motion: Motion | undefined;
   private readonly clips: Map<string, AnimationClip>;
@@ -97,32 +111,60 @@ export class ManorActor {
         object.frustumCulled = false;
         if (resident) {
           object.material = new MeshStandardMaterial({
-            color: 0x8adacf, emissive: 0x2b857f, emissiveIntensity: 0.54, roughness: 0.78,
+            color: 0x8adacf, emissive: 0x2b857f, emissiveIntensity: 0.7, roughness: 0.78,
           });
         }
       }
     });
     this.object.add(rig);
+    if (resident) {
+      const hand = rig.getObjectByName('hand_r');
+      if (hand) {
+        const lantern = prop(assets, 'lantern', [0.19]);
+        this.object.add(lantern);
+        this.object.updateMatrixWorld(true);
+        hand.attach(lantern);
+        lantern.position.set(0, 0, 0);
+      }
+    } else dressExplorer(this.object, rig);
     scene.add(this.object);
     this.mixer = new AnimationMixer(rig);
     this.clips = assets.clips;
     this.play(resident ? 'resident' : 'idle');
   }
 
-  play(motion: Motion): void {
-    if (this.motion === motion) return;
+  play(motion: Motion, duration?: number): void {
+    if (this.motion === motion && duration === undefined) return;
     const clip = this.clips.get(CLIPS[motion]);
     if (!clip) throw new Error('Missing animation ' + CLIPS[motion]);
     const next = this.mixer.clipAction(clip);
-    this.action?.fadeOut(0.15);
-    next.reset().setEffectiveWeight(1).fadeIn(0.15);
-    if (motion === 'interact') {
+    const phase = this.action && isGait(this.motion) && isGait(motion)
+      ? this.action.time / this.action.getClip().duration : 0;
+    if (next !== this.action) this.action?.fadeOut(0.15);
+    next.reset().setEffectiveWeight(1).setEffectiveTimeScale(1).fadeIn(0.15);
+    next.time = phase * clip.duration;
+    if (duration !== undefined) next.setEffectiveTimeScale(clip.duration / duration);
+    if (motion === 'interact' || duration !== undefined) {
       next.setLoop(LoopOnce, 1);
       next.clampWhenFinished = true;
     }
     next.play();
     this.motion = motion;
     this.action = next;
+  }
+
+  animate(dt: number, speed: number): boolean {
+    const action = this.action;
+    const gait = this.motion;
+    if (!action || !isGait(gait)) {
+      this.mixer.update(dt);
+      return false;
+    }
+    const duration = action.getClip().duration;
+    const phase = action.time / duration;
+    action.setEffectiveTimeScale(speed / GAITS[gait].clipSpeed);
+    this.mixer.update(dt);
+    return crossedContact(gait, phase, action.time / duration);
   }
 }
 

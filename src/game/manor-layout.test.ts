@@ -1,6 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { floorHeight, manorLayout, roomExit, walkable } from './manor-layout.ts';
+import {
+  floorHeight, graveyardRoute, manorLayout, roomRoute, walkable, workbenchRoute, workbenchStand,
+} from './manor-layout.ts';
+import type { Layout, Point } from './manor-layout.ts';
+
+function assertRoute(layout: Layout, from: Point, path: Point[]) {
+  const open = new Set(layout.rooms.map(room => room.name));
+  for (const to of path) {
+    const samples = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) * 10));
+    for (let i = 1; i <= samples; i++) {
+      const t = i / samples;
+      const x = from.x + (to.x - from.x) * t;
+      const z = from.z + (to.z - from.z) * t;
+      assert.ok(walkable(layout, open, x, z), 'route blocked at ' + x + ', ' + z);
+    }
+    from = to;
+  }
+}
 
 test('function rooms connect through their own door', () => {
   const manor = manorLayout(['helper', 'main']);
@@ -9,21 +26,45 @@ test('function rooms connect through their own door', () => {
   assert.equal(walkable(manor, new Set(['main']), 0, -2), true);
   assert.equal(walkable(manor, new Set(['helper']), 0, -2), false);
   assert.equal(walkable(manor, new Set(['main']), 2, -2), false);
+  assert.equal(walkable(manor, new Set(['main']), 0, 2), false);
+  assert.equal(walkable(manor, new Set(['helper']), 0, 2), true);
   assert.equal(walkable(manor, new Set(), 0, -7.5), false);
 });
 
 test('the route from behind a desk crosses its doorway without hitting furniture', () => {
-  const manor = manorLayout(['main']);
-  let from = { x: 0, z: -8.8 };
-  const open = new Set(['main']);
-  for (const to of roomExit(from)) {
-    for (let i = 1; i <= 20; i++) {
-      const t = i / 20;
-      const x = from.x + (to.x - from.x) * t;
-      const z = from.z + (to.z - from.z) * t;
-      assert.ok(walkable(manor, open, x, z), `route blocked at ${x}, ${z}`);
+  const manor = manorLayout(['main', 'helper']);
+  const from = { x: 0, z: -8.8 };
+  assertRoute(manor, from, roomRoute(manor, from, manor.rooms[1]));
+  const south = { x: 0, z: 8.8 };
+  assertRoute(manor, south, roomRoute(manor, south, manor.rooms[0]));
+});
+
+test('40 function rooms share bounded wings and connect in both directions', () => {
+  const manor = manorLayout(['main', ...Array.from({ length: 39 }, (_, i) => 'helper' + i)]);
+  assert.equal(manor.wings.length, 5);
+  assert.equal(new Set(manor.rooms.map(room => room.x)).size, 4);
+  for (const from of manor.rooms) {
+    for (const to of manor.rooms) assertRoute(manor, from, roomRoute(manor, from, to));
+    const path = graveyardRoute(manor, from);
+    assertRoute(manor, from, path);
+    const graveyard = path[path.length - 1];
+    assertRoute(manor, graveyard, roomRoute(manor, graveyard, from));
+  }
+});
+
+test('execution routes can be redirected mid-walk to any function', () => {
+  const manor = manorLayout(['main', ...Array.from({ length: 17 }, (_, i) => 'helper' + i)]);
+  const origin = workbenchStand(manor.rooms[0]);
+  for (const target of manor.rooms.slice(1)) {
+    const route = workbenchRoute(manor, origin, target);
+    assertRoute(manor, origin, route);
+    assert.deepEqual(route.at(-1), workbenchStand(target));
+    let from = origin;
+    for (const point of route) {
+      const mid = { x: (from.x + point.x) / 2, z: (from.z + point.z) / 2 };
+      for (const next of manor.rooms) assertRoute(manor, mid, workbenchRoute(manor, mid, next));
+      from = point;
     }
-    from = to;
   }
 });
 
@@ -37,4 +78,22 @@ test('only the stair opening crosses between garden and graveyard', () => {
   assert.equal(floorHeight(manor, east, 6), 0);
   assert.equal(floorHeight(manor, east, 8), -0.8);
   assert.equal(floorHeight(manor, east, 12), -1.6);
+});
+
+
+test('10, 50 and 100 rooms retain walkable cross-wing routes and stable slots after edits', () => {
+  for (const count of [10, 50, 100]) {
+    const names = ['main', ...Array.from({ length: count - 1 }, (_, index) => 'helper_' + index)];
+    const original = manorLayout(names);
+    const edited = manorLayout(['new_function', ...names.slice().reverse()], original);
+    for (const room of original.rooms) {
+      const same = edited.rooms.find(item => item.name === room.name);
+      assert.deepEqual([same?.x, same?.z, same?.slot], [room.x, room.z, room.slot]);
+    }
+    for (const index of [0, Math.floor(count / 2), count - 1]) {
+      const from = workbenchStand(edited.rooms[index]);
+      const to = edited.rooms.at(-1)!;
+      assertRoute(edited, from, workbenchRoute(edited, from, to));
+    }
+  }
 });
