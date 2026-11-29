@@ -104,7 +104,12 @@ try {
   if (hasExample) {
     await new Promise((r) => setTimeout(r, 250));
     await page.click(".btn-run", { label: "Start Debug" });
-    await new Promise((r) => setTimeout(r, 350));
+    // With clang + lldb-dap the program is compiled and started under LLDB first (about 1 s).
+    await page.waitForFunction(
+      () => document.querySelector(".mode-pill")?.textContent === "DEBUG · PLAY",
+      undefined,
+      { timeout: 15000 },
+    ).catch(() => {});
     const modeAfterStart = await page.evaluate(() => document.querySelector(".mode-pill")?.textContent ?? null);
     assert(modeAfterStart === "DEBUG · PLAY", "Expected DEBUG · PLAY, got " + modeAfterStart);
 

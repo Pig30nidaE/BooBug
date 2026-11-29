@@ -69,6 +69,7 @@
 
 - [ ] 4. 세션 변환 테스트
   - [ ] 4.1 `liveNativeSession`, `appendLiveSteps` 단위 테스트
+    - (2026-11-29) live 단계의 `free`가 앞서 할당된 블록을 해제로 표시하는 테스트는 더했다(`to-session.test.ts`). 나머지 경우는 아직이다.
     - `to-session.test.ts`에 더한다. 빈 단계로 시작하면 `main` 프레임 하나인 Snapshot이 생긴다. `end`가 있으면 마지막 Snapshot이 종료 상태다. 되감은 단계(`selected < log.length - 1`)에서 붙이면 그 뒤 기록이 버려지고 번호가 이어진다. 붙이기 전 힙 블록 번호가 이어진다.
     - 확인: `pnpm test`.
     - _Requirements: 9.3_
@@ -118,3 +119,10 @@
 
 - [ ] 8. 체크포인트
   - `pnpm test`(브리지 테스트 건너뛰기 0), `pnpm typecheck`, `pnpm build`가 통과하는지 확인한다. README `## 사용법`의 브리지 항목을 브라우저에서 한 번 훑는다. 열린 항목 N1–N4를 사람에게 다시 묻는다.
+
+- [x] 9. 실제 C 편집 진단과 실행 경로
+  - (2026-11-29) 해석기가 읽지 못하는 C 파일(예: `argv[1]`)에 해석기 오류 `Unsupported character "["`가 뜨던 문제를 고쳤다.
+  - [x] 9.1 브리지 `POST /bridge/check`: `clang -fsyntax-only`로 열린 파일을 검사한다(실행과 따로 줄 선다). `NativeCheckResult`를 `protocol.ts`에 더했다(계약, 추가만).
+  - [x] 9.2 에디터: 해석기가 읽을 수 있으면 해석기 진단, 아니면 브리지가 있을 때 입력이 멈추고 500 ms 뒤 clang 진단을 보인다(`interpreterAccepts`, `checkRequest`, `applySyntaxCheck`).
+  - [x] 9.3 Start Debug: 해석기가 읽으면 해석기, 아니면 브리지(live LLDB). argv와 stdin은 콘솔의 Args / Stdin이 그대로 `main(argc, argv)`로 간다.
+  - [x] 9.4 도움말: 미지원 목록 제목을 "Only without clang + lldb-dap"으로 바꾸고, 브리지가 연결되면 접는다.

@@ -26,7 +26,7 @@ import {
   openFolder,
   reconnectFolder,
 } from './platform/local-files.ts';
-import { sendLiveLldbCommand, startLiveLldb, stopLiveLldb } from './platform/bridge.ts';
+import { checkSyntax, sendLiveLldbCommand, startLiveLldb, stopLiveLldb } from './platform/bridge.ts';
 import { matchDebuggerShortcut } from './panels/toolbar/shortcuts.ts';
 import { Explorer } from './panels/explorer/explorer.tsx';
 import { Notebook } from './panels/notebook/notebook.tsx';
@@ -49,11 +49,13 @@ import { manorPresentation, orderProjectRooms, projectRoomPurposes } from './sta
 import type { ExecutionBeat } from './state/manor-execution.ts';
 import { changedLines, frameLine } from './state/changed-lines.ts';
 import { openFileNotice } from './state/files/explorer-model.ts';
-import { computeDiagnostics } from './state/diagnostics.ts';
+import { computeDiagnostics, interpreterAccepts } from './state/diagnostics.ts';
 import { unsavedDiskFiles } from './state/files/local-sources.ts';
 import { KEY } from './state/keys.ts';
 import { appendLiveSteps, functionsOf, liveNativeSession } from './state/native/to-session.ts';
-import { applyNativeResult, markNativeRunning, nativeRequest, projectPath } from './state/native/native-run.ts';
+import {
+  applyNativeResult, applySyntaxCheck, checkRequest, markNativeRunning, nativeRequest, projectPath,
+} from './state/native/native-run.ts';
 import type { LiveCommand, LiveReenterTarget } from './state/native/protocol.ts';
 import {
   buildProjectIndex,
@@ -376,10 +378,13 @@ function EditorPane(props: EditorPaneProps) {
     [state.native.diagnostics, state.native.fileId, file.id, fileRel, file.name],
   );
   const isDiskFile = file.origin.startsWith('folder:') || file.origin === 'local';
+  // The engine that will run the file reports its problems: the built-in interpreter when it can
+  // read the file, otherwise clang (checked as you type) when the bridge is there.
   const nativeMode =
+    (state.native.available && file.kind === 'c' && !interpreterAccepts(file.text)) ||
     state.session?.native === true ||
     compiler.length > 0 ||
-    (state.native.available && (isDiskFile || (state.sourceError !== null && state.session === null)));
+    (isDiskFile && state.sourceError !== null && state.session === null);
   const diagnostics = useMemo(() => {
     const found = file.kind !== 'c' ? [] : nativeMode ? [...compiler] : computeDiagnostics(file.text);
     if (runtimeError === null) return found;
@@ -530,12 +535,26 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const headerNotice = openFileNotice(file);
   const native = state.native;
   const nativeHere = native.available && native.fileId === file.id;
+  // With the bridge, clang checks the open C file 500 ms after typing stops, so the editor
+  // shows real compile errors instead of the built-in interpreter's narrower rules.
+  useEffect(() => {
+    if (!native.available || file.kind !== 'c' || interpreterAccepts(file.text)) return;
+    const fileId = file.id;
+    const text = file.text;
+    const timer = window.setTimeout(() => {
+      void checkSyntax(checkRequest(store.getState(), file)).then((result) => {
+        if (result.ok) store.update((cur) => applySyntaxCheck(cur, fileId, text, result.diagnostics));
+      });
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [native.available, file]);
   const compiling = native.available && native.status === 'running';
   const [lastRewindMs, setLastRewindMs] = useState<number | null>(null);
   const [bench, setBench] = useState<RewindBench | null>(null);
   const [zoomIndex, setZoomIndex] = useState(ZOOM_STEPS.indexOf(1));
   const [hover, setHover] = useState<string | null>(null);
   // Manor (3D walk-through) or the call map (Phaser). Both show the same snapshot.
+  // The 2.5D call map is only a fallback when the 3D manor cannot start (no WebGL).
   const [view, setView] = useState<'manor' | 'map'>('manor');
   const [cue, setCue] = useState<ManorCue | null>(null);
   const [execution, setExecution] = useState<{
@@ -1030,6 +1049,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     void sendLiveLldbCommand(sid, { kind: 'breakpoints', breakpoints: projectBreakpoints(s, active) });
   }, [state.breakpoints, state.openFileId]);
 
+  // The built-in interpreter runs what it can read (instant rewind, resume after edits); any
+  // other C file runs on clang + lldb-dap when the bridge is there.
   const onStartDebug = useCallback(() => {
     actions.startDebug();
     const after = store.getState();
@@ -1252,18 +1273,6 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
               <div className="group">
                 <button type="button" className="btn-chip" aria-pressed={gameFocused}
                   onClick={focusGame}>{gameFocused ? 'Restore panels' : 'Focus game'}</button>
-                <button
-                  type="button"
-                  className="btn-chip"
-                  onClick={() => {
-                    setAnimating(false);
-                    setExecution(null);
-                    setView(view === 'manor' ? 'map' : 'manor');
-                    setHover(null);
-                  }}
-                >
-                  {view === 'manor' ? 'Call map' : 'Explore manor'}
-                </button>
                 {view === 'map' && (
                   <>
                     <a className="asset-gallery-link" href={GALLERY_URL} target="_blank" rel="noopener">

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { nativeSession } from '../../src/state/native/to-session.ts';
 import { isTrustedRequest } from './plugin.ts';
 import { LiveLldbManager } from './live-session.ts';
-import { objectSymbols, parseDiagnostics, pickObjects, runNative, toValue, tools } from './trace.ts';
+import { checkNative, objectSymbols, parseDiagnostics, pickObjects, runNative, toValue, tools } from './trace.ts';
 
 const req = (headers: Record<string, string>) => ({ headers }) as unknown as IncomingMessage;
 
@@ -248,5 +248,34 @@ test('LiveLldbManager supports native-speed hitCondition re-entry and breakpoint
     }
   } finally {
     await mgr.stop();
+  }
+});
+
+test('a syntax check accepts real C with argv and reports clang errors', { timeout: 60_000 }, async (t) => {
+  const have = await tools();
+  if (have.clang === null) {
+    t.skip('clang is not installed');
+    return;
+  }
+  const good = await checkNative({
+    main: {
+      path: 'src/main.c',
+      text: '#include <string.h>\nint main(int argc, char **argv) {\n  if (argc >= 2 && strcmp(argv[1], "x") == 0) return 1;\n  return 0;\n}\n',
+    },
+    files: [],
+    stdin: '',
+  });
+  assert.ok(good.ok, JSON.stringify(good));
+  if (good.ok) assert.deepEqual(good.diagnostics.filter((d) => d.severity === 'error'), []);
+  const bad = await checkNative({
+    main: { path: 'src/main.c', text: 'int main(void) {\n  int x = ;\n  return 0;\n}\n' },
+    files: [],
+    stdin: '',
+  });
+  assert.ok(bad.ok);
+  if (bad.ok) {
+    const error = bad.diagnostics.find((d) => d.severity === 'error');
+    assert.equal(error?.line, 2);
+    assert.equal(error?.file, 'src/main.c');
   }
 });

@@ -73,6 +73,48 @@ export function nativeRequest(state: WorkspaceState, file: WorkspaceFile): Nativ
   };
 }
 
+// A syntax check of the open file itself (not the folder's entry file), with the rest of its
+// folder so #include "x.h" resolves.
+export function checkRequest(state: WorkspaceState, file: WorkspaceFile): NativeRunRequest {
+  const siblings = file.origin.startsWith('folder:')
+    ? state.files.filter(
+        (f) =>
+          f.origin === file.origin && f.id !== file.id && f.path !== undefined && (f.kind === 'c' || f.kind === 'h'),
+      )
+    : [];
+  return {
+    main: { path: projectPath(file), text: file.text },
+    files: siblings.map((f) => ({ path: f.path as string, text: f.text })),
+    stdin: '',
+  };
+}
+
+// Applies a clang syntax check of `text` to the editor's problems. Ignored when the file has
+// changed since (a newer check is coming) or a run is in progress (the run owns the messages).
+export function applySyntaxCheck(
+  state: WorkspaceState,
+  fileId: string,
+  text: string,
+  found: readonly NativeDiagnostic[],
+): WorkspaceState {
+  const file = state.files.find((f) => f.id === fileId);
+  if (file === undefined || file.text !== text || state.native.status === 'running') return state;
+  const filesByPath = new Map<string, string>();
+  for (const f of state.files) {
+    if (f.origin === file.origin) {
+      filesByPath.set(projectPath(f), f.text);
+      filesByPath.set(f.name, f.text);
+    }
+  }
+  const diagnostics = compilerDiagnostics(text, found, filesByPath).map((d) =>
+    d.file === undefined ? { ...d, file: projectPath(file) } : d,
+  );
+  return {
+    ...state,
+    native: { ...state.native, status: 'idle', fileId: file.id, message: null, diagnostics },
+  };
+}
+
 // clang columns are 1-based and name one spot; underline the word that starts there.
 export function compilerDiagnostics(
   text: string,

@@ -4,6 +4,7 @@ import type {
   LiveCommand,
   LiveReenterTarget,
   LiveSessionResult,
+  NativeCheckResult,
   NativeHealth,
   NativeRunRequest,
   NativeRunResult,
@@ -29,6 +30,17 @@ export const bridgeRunner: NativeRunner = {
     return (await res.json()) as NativeRunResult;
   },
 };
+
+// clang -fsyntax-only of one file on the bridge, for the editor's problems.
+export async function checkSyntax(request: NativeRunRequest): Promise<NativeCheckResult> {
+  try {
+    const res = await fetch('/bridge/check', { method: 'POST', headers: HEADERS, body: JSON.stringify(request) });
+    if (!res.ok) return { ok: false, message: `Bridge answered ${res.status}` };
+    return (await res.json()) as NativeCheckResult;
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : String(error) };
+  }
+}
 
 // Marks the bridge available when clang and lldb-dap both answered.
 export async function connectBridge(): Promise<void> {

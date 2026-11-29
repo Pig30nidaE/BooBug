@@ -83,6 +83,11 @@ export type NativeRunResult =
       readonly ms: number;
     };
 
+// Result of a syntax-only clang check of one file (no link, no run).
+export type NativeCheckResult =
+  | { readonly ok: true; readonly diagnostics: readonly NativeDiagnostic[] }
+  | { readonly ok: false; readonly message: string };
+
 export interface NativeHealth {
   readonly clang: string | null;
   readonly lldbDap: string | null;

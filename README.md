@@ -50,7 +50,7 @@ Try the built-in **manor-asset-tour.c** example to see these events.
 
 The garden stairs lead to the heap graveyard. Inspect a grave to find its
 allocation line, size and state. Rewind restores the graves at the selected
-step. Use **Call map** to switch to the 2.5D overview.
+step. The 2.5D call map only appears as a fallback when the 3D manor cannot start (no WebGL).
 
 ## What you learn
 

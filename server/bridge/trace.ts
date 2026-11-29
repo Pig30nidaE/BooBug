@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type {
+  NativeCheckResult,
   NativeDiagnostic,
   NativeEnd,
   NativeFrame,
@@ -242,6 +243,43 @@ export async function compileProject(req: NativeRunRequest, work: string) {
     };
   }
   return { ok: true as const, src, binary, warnings: parseProjectDiagnostics(stderr, srcRoot) };
+}
+
+// Syntax-only check of the request's main file with the same include paths and heap shim as
+// a real run, so the editor shows clang's own errors and warnings for real C.
+export async function checkNative(req: NativeRunRequest): Promise<NativeCheckResult> {
+  const { clang } = await tools();
+  if (clang === null) return { ok: false, message: 'clang was not found on this computer.' };
+  const mainPath = safePath(req.main.path);
+  if (mainPath === null) return { ok: false, message: `Bad file path "${req.main.path}"` };
+  const work = await realpath(await mkdtemp(path.join(tmpdir(), 'boobug-check-')));
+  try {
+    for (const f of [...req.files, req.main]) {
+      const p = safePath(f.path);
+      if (p === null) continue;
+      await mkdir(path.join(work, 'src', path.dirname(p)), { recursive: true });
+      await writeFile(path.join(work, 'src', p), f.text);
+    }
+    await writeFile(path.join(work, 'boobug_hooks.h'), HOOKS_H);
+    const srcRoot = path.join(work, 'src');
+    const src = path.join(srcRoot, mainPath);
+    const args = [
+      '-fsyntax-only', '-fno-color-diagnostics', '-Wall',
+      '-iquote', srcRoot, '-iquote', path.dirname(src),
+      '-include', path.join(work, 'boobug_hooks.h'), src,
+    ];
+    let stderr = '';
+    try {
+      stderr = (await exec('clang', args, { cwd: work, timeout: 15_000, maxBuffer: 4 * 2 ** 20 })).stderr;
+    } catch (error) {
+      const e = error as { stderr?: string; message: string };
+      if (e.stderr === undefined) return { ok: false, message: e.message };
+      stderr = e.stderr;
+    }
+    return { ok: true, diagnostics: parseProjectDiagnostics(stderr, srcRoot) };
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
 }
 
 export async function runNative(req: NativeRunRequest): Promise<NativeRunResult> {

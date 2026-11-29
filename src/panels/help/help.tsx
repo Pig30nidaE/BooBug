@@ -11,6 +11,18 @@ interface HelpModalProps {
   onClose(): void;
 }
 
+function UnsupportedChips() {
+  return (
+    <div className="help-chips">
+      {UNSUPPORTED_FEATURES.map((f) => (
+        <span key={f.keyword} className="help-chip" title={f.label.replace(/`/g, '')}>
+          <code>{f.keyword}</code>
+        </span>
+      ))}
+    </div>
+  );
+}
+
 export function HelpModal({ nativeAvailable, onClose }: HelpModalProps) {
   const closeBtn = useRef<HTMLButtonElement>(null);
 
@@ -120,14 +132,24 @@ export function HelpModal({ nativeAvailable, onClose }: HelpModalProps) {
           </section>
 
           <section className="help-section">
-            <h3>Unsupported in Built-in Interpreter</h3>
-            <div className="help-chips">
-              {UNSUPPORTED_FEATURES.map((f) => (
-                <span key={f.keyword} className="help-chip" title={f.label.replace(/`/g, '')}>
-                  <code>{f.keyword}</code>
-                </span>
-              ))}
-            </div>
+            <h3>Only without clang + lldb-dap</h3>
+            {nativeAvailable ? (
+              <details>
+                <summary>
+                  The bridge is connected, so every C feature below runs on clang + lldb-dap. These
+                  limits only apply to the built-in interpreter, used when the bridge is missing.
+                </summary>
+                <UnsupportedChips />
+              </details>
+            ) : (
+              <>
+                <p>
+                  The built-in interpreter cannot run these. Install clang and lldb-dap and use{' '}
+                  <code>pnpm dev</code> to run full C.
+                </p>
+                <UnsupportedChips />
+              </>
+            )}
           </section>
         </div>
       </div>

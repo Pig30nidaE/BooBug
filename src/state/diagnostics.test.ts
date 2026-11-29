@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { computeDiagnostics, maskLine } from './diagnostics.ts';
+import { computeDiagnostics, interpreterAccepts, maskLine } from './diagnostics.ts';
 import { UNSUPPORTED_FEATURES } from './supported-features.ts';
 
 const OK = 'int main() {\n  int x = 1;\n  return x;\n}\n';
@@ -77,4 +77,12 @@ test('typical C (printf strings, &, &&) gets a readable reason on the failing li
   assert.equal(errors.length, 1);
   assert.equal(errors[0].line, 5);
   assert.match(errors[0].message, /`&&` and `\|\|` are not supported yet/);
+});
+
+test('the interpreter accepts its own subset and refuses real C such as argv[1]', () => {
+  assert.equal(interpreterAccepts('int main() {\n  int a = 1;\n  return a;\n}\n'), true);
+  assert.equal(
+    interpreterAccepts('int main(int argc, char **argv) {\n  if (argc >= 2) return argv[1][0];\n  return 0;\n}\n'),
+    false,
+  );
 });
