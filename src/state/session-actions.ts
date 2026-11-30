@@ -1,10 +1,11 @@
-import { acceptedSource } from './source-history.ts';
 // Actions that change the run state. Panels call these instead of session.ts.
 import type { Snapshot } from '../interp/types.ts';
 import { peekNextLine } from '../interp/interpreter.ts';
 import { type RewindBench, runRewindBench } from './bench.ts';
 import { type LineEdit, mapBreakpoints, toggleBreakpoint } from './breakpoints.ts';
 import { type Controller, createController, type Session } from './session.ts';
+import { describeExecutionBeat } from './manor-execution.ts';
+import { acceptedSource } from './source-history.ts';
 import {
   checkDelete,
   checkRename,
@@ -34,10 +35,12 @@ import {
 } from './files/local-sources.ts';
 import {
   applyNativeResult,
+  captureNativeSources,
   entryFileFor,
   markNativeRunning,
   type NativeRunner,
   nativeRequest,
+  projectRevision,
   wantsNative,
 } from './native/native-run.ts';
 import type { Store } from './store.ts';
@@ -68,6 +71,8 @@ export interface SessionActions {
   toggleDebugView(): void;
   // Runs one statement; enters a user function call if the next statement is a call.
   stepIn(): void;
+  // Moves through unchanged observations without discarding any recorded snapshots.
+  nextChange(): void;
   // Runs until the next statement at the same or shallower call depth (or a breakpoint).
   stepOver(): void;
   // Runs until the current function returns to its caller (or a breakpoint / end).
@@ -231,6 +236,26 @@ export function stepOutSession(
   return cur;
 }
 
+export function nextChangeSession(
+  ctrl: Controller,
+  session: Session,
+  hasBreakpoint: (snapshot: Snapshot, line: number) => boolean,
+): Session {
+  let current = session;
+  while (isRunning(current)) {
+    const previous = current.log[current.selected];
+    const next = current.selected < current.log.length - 1
+      ? ctrl.select(current, current.selected + 1) : ctrl.advance(current);
+    if (next === current) break;
+    current = next;
+    const snapshot = current.log[current.selected];
+    if (snapshot.status !== 'running' || atBreakpoint(current, hasBreakpoint)) break;
+    const beat = describeExecutionBeat(previous, snapshot, current.program);
+    if (beat !== null && (beat.kind !== 'line' || beat.changes.length > 0)) break;
+  }
+  return current;
+}
+
 export function openFile(state: WorkspaceState): WorkspaceFile | null {
   return state.files.find((f) => f.id === state.openFileId) ?? null;
 }
@@ -242,8 +267,21 @@ export function activeDebugSession(state: WorkspaceState): Session | null {
   return state.parked.get(state.debugFileId)?.session ?? null;
 }
 
+function openFileUsesNative(state: WorkspaceState): boolean {
+  if (state.session?.native) return true;
+  const debug = activeDebugSession(state);
+  return debug?.native === true &&
+    debug.sourceFiles?.some(source => source.fileId === state.openFileId) === true;
+}
+
 function withSession(state: WorkspaceState, session: Session): WorkspaceState {
   return { ...state, session, sourceError: null };
+}
+
+// Forget an obsolete response. The bridge's native process may still finish its recording.
+function withoutPendingNative(state: WorkspaceState): WorkspaceState {
+  return state.native.status === 'running'
+    ? { ...state, native: { ...state.native, status: 'idle', message: null } } : state;
 }
 
 export function createSessionActions(
@@ -253,13 +291,18 @@ export function createSessionActions(
   disk: DiskBridge | null = null,
   nativeRunner: NativeRunner | null = null,
 ): SessionActions {
+  let latestNativeRequest = 0;
   async function runNative(): Promise<void> {
     if (nativeRunner === null) return;
     const state = target.getState();
     const active = state.files.find((f) => f.id === state.openFileId);
-    if (active === undefined || active.kind !== 'c' || !state.native.available) return;
+    if (active === undefined || !state.native.available) return;
     const entry = entryFileFor(state, active);
+    if (entry.kind !== 'c') return;
+    const sources = captureNativeSources(state, entry);
     const request = nativeRequest(state, active);
+    const revision = projectRevision(state, active);
+    const requestId = ++latestNativeRequest;
     target.update((s) => markNativeRunning(s, active));
     let result: Awaited<ReturnType<NativeRunner['run']>>;
     try {
@@ -267,7 +310,15 @@ export function createSessionActions(
     } catch (error) {
       result = { ok: false, stage: 'bridge', message: error instanceof Error ? error.message : String(error) };
     }
-    target.update((s) => applyNativeResult(s, active, entry.text, result));
+    target.update((s) => {
+      if (requestId !== latestNativeRequest) return s;
+      const currentFile = s.files.find(file => file.id === active.id);
+      if (currentFile === undefined || projectRevision(s, currentFile) !== revision) {
+        return { ...s, native: { ...s.native, status: 'failed',
+          message: 'Source changed during recording. Apply again to record this draft.' } };
+      }
+      return applyNativeResult(s, active, entry, result, sources);
+    });
   }
 
   function focusDebugFile(state: WorkspaceState): WorkspaceState {
@@ -315,7 +366,9 @@ export function createSessionActions(
       const current = target.getState();
       const file = openFile(current);
       if (file === null || file.kind !== 'c') return;
-      target.update((state) => {
+      latestNativeRequest++;
+      target.update((raw) => {
+        const state = withoutPendingNative(raw);
         const active = openFile(state);
         if (active === null || active.kind !== 'c') return state;
         const created = ctrl.createSession(active.text);
@@ -334,11 +387,13 @@ export function createSessionActions(
       if (wantsNative(target.getState())) void runNative();
     },
     stopDebug() {
-      target.update((state) =>
-        state.mode === 'edit' && state.debugFileId === null
+      latestNativeRequest++;
+      target.update((raw) => {
+        const state = withoutPendingNative(raw);
+        return state.mode === 'edit' && state.debugFileId === null
           ? state
-          : { ...state, mode: 'edit', debugView: 'play', debugFileId: null },
-      );
+          : { ...state, mode: 'edit', debugView: 'play', debugFileId: null };
+      });
     },
     setDebugView(view) {
       target.update((state) => (state.debugView === view ? state : { ...state, debugView: view }));
@@ -350,6 +405,16 @@ export function createSessionActions(
       }));
     },
     stepIn: () => onSession((s) => ctrl.advance(s)),
+    nextChange() {
+      target.update((raw) => {
+        const state = focusDebugFile(raw);
+        if (state.session === null) return state;
+        const next = nextChangeSession(ctrl, state.session, (snap, line) =>
+          breakpointsForSnapshot(state, snap).has(line),
+        );
+        return next === state.session && state === raw ? raw : { ...state, session: next };
+      });
+    },
     stepOver() {
       target.update((raw) => {
         const state = focusDebugFile(raw);
@@ -407,11 +472,13 @@ export function createSessionActions(
       });
     },
     reset() {
-      if (target.getState().session?.native) {
+      latestNativeRequest++;
+      if (openFileUsesNative(target.getState())) {
         void runNative();
         return;
       }
-      target.update((state) => {
+      target.update((raw) => {
+        const state = withoutPendingNative(raw);
         const file = openFile(state);
         if (file === null) return state;
         const result =
@@ -426,11 +493,13 @@ export function createSessionActions(
       if (wantsNative(target.getState())) void runNative();
     },
     resumeWithEdits() {
-      if (target.getState().session?.native) {
+      latestNativeRequest++;
+      if (openFileUsesNative(target.getState())) {
         void runNative();
         return;
       }
-      target.update((state) => {
+      target.update((raw) => {
+        const state = withoutPendingNative(raw);
         const file = openFile(state);
         if (file === null) return state;
         if (state.session === null) {

@@ -1,5 +1,6 @@
 // Running the open file on the native bridge: building the request and applying the result.
 import type { Diagnostic, WorkspaceFile, WorkspaceState } from '../types.ts';
+import type { RecordedSource } from '../session.ts';
 import type { NativeDiagnostic, NativeRunRequest, NativeRunResult } from './protocol.ts';
 import { nativeSession } from './to-session.ts';
 
@@ -14,15 +15,21 @@ export function projectPath(file: WorkspaceFile): string {
   return file.path ?? file.name;
 }
 
-// For a folder project, if the active .c file has no main(), pick the folder's entry file
-// (preferring main.c or any sibling .c that defines main()) so Start Debug works from any tab.
+// Header tabs share the project entry, including when an edited entry cannot compile yet.
+// For another .c tab, prefer main.c or a sibling .c that defines main().
 export function entryFileFor(state: WorkspaceState, file: WorkspaceFile): WorkspaceFile {
-  if (!file.origin.startsWith('folder:') || DEFINES_MAIN.test(file.text)) return file;
+  if (!file.origin.startsWith('folder:') || file.kind === 'c' && DEFINES_MAIN.test(file.text)) {
+    return file;
+  }
   const siblings = state.files.filter(
     (f) => f.origin === file.origin && f.kind === 'c' && f.id !== file.id,
   );
   const byMain = siblings.filter((f) => DEFINES_MAIN.test(f.text));
-  if (byMain.length === 0) return file;
+  if (byMain.length === 0) {
+    if (file.kind === 'c') return file;
+    return siblings.find(f => f.id === state.debugFileId) ??
+      siblings.find(f => f.name === 'main.c') ?? siblings[0] ?? file;
+  }
   return byMain.find((f) => f.name === 'main.c') ?? byMain[0];
 }
 
@@ -38,6 +45,19 @@ export function nativeRequest(state: WorkspaceState, file: WorkspaceFile): Nativ
     files: siblings.map((f) => ({ path: f.path as string, text: f.text })),
     stdin: '',
   };
+}
+
+// Includes every source/header sent to the bridge, not just the editor's active file.
+export function projectRevision(state: WorkspaceState, file: WorkspaceFile): string {
+  return JSON.stringify(nativeRequest(state, file));
+}
+
+export function captureNativeSources(
+  state: WorkspaceState, entry: WorkspaceFile
+): readonly RecordedSource[] {
+  return state.files.filter(file => file.id === entry.id ||
+    entry.origin.startsWith('folder:') && file.origin === entry.origin && file.path !== undefined)
+    .map(file => ({ fileId: file.id, path: projectPath(file), text: file.text }));
 }
 
 // clang columns are 1-based and name one spot; underline the word that starts there.
@@ -88,9 +108,11 @@ export function markNativeRunning(state: WorkspaceState, file: WorkspaceFile): W
 export function applyNativeResult(
   state: WorkspaceState,
   file: WorkspaceFile,
-  text: string,
+  entry: WorkspaceFile,
   result: NativeRunResult,
+  sources: readonly RecordedSource[],
 ): WorkspaceState {
+  const text = entry.text;
   const filesByPath = new Map<string, string>();
   for (const f of state.files) {
     if (f.origin === file.origin) {
@@ -104,12 +126,15 @@ export function applyNativeResult(
     const first = diagnostics.find((d) => d.severity === 'error');
     const native = { ...state.native, status: 'failed' as const, fileId: file.id, message: 'Compile failed', diagnostics };
     if (!active) return { ...state, native };
+    const parkedTrace = state.debugFileId === null ? undefined
+      : state.parked.get(state.debugFileId)?.session;
+    const hasTrace = state.session !== null ||
+      parkedTrace !== undefined && parkedTrace !== null;
     return {
       ...state,
       native,
-      mode: 'edit',
-      debugFileId: null,
-      session: null,
+      mode: hasTrace ? state.mode : 'edit',
+      debugFileId: hasTrace ? state.debugFileId : null,
       sourceError: {
         ...(first?.file === undefined ? {} : { file: first.file }),
         line: first?.line ?? 1,
@@ -128,13 +153,27 @@ export function applyNativeResult(
     diagnostics: compilerDiagnostics(text, result.warnings, filesByPath),
   };
   if (!active) return { ...state, native };
+  const session = { ...nativeSession(text, projectPath(entry), result),
+    entryFileId: entry.id, sourceFiles: sources };
+  if (file.id !== entry.id) {
+    const parked = new Map(state.parked);
+    const previous = parked.get(entry.id);
+    parked.set(entry.id, { session, sourceError: null,
+      breakpoints: previous?.breakpoints ?? new Set<number>(),
+      cursor: previous?.cursor ?? { line: 1, selection: null }, output: previous?.output ?? [],
+    });
+    return { ...state, native, mode: 'debug', debugView: 'play', debugFileId: entry.id,
+      sourceError: null, parked,
+      openTabs: state.openTabs.includes(entry.id) ? state.openTabs : [...state.openTabs, entry.id],
+    };
+  }
   return {
     ...state,
     native,
     mode: 'debug',
     debugView: 'play',
-    debugFileId: file.id,
-    session: nativeSession(text, projectPath(file), result),
+    debugFileId: entry.id,
+    session,
     sourceError: null,
   };
 }
