@@ -6,6 +6,14 @@ import type { ManorAssets, Model, Size } from './manor-models.ts';
 import { ROOM_PURPOSE_LABELS } from '../state/manor-rooms.ts';
 import type { RoomPurpose } from '../state/manor-rooms.ts';
 
+const WORK_AREAS: Record<RoomPurpose, readonly [string, string, string]> = {
+  entry: ['INPUT', 'RESULT', 'VARIABLES & CALLS'],
+  memory: ['SIZE', 'RETURN', 'ALLOCATE STORAGE'],
+  control: ['CONDITION', 'RETURN', 'COMPARE & CHANGE'],
+  output: ['VALUE', 'RETURN', 'WRITE OUTPUT'],
+  study: ['INPUT', 'RETURN', 'EDIT FUNCTION'],
+};
+
 export interface Door {
   room: Room;
   panel: Object3D;
@@ -133,10 +141,13 @@ export function buildManor(
     roomSign.scale.set(2.5, 0.625, 1);
     group.add(roomSign);
     signs.push(roomSign);
-    for (const [label, sx, sz] of [['INPUT', -2.6, -2.7], ['RETURN', 2.6, -2.7], ['WORK', 0, -8.9]] as const) {
+    const [inputArea, returnArea, workArea] = WORK_AREAS[purpose];
+    for (const [label, sx, sz] of [
+      [inputArea, -2.6, -2.7], [returnArea, 2.6, -2.7], [workArea, 0, -8.9]
+    ] as const) {
       const marker = manorSign(label, true);
       marker.position.set(sx, 0.24, sz);
-      marker.scale.set(1.6, 0.4, 1);
+      marker.scale.set(sz < -8 ? 2.6 : 1.6, sz < -8 ? 0.65 : 0.4, 1);
       group.add(marker);
       signs.push(marker);
       place(group, 'medallion', sx, 0.006, sz, [0.9, 0.02, 0.9]);
