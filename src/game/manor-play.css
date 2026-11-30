@@ -274,6 +274,17 @@
 }
 .manor-plot-pages { position: absolute; left: 18px; bottom: 60px; font-size: 11px; }
 .manor-loading { position: absolute; inset: 42% 0 auto; text-align: center; }
+.manor-loading[role='alert'] {
+  inset: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  color: #f4e1bf;
+  background: #211d30;
+}
 .manor-camera {
   position: absolute;
   bottom: 60px;
@@ -516,7 +527,3 @@
 .manor-play:has(.manor-floor-plan) .manor-wardrobe-toggle { visibility: hidden; }
 .manor-stage:has(.manor-play[data-wardrobe='true']) > .inspector,
 .manor-map-frame:has(.manor-play[data-wardrobe='true']) .toast { visibility: hidden; }
-.wardrobe-storage-note {
-  position: absolute; bottom: 12px; left: 12px; max-width: 220px;
-  color: #f1dfc2; background: #292332; padding: 8px; font: 12px/1.4 system-ui;
-}

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { Box3, Group, Mesh, PointLight, Quaternion, Vector3 } from 'three';
+import { Box3, Group, Mesh, PointLight, Quaternion, Raycaster, Vector3 } from 'three';
 import type { BufferAttribute, InterleavedBufferAttribute, Object3D } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import { DEFAULT_CHARACTER_STYLE } from '../state/character-style.ts';
+import { DEFAULT_CHARACTER_STYLE, PLAGUE_DOCTOR_STYLE } from '../state/character-style.ts';
 import type { CharacterStyle } from '../state/character-style.ts';
 import { CharacterMotion } from './character-motion.ts';
 import { ExplorerCostume } from './character-costume.ts';
@@ -261,6 +261,126 @@ test('installed gaits keep attachments finite and lantern upright', async () => 
           }
         }
       }
+    }
+  } finally { actor.motion.dispose(); }
+});
+
+
+test('plague doctor mask, hat and physician coat are independent parts', async () => {
+  const actor = await fixture();
+  try {
+    actor.costume.setStyle(PLAGUE_DOCTOR_STYLE);
+    const mask = namedObject(actor.root, 'physician-mask');
+    const brim = namedObject(actor.root, 'physician-wide-brim');
+    const topHat = namedObject(actor.root, 'physician-top-hat');
+    const coat = namedObject(actor.root, 'physician-coat-part');
+    const keeperCoat = namedObject(actor.root, 'keeper-coat-part');
+    assert(visible(mask) && visible(brim) && visible(coat));
+    assert(!visible(topHat) && !visible(keeperCoat));
+    actor.costume.setStyle({ ...PLAGUE_DOCTOR_STYLE, mask: 'none', hat: 'top-hat' });
+    assert(!visible(mask) && !visible(brim) && visible(topHat) && visible(coat));
+    actor.costume.setStyle({ ...PLAGUE_DOCTOR_STYLE, coat: 'keeper' });
+    assert(visible(mask) && visible(brim) && !visible(coat) && visible(keeperCoat));
+    actor.costume.setStyle(DEFAULT_CHARACTER_STYLE);
+    assert(!visible(mask) && !visible(brim) && !visible(topHat) && !visible(coat));
+  } finally { actor.motion.dispose(); }
+});
+
+test('doctor choices reuse meshes and preserve skin independently from cloth dye', async () => {
+  const actor = await fixture();
+  const other = await fixture();
+  try {
+    const body = namedMesh(actor.rig, 'Superhero_Female');
+    const positions = body.geometry.getAttribute('position');
+    const colors = body.geometry.getAttribute('color');
+    const originalOther = values(namedMesh(other.rig, 'Superhero_Female')
+      .geometry.getAttribute('color'));
+    const objects = new Set<Object3D>();
+    actor.root.traverse(object => objects.add(object));
+    actor.costume.setStyle({ ...PLAGUE_DOCTOR_STYLE, skin: 'umber' });
+    const skinColors = values(colors);
+    actor.costume.setStyle({ ...PLAGUE_DOCTOR_STYLE, skin: 'umber', palette: 'wine' });
+    let faceVertices = 0;
+    for (let index = 0; index < positions.count; index++) {
+      if (positions.getY(index) < 1.6 || Math.abs(positions.getX(index)) > 0.08) continue;
+      faceVertices++;
+      assert.equal(colors.getX(index), skinColors[index * 3]);
+      assert.equal(colors.getY(index), skinColors[index * 3 + 1]);
+      assert.equal(colors.getZ(index), skinColors[index * 3 + 2]);
+    }
+    assert(faceVertices > 0);
+    actor.costume.setStyle({ ...PLAGUE_DOCTOR_STYLE, skin: 'porcelain' });
+    assert.notDeepEqual(values(colors), skinColors);
+    for (let index = 0; index < 100; index++) {
+      actor.costume.setStyle(index % 2 === 0 ? DEFAULT_CHARACTER_STYLE : PLAGUE_DOCTOR_STYLE);
+    }
+    const after = new Set<Object3D>();
+    actor.root.traverse(object => after.add(object));
+    assert.deepEqual(after, objects, 'Selection must not allocate new scene parts');
+    assert.deepEqual(values(namedMesh(other.rig, 'Superhero_Female')
+      .geometry.getAttribute('color')), originalOther);
+  } finally {
+    actor.motion.dispose();
+    other.motion.dispose();
+  }
+});
+
+test('real doctor gait keeps mask on the head and its beak points forward', async () => {
+  const actor = await fixture();
+  const guide = await fixture(true);
+  try {
+    actor.costume.setStyle(PLAGUE_DOCTOR_STYLE);
+    guide.costume.setStyle(PLAGUE_DOCTOR_STYLE);
+    const beak = namedMesh(actor.root, 'physician-beak');
+    const guideBeak = namedMesh(guide.root, 'physician-beak');
+    assert(!Array.isArray(beak.material) && !Array.isArray(guideBeak.material));
+    assert('color' in beak.material && 'color' in guideBeak.material);
+    assert.notDeepEqual(beak.material.color, guideBeak.material.color);
+    const position = beak.geometry.getAttribute('position');
+    const normal = beak.geometry.getAttribute('normal');
+    assert(normal.getY(0) > 0, 'Beak surface normals face outwards');
+    assert(position.getZ(position.count - 1) > 0.3, 'The hooked beak remains a clear silhouette');
+    const mask = namedObject(actor.root, 'physician-mask');
+    const original = mask.matrix.toArray();
+    const head = namedObject(actor.root, 'Head');
+    assert.equal(mask.parent, head);
+    for (const gait of ['walk', 'run'] as const) {
+      actor.motion.play(gait);
+      const speed = gait === 'walk' ? 1.28 : 4.15;
+      for (let frame = 0; frame < 90; frame++) {
+        actor.motion.animate(1 / 60, speed);
+        actor.costume.update(1 / 60, speed, 0, false, false);
+        actor.root.updateMatrixWorld(true);
+        actor.root.traverseVisible(part => {
+          assert(part.matrixWorld.elements.every(Number.isFinite));
+        });
+        assert.deepEqual(mask.matrix.toArray(), original);
+      }
+    }
+  } finally {
+    actor.motion.dispose();
+    guide.motion.dispose();
+  }
+});
+
+
+test('physician shell covers the real cheeks from front and side views', async () => {
+  const actor = await fixture();
+  try {
+    actor.costume.setStyle(PLAGUE_DOCTOR_STYLE);
+    actor.root.updateMatrixWorld(true);
+    const body = namedMesh(actor.root, 'Superhero_Female');
+    const shell = namedMesh(actor.root, 'physician-face-shell');
+    const probes = [
+      { origin: new Vector3(0.065, 1.43, 2), direction: new Vector3(0, 0, -1) },
+      { origin: new Vector3(-0.065, 1.43, 2), direction: new Vector3(0, 0, -1) },
+      { origin: new Vector3(2, 1.43, 0.04), direction: new Vector3(-1, 0, 0) },
+      { origin: new Vector3(-2, 1.43, 0.04), direction: new Vector3(1, 0, 0) },
+    ];
+    for (const probe of probes) {
+      const ray = new Raycaster(probe.origin, probe.direction);
+      const hits = ray.intersectObjects([body, shell]);
+      assert.equal(hits[0]?.object, shell, 'The mask must sit outside the real cheek');
     }
   } finally { actor.motion.dispose(); }
 });

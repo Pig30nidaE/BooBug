@@ -15,8 +15,9 @@ export class ManorActor {
   private readonly effects: CharacterEffects;
   private requested: CharacterMotionName | undefined;
   private reduced = false;
+  private floating = false;
 
-  constructor(assets: ManorAssets, scene: Scene, resident: boolean) {
+  constructor(assets: Pick<ManorAssets, 'explorer' | 'clips'>, scene: Scene, resident: boolean) {
     const rig = clone(assets.explorer);
     const box = new Box3().setFromObject(rig);
     const scale = 1.57 / (box.max.y - box.min.y);
@@ -39,7 +40,12 @@ export class ManorActor {
 
   get currentMotion(): CharacterMotionName { return this.motion.currentMotion; }
 
-  setStyle(style: CharacterStyle): void { this.costume.setStyle(style); }
+  setStyle(style: CharacterStyle): void {
+    const floating = style.character === 'ghost-keeper';
+    if (floating !== this.floating) this.effects.clear();
+    this.floating = floating;
+    this.costume.setStyle(style);
+  }
 
   play(motion: CharacterMotionName, duration?: number): void {
     if (this.requested !== motion || duration !== undefined) {
@@ -53,7 +59,7 @@ export class ManorActor {
 
   animate(dt: number, speed: number, reduced = false, preview = false): boolean {
     this.reduced = reduced;
-    const contact = this.motion.animate(dt, speed, reduced);
+    const contact = this.motion.animate(dt, speed, reduced) && !this.floating;
     const name = this.motion.currentMotion;
     const acting = name !== 'walk' && name !== 'run' && name !== 'residentWalk' &&
       name !== 'idle' && name !== 'resident';

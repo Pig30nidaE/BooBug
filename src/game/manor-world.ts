@@ -1,3 +1,5 @@
+import { wardrobeFrustum } from './wardrobe-camera.ts';
+import type { WardrobeViewport } from './wardrobe-camera.ts';
 import {
   ACESFilmicToneMapping, BufferGeometry, Color, DirectionalLight, Float32BufferAttribute,
   FogExp2, Group, HemisphereLight, MathUtils, OrthographicCamera, PCFShadowMap, PointLight,
@@ -135,8 +137,10 @@ export class ManorWorld {
   private readonly dressingStage = new Group();
   private readonly hiddenInStudio: Object3D[] = [];
   private readonly studioVisibility: boolean[] = [];
+  private studioViewport: WardrobeViewport | null = null;
   private studio: {
     yaw: number; pitch: number; orbitZoom: number; preview: CharacterPreview;
+    lighting: 'studio' | 'manor'; scale: 'close' | 'game';
   } | null = null;
   private readonly explorerMotor: Motor = { speed: 0, x: 0, z: 1 };
   private readonly residentMotor: Motor = { speed: 0, x: 0, z: 1 };
@@ -333,7 +337,7 @@ export class ManorWorld {
     if (open) {
       this.studio = {
         yaw: this.desiredYaw, pitch: this.desiredPitch,
-        orbitZoom: this.orbitZoom, preview: 'idle',
+        orbitZoom: this.orbitZoom, preview: 'idle', lighting: 'studio', scale: 'close',
       };
       this.paused = true;
       this.desiredYaw = this.player.object.rotation.y + 0.35;
@@ -349,6 +353,28 @@ export class ManorWorld {
       this.paused = true;
       this.player.resetPresentation();
     }
+    this.fit();
+  }
+
+  setWardrobeViewport(viewport: WardrobeViewport | null): void {
+    this.studioViewport = viewport;
+    this.fit();
+  }
+
+  zoomCharacter(delta: number): void {
+    if (!this.studio) return;
+    this.orbitZoom = MathUtils.clamp(this.orbitZoom + delta, 0.62, 1.75);
+    this.fit();
+  }
+
+  setWardrobeLighting(mode: 'studio' | 'manor'): void {
+    if (this.studio) this.studio.lighting = mode;
+  }
+
+  setWardrobeScale(mode: 'close' | 'game'): void {
+    if (!this.studio) return;
+    this.studio.scale = mode;
+    this.orbitZoom = 1;
     this.fit();
   }
 
@@ -711,13 +737,14 @@ export class ManorWorld {
   private fit(): void {
     this.width = Math.max(1, this.host.clientWidth);
     this.height = Math.max(1, this.host.clientHeight);
-    const half = this.studio ? 1.28 / this.orbitZoom : 5.15 / (this.zoom * this.orbitZoom);
+    const half = 5.15 / (this.zoom * this.orbitZoom);
     const span = half * this.width / this.height;
-    const offset = this.studio ? Math.min(310, this.width * 0.43) / this.width * span : 0;
-    Object.assign(this.camera, {
-      left: -span + offset, right: span + offset,
-      top: half, bottom: -half, near: 0.1, far: 70,
-    });
+    Object.assign(this.camera, this.studio
+      ? wardrobeFrustum(this.width, this.height, this.studioViewport, this.orbitZoom,
+        this.studio.scale === 'game' ? 5.15 / (this.zoom * this.studio.orbitZoom) : undefined)
+      : { left: -span, right: span, top: half, bottom: -half });
+    this.camera.near = 0.1;
+    this.camera.far = 70;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(this.width, this.height, false);
   }
@@ -1078,6 +1105,8 @@ export class ManorWorld {
     this.host.dataset.characterMotion = this.player.currentMotion;
     this.host.dataset.guideMotion = this.resident.currentMotion;
     this.host.dataset.wardrobe = String(this.studio !== null);
+    this.host.dataset.wardrobeLighting = this.studio?.lighting ?? '';
+    this.host.dataset.wardrobeScale = this.studio?.scale ?? '';
     if (this.studio) {
       this.renderWardrobe();
     } else {
@@ -1099,6 +1128,18 @@ export class ManorWorld {
     }
     const background = this.scene.background;
     const fog = this.scene.fog;
+    const skyIntensity = this.sky.intensity;
+    const skyColor = this.sky.color.getHex();
+    const groundColor = this.sky.groundColor.getHex();
+    const moonIntensity = this.moon.intensity;
+    const moonColor = this.moon.color.getHex();
+    if (this.studio?.lighting === 'studio') {
+      this.sky.intensity = 2.8;
+      this.sky.color.setHex(0xd4d7ef);
+      this.sky.groundColor.setHex(0x51414a);
+      this.moon.intensity = 2.6;
+      this.moon.color.setHex(0xf1dcca);
+    }
     this.scene.background = STUDIO_BACKGROUND;
     this.scene.fog = null;
     this.dressingStage.position.copy(this.player.object.position);
@@ -1107,6 +1148,11 @@ export class ManorWorld {
     this.dressingStage.visible = false;
     this.scene.background = background;
     this.scene.fog = fog;
+    this.sky.intensity = skyIntensity;
+    this.sky.color.setHex(skyColor);
+    this.sky.groundColor.setHex(groundColor);
+    this.moon.intensity = moonIntensity;
+    this.moon.color.setHex(moonColor);
     for (let i = 0; i < this.hiddenInStudio.length; i++) {
       this.hiddenInStudio[i].visible = this.studioVisibility[i];
     }
