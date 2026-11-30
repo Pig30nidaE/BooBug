@@ -63,6 +63,7 @@ Phaser 4 + CodeMirror 6 + React + Vite + TypeScript 해석기로 만들고, pnpm
 | 브리지 실행에서 이어서 실행 | 지금은 Resume with edits가 처음부터 다시 컴파일하고 실행한다. 고친 곳부터 이어 가는 방법은 미정 |
 | 브리지 배포 | 브리지는 Vite 개발 서버 플러그인이라 `pnpm build` 결과물에는 없다. 정적 배포에서 실제 C를 돌릴 방법은 미정 |
 | 해석기 C 범위 확장 | 하지 않음(2026-11-29). C는 clang이 돌린다. `interpreter-pointers` spec은 만들지 않는다 |
+| 저택에서 코드 고치기(핫바 넣기, Space 지우기)의 확정 단계 | 지금은 미리보기 없이 바로 에디터 텍스트를 바꾼다. 핵심 원칙 2(패치는 미리보기 → 확정)와 맞출지 정해야 한다 (`manor-flow` 10.6) |
 | 런타임 행동(free, kill, reap, close)을 해석기 상태에 적용하는 방법 | 미정 |
 | 좀비 프로세스·교착 상태 예제에 필요한 `fork`, 스레드 | 범위 밖. 나중에 정함 |
 | Kiro 훅 | `post-task-verify`, `examples-regression`, `biome-on-save`(새 구조 `src`·`scripts`, `.tsx` 포함으로 수정함), `kiro-usage-log`, `ui-english-check`를 `.kiro/hooks/`에 만들었다. 프롬프트 훅 둘은 실제 발동을 아직 확인하지 못했다 |

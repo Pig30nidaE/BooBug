@@ -17,7 +17,7 @@ A game that moves through code. First language: **C**.
 |---|---|---|
 | Editor → Run | Edit code, then **Resume with edits** | The history up to the first changed statement is kept and the new code continues from there. If it cannot continue, it restarts from the beginning |
 | Run → Game | **Step**, **Run to end**, timeline | The editor (next-line highlight), inspector, timeline and map (inhabitant, graves, ghosts) all read the same run history |
-| Game → Editor | Pick a room and confirm a patch | Planned |
+| Game → Editor | In the manor, aim at a statement and insert with hotbar 1–6 (`if` with `else if`/`else`; `if` and `while` can wrap the next N statements) or delete with Delete / Backspace; Ctrl/Cmd+Z undoes | The editor text changes at once. Preview then confirm is planned |
 | Game → Run | An in-map action that changes only the current state | Planned |
 
 ```mermaid
