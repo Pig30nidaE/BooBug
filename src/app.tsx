@@ -16,6 +16,8 @@ import { CloseDialog } from './panels/editor/close-dialog.tsx';
 import { ConsolePanel } from './panels/console/console.tsx';
 import { Editor, type EditorStatus } from './panels/editor/editor.tsx';
 import { EditorTabs, isTabDrag } from './panels/editor/editor-tabs.tsx';
+import { CodingWorkbench } from './panels/editor/coding-workbench.tsx';
+import type { PlaybackRate } from './state/manor-presentation.ts';
 import { HelpModal } from './panels/help/help.tsx';
 import {
   downloadText,
@@ -57,6 +59,7 @@ import {
   symbolByRoom,
 } from './state/project.ts';
 import { activeDebugSession, atWorkspaceBreakpoint, openFile } from './state/session-actions.ts';
+import { acceptedSource, hasUnappliedEdits } from './state/source-history.ts';
 import type { Diagnostic, WorkspaceFile, WorkspaceState } from './state/types.ts';
 import type { Snapshot, SourceError } from './interp/types.ts';
 import type { ValueView } from './panels/editor/decorations/value-widgets.ts';
@@ -525,13 +528,16 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     selection: { kind: 'history' } | { kind: 'advance'; steps: number };
   } | null>(null);
   const [animating, setAnimating] = useState(false);
+  const [playbackRate, setPlaybackRate] = useState<PlaybackRate>(1);
+  const [coding, setCoding] = useState<{
+    fileId: string; room: string; name?: string; baseline: string;
+  } | null>(null);
   const [muted, setMuted] = useState(true);
   const [watch, setWatch] = useState<ManorWatch | null>(null);
   const manorHandle = useRef<ManorPlayHandle | null>(null);
   const project = useMemo(() => buildProjectIndex(state, file), [state.files, state.folders, file]);
   const projectRef = useRef(project);
   const purposes = useMemo(() => projectRoomPurposes(project, state.files), [project, state.files]);
-  projectRef.current = project;
   const orderedRooms = useMemo(() => orderProjectRooms(project, state.files), [project, state.files]);
   const rooms = useMemo(() => {
     if (project.isFolder || !isDebug) return orderedRooms;
@@ -540,6 +546,13 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     }
     return orderedRooms;
   }, [project, orderedRooms, isDebug, session]);
+  // A draft may be incomplete. Keep the accepted run's world until Apply succeeds.
+  const acceptedWorld = useRef({ program: session?.program, project, rooms, purposes });
+  if (!isDebug || acceptedWorld.current.program !== session?.program) {
+    acceptedWorld.current = { program: session?.program, project, rooms, purposes };
+  }
+  const world = acceptedWorld.current;
+  projectRef.current = world.project;
   // The function room that holds the editor caret, so moving the caret walks the manor character.
   const cursorRoom = useMemo(
     () => symbolAtCursor(project, file.id, state.cursor.line)?.room ?? null,
@@ -576,11 +589,11 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
       lastFollowedStep.current = null;
       return;
     }
-    if (lastFollowedStep.current === session.selected) return;
+    if (coding !== null || lastFollowedStep.current === session.selected) return;
     lastFollowedStep.current = session.selected;
     const target = projectFileByPath(store.getState(), file, current.file);
     if (target !== null && target.id !== file.id) actions.openFile(target.id);
-  }, [isDebug, session, current.file, file]);
+  }, [isDebug, session, current.file, file, coding]);
   const running = isDebug && current.status === 'running';
   const events = useMemo(
     () => (session !== null ? buildEvents(session.log, session.program) : []),
@@ -589,18 +602,19 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const next = session !== null ? peekNextLine(current, session.program) : 'done';
   const nextLine = typeof next === 'number' ? next : null;
   const runtimeError = isDebug && current.status === 'error' ? current.error : null;
+  const draftError = session?.native && native.status !== 'failed' ? null : sourceError;
   // In Edit mode, only surface clang compile errors after an explicit Start Debug failure
   // (never spam TS-subset parse errors while browsing real C project files).
   const shownError = isDebug
-    ? (sourceError ?? runtimeError)
+    ? (draftError ?? runtimeError)
     : nativeHere && native.status === 'failed'
       ? sourceError
       : !native.available && sourceError !== null && session === null
         ? sourceError
         : null;
   const highlightLine = runtimeError !== null ? runtimeError.line : nextLine;
-  const debugFile = state.files.find((f) => f.id === state.debugFileId);
-  const dirty = isDebug && session !== null && debugFile !== undefined && debugFile.text !== session.source;
+  const acceptedText = acceptedSource(state, file);
+  const dirty = isDebug && session !== null && hasUnappliedEdits(state, session);
   const topFrame = current.frames[current.frames.length - 1];
   const topFn = topFrame?.fn ?? rooms[0] ?? 'main';
   const notExecuted = useMemo(
@@ -608,15 +622,16 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     [isDebugFile, session],
   );
   const changed = useMemo(
-    () => (isDebugFile && session !== null ? changedLines(session.source, editorText) : null),
-    [isDebugFile, session, editorText],
+    () => (isDebugFile && acceptedText !== null ? changedLines(acceptedText, editorText) : null),
+    [isDebugFile, acceptedText, editorText],
   );
   const frameLines = useMemo(
     () => (session !== null ? current.frames.map((_, i) => frameLine(current, session.program, i)) : []),
     [current, session],
   );
   // Values of the paused frame, only inside its function. None in edit mode or after exit.
-  const lineCount = useMemo(() => (session?.source ?? editorText).split('\n').length, [session, editorText]);
+  const lineCount = useMemo(() => (acceptedText ?? editorText).split('\n').length,
+    [acceptedText, editorText]);
   const values = useMemo<ValueView | null>(() => {
     if (!isDebugFile || session === null || current.status !== 'running' || topFrame === undefined) return null;
     const range = functionRange(session.program, topFrame.fn, lineCount);
@@ -700,7 +715,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const onManorSource = useCallback(
     (fn: string, line?: number, path?: string) => {
       const s = store.getState();
-      const active = openFile(s);
+      const active = s.files.find(item => item.id === projectRef.current.symbols[0]?.fileId)
+        ?? openFile(s);
       const recorded = path !== undefined && active !== null ? projectFileByPath(s, active, path) : null;
       if (line !== undefined && recorded !== null) {
         if (recorded.id !== s.openFileId) actions.openFile(recorded.id);
@@ -733,12 +749,39 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     [showPanel],
   );
 
+  const onManorEdit = useCallback((room: string, name?: string, path?: string) => {
+    setAnimating(false);
+    const state = store.getState();
+    const symbol = symbolByRoom(projectRef.current, room);
+    const active = state.files.find(item => item.id ===
+      (symbol?.fileId ?? projectRef.current.symbols[0]?.fileId)) ?? openFile(state);
+    const recorded = path && active ? projectFileByPath(state, active, path) : null;
+    const fileId = recorded?.id ?? symbol?.fileId;
+    if (fileId && state.openFileId !== fileId) actions.openFile(fileId);
+    const selected = openFile(store.getState());
+    if (!selected) return;
+    const fn = symbol?.fn ?? room;
+    const accepted = acceptedSource(store.getState(), selected) ?? selected.text;
+    setCoding(previous => previous &&
+      (previous.fileId === selected.id || selected.copyOfId === previous.fileId)
+      ? { ...previous, room: fn, name }
+      : { fileId: selected.id, room: fn, name, baseline: accepted });
+  }, []);
+  const onManorExplore = useCallback(() => setAnimating(false), []);
+  const codingVisible = coding !== null &&
+    (coding.fileId === file.id || file.copyOfId === coding.fileId);
+  useEffect(() => {
+    if (acceptedText === null || !codingVisible) return;
+    setCoding(previous => previous && previous.baseline !== acceptedText
+      ? { ...previous, baseline: acceptedText } : previous);
+  }, [acceptedText, codingVisible]);
+
   const canAnimate = running && !dirty && !compiling && view === 'manor';
   const playsTrace = animating && canAnimate;
   const visibleExecution = isDebug && !dirty && execution?.snapshot === current ? execution : null;
   const visibleBeat = visibleExecution?.beat ?? null;
-  const presented = useMemo(() => manorPresentation(project, current, visibleBeat),
-    [project, current, visibleBeat]);
+  const presented = useMemo(() => manorPresentation(world.project, current, visibleBeat),
+    [world.project, current, visibleBeat]);
   const recordedSource = useMemo(() => session?.source.split('\n'), [session?.source]);
   const sourcePreview = visibleBeat?.kind === 'line' && visibleBeat.line !== null &&
     (visibleBeat.file === undefined || visibleBeat.file === session?.log[0]?.file)
@@ -819,6 +862,13 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   function onStepIn(): void {
     setAnimating(false);
     stepWithCue(actions.stepIn);
+  }
+
+  function onNextChange(): void {
+    setAnimating(false);
+    const before = current;
+    actions.nextChange();
+    captureBeat(before, store.getState().session);
   }
 
   function onStepOut(): void {
@@ -1014,11 +1064,13 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
             </div>
 
             <div className="stage-canvas manor-stage">
-              <div className={`manor-map-frame ${isDebug && state.debugView === 'explore' ? 'explore' : ''}`}>
+              <div className={`manor-map-frame ${
+                isDebug && state.debugView === 'explore' ? 'explore' : ''}`}
+                data-coding={codingVisible}>
               {view === 'manor' ? (
                 <ManorPlay
-                  rooms={rooms}
-                  purposes={purposes}
+                  rooms={world.rooms}
+                  purposes={world.purposes}
                   snapshot={presented.snapshot}
                   execution={presented.beat}
                   sourcePreview={sourcePreview}
@@ -1030,11 +1082,15 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                     total: session.native || !running ? session.log.length - 1 : null,
                     nextLine,
                     onStep: onStepIn,
+                    onNextChange,
                     onBack: () => rewindTo(session.selected - 1),
                   } : null}
                   canAnimate={canAnimate}
                   animating={playsTrace}
                   onToggleAnimation={() => setAnimating(value => !value)}
+                  playbackRate={playbackRate}
+                  onPlaybackRate={setPlaybackRate}
+                  executionMode={session?.native ? 'Recorded C' : 'C interpreter'}
                   mode={manorMode}
                   muted={muted}
                   zoom={ZOOM_STEPS[zoomIndex]}
@@ -1043,6 +1099,9 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   onDrawn={onDrawn}
                   onReady={onManorReady}
                   onSource={onManorSource}
+                  onEdit={onManorEdit}
+                  onDismissEdit={() => setCoding(null)}
+                  onExplore={onManorExplore}
                   onInspect={onManorInspect}
                   onFallback={() => setView('map')}
                 />
@@ -1067,6 +1126,30 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   />
                 </Suspense>
               )}
+              {view === 'manor' && codingVisible && coding && <CodingWorkbench
+                key={coding.fileId + ':' + coding.room}
+                file={file} room={coding.room} selectedName={coding.name}
+                baseline={coding.baseline} native={session?.native === true}
+                busy={compiling} error={draftError?.message ??
+                  (nativeHere && native.status === 'failed' ? native.message : null)}
+                onEdit={text => {
+                  const priorView = store.getState().debugView;
+                  actions.editOpenFile(text);
+                  actions.setDebugView(priorView);
+                }}
+                onCode={line => onManorSource(coding.room, line, file.path ?? file.name)}
+                onApply={() => {
+                  if (isDebug) onResume();
+                  else actions.startDebug();
+                }}
+                onCancel={() => {
+                  actions.editOpenFile(coding.baseline);
+                }}
+                onClose={() => {
+                  setCoding(null);
+                  upper.current?.querySelector<HTMLElement>('.manor-viewport')?.focus();
+                }}
+              />}
 
               <div className="toasts">
                 {compiling && (
