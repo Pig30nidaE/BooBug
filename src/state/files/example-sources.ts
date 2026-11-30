@@ -1,8 +1,9 @@
 // The only module that reads example files with Vite's ?raw import. Node tests do not import it.
-import clean from '../../../examples/interp/clean.c?raw';
-import lanternSample from '../../../examples/interp/lantern-sample.c?raw';
-import leak from '../../../examples/interp/leak.c?raw';
-import manorTour from '../../../examples/interp/manor-asset-tour.c?raw';
+// Real C, run on clang + lldb-dap.
+import clean from '../../../examples/c/clean.c?raw';
+import lanternSample from '../../../examples/c/lantern-sample.c?raw';
+import leak from '../../../examples/c/leak.c?raw';
+import manorTour from '../../../examples/c/manor-asset-tour.c?raw';
 import type { ExampleSource } from './examples.ts';
 
 // The first entry is the file open at startup.

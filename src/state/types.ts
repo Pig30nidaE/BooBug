@@ -7,7 +7,7 @@ export interface WorkspaceFile {
   readonly name: string;
   // 'local' is a single file opened from disk (file picker or drop).
   readonly origin: 'example' | 'user' | 'local' | `folder:${string}`;
-  readonly kind: 'c' | 'h';
+  readonly kind: 'c' | 'h' | 'text';
   // Current text in the workspace (what the editor shows).
   readonly text: string;
   // Text at the last save or load. A file is dirty when text !== savedText.
@@ -116,6 +116,9 @@ export interface WorkspaceState {
   readonly breakpoints: ReadonlySet<number>;
   readonly cursor: CursorState;
   readonly output: readonly string[];
+  // CLI arguments and stdin text passed to native C runs.
+  readonly runArgs: string;
+  readonly runStdin: string;
   // Storage message (save or load failed). Separate from session.notice (resume messages).
   readonly notice: string | null;
   readonly native: NativeStatus;

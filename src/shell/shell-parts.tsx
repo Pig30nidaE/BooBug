@@ -67,9 +67,11 @@ interface TopBarProps {
   // null in edit mode.
   run: RunControls | null;
   onReset: (() => void) | null;
+  // Command-line arguments for the next run (argv[1..]); null hides the field.
+  args?: { value: string; enabled: boolean; onChange: (value: string) => void } | null;
 }
 
-export function TopBar({ mode, fileName, canDebug, onStartDebug, onOpenHelp, run, onReset }: TopBarProps) {
+export function TopBar({ mode, fileName, canDebug, onStartDebug, onOpenHelp, run, onReset, args = null }: TopBarProps) {
   const modeLabel =
     mode === 'edit' ? 'EDIT · DAY' : run?.debugView === 'explore' ? 'DEBUG · EXPLORE' : 'DEBUG · PLAY';
   const modeTone = mode === 'edit' ? 'edit' : run?.debugView === 'explore' ? 'explore' : 'play';
@@ -101,6 +103,25 @@ export function TopBar({ mode, fileName, canDebug, onStartDebug, onOpenHelp, run
 
       {mode === 'edit' ? (
         <div className="deck">
+          {args !== null && (
+            <label className="args-field" title={args.enabled
+              ? 'Arguments passed to main(argc, argv) on Start Debug. Quote an argument with spaces.'
+              : 'Arguments need the clang + lldb-dap bridge (pnpm dev with clang and lldb-dap installed)'}>
+              <span>argv</span>
+              <input
+                type="text"
+                value={args.value}
+                disabled={!args.enabled}
+                placeholder={args.enabled ? 'e.g. status --verbose' : 'needs clang + lldb-dap'}
+                aria-label="Program arguments (argv)"
+                spellCheck={false}
+                onChange={(e) => args.onChange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && canDebug && onStartDebug !== null) onStartDebug();
+                }}
+              />
+            </label>
+          )}
           <button
             type="button"
             className="btn-run"
@@ -119,7 +140,7 @@ export function TopBar({ mode, fileName, canDebug, onStartDebug, onOpenHelp, run
             className="btn-run"
             onClick={run?.onRun}
             disabled={run === null || !run.running}
-            title={run?.runLabel ?? 'Continue / Run to end'}
+            title={`${run?.runLabel ?? 'Continue / Run to end'} (F5)`}
           >
             {icons.play}
             <span>{run?.runLabel?.startsWith('Continue') ? 'CONTINUE' : 'RUN'}</span>
@@ -129,7 +150,7 @@ export function TopBar({ mode, fileName, canDebug, onStartDebug, onOpenHelp, run
             className="btn-step"
             onClick={run?.onStep}
             disabled={run === null || !run.running}
-            title="Step over (run next statement, treating function calls as one step)"
+            title="Step over (F10)"
           >
             {icons.step}
             <span>STEP</span>
@@ -139,7 +160,7 @@ export function TopBar({ mode, fileName, canDebug, onStartDebug, onOpenHelp, run
             className="btn-icon"
             onClick={run?.onStepIn}
             disabled={run === null || !run.running}
-            title="Step in (enter function call)"
+            title="Step in (F11)"
             aria-label="Step in"
           >
             {icons.stepIn}
@@ -149,7 +170,7 @@ export function TopBar({ mode, fileName, canDebug, onStartDebug, onOpenHelp, run
             className="btn-icon"
             onClick={run?.onStepOut}
             disabled={run === null || !run.running}
-            title="Step out (return to caller)"
+            title="Step out (Shift+F11)"
             aria-label="Step out"
           >
             {icons.stepOut}
@@ -190,7 +211,7 @@ export function TopBar({ mode, fileName, canDebug, onStartDebug, onOpenHelp, run
             className={`btn-mode ${run?.debugView === 'explore' ? 'on' : ''}`}
             onClick={run?.onToggleView}
             disabled={run === null}
-            title="Switch between Play (map focus) and Explore (editor focus)"
+            title="Switch between Play (map focus) and Explore (editor focus) (F2)"
           >
             <span>{run?.debugView === 'explore' ? 'PLAY' : 'EXPLORE'}</span>
           </button>

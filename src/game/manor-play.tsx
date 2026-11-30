@@ -8,9 +8,11 @@ import { manorHazard } from '../state/manor-hazard.ts';
 import type { RoomPurpose } from '../state/manor-rooms.ts';
 import { ManorMinimap } from './manor-minimap.tsx';
 import type { Layout } from './manor-layout.ts';
-import { BAY, manorLayout } from './manor-layout.ts';
+import { manorLayout } from './manor-layout.ts';
 import { ManorWorld } from './manor-world.ts';
-import type { ManorHud } from './manor-world.ts';
+import type { InspectedStation, ManorHud } from './manor-world.ts';
+import { buildRoomPlan, type RoomPlan, type RoomSource } from './room-plan.ts';
+import { CODE_SNIPPETS, type CodeMutation, type SnippetId, type WrapSpec } from './code-patch.ts';
 import './manor-play.css';
 
 export interface ManorPlayHandle extends Pick<ManorMapHandle, 'resetView' | 'showSnapshot'> {
@@ -19,8 +21,10 @@ export interface ManorPlayHandle extends Pick<ManorMapHandle, 'resetView' | 'sho
 
 interface Props {
   rooms: readonly string[];
+  roomSources?: readonly RoomSource[];
   purposes: ReadonlyMap<string, RoomPurpose>;
   snapshot: Snapshot;
+  activeLine?: number | null;
   execution: ExecutionBeat | null;
   sourcePreview?: string;
   progress: {
@@ -38,28 +42,43 @@ interface Props {
   zoom: number;
   mode: 'day' | 'night';
   muted: boolean;
-  // Room containing the editor cursor (edit or debug-explore mode); explorer walks there
+  // Room & line containing the editor cursor (edit or debug-explore mode); explorer walks there
   // without stealing focus from the editor.
   cursorRoom?: string | null;
+  cursorLine?: number | null;
   // Automatically follows execution while in debug play view.
   followExecution?: boolean;
   onDrawn: () => void;
   onSource: (fn: string, line?: number, file?: string) => void;
+  onLocate?: (fn: string, line?: number) => void;
+  onMutateCode?: (op: CodeMutation) => void;
+  // Undo / redo of edits made in the manor; undefined when there is nothing to undo / redo.
+  onUndoCode?: () => void;
+  onRedoCode?: () => void;
   onInspect: (text: string) => void;
   onReady: (handle: ManorPlayHandle | null) => void;
   onFallback: () => void;
 }
 
 export function ManorPlay({
-  rooms, purposes, snapshot, execution, sourcePreview, progress, canAnimate, animating, onToggleAnimation,
-  zoom, mode, muted, cursorRoom = null, followExecution = false,
-  onDrawn, onSource, onInspect, onReady, onFallback,
+  rooms, roomSources = [], purposes, snapshot, activeLine = null, execution, sourcePreview, progress, canAnimate, animating, onToggleAnimation,
+  zoom, mode, muted, cursorRoom = null, cursorLine = null, followExecution = false,
+  onDrawn, onSource, onLocate, onMutateCode, onUndoCode, onRedoCode, onInspect: _onInspect, onReady, onFallback,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<ManorWorld | null>(null);
   const mutedRef = useRef(muted);
+  const onLocateRef = useRef(onLocate);
+  onLocateRef.current = onLocate;
+  const onMutateRef = useRef(onMutateCode);
+  onMutateRef.current = onMutateCode;
+  const onUndoRef = useRef(onUndoCode);
+  onUndoRef.current = onUndoCode;
+  const onRedoRef = useRef(onRedoCode);
+  onRedoRef.current = onRedoCode;
   const audio = useRef(new Map<string, HTMLAudioElement>());
-  const lastCursorRoom = useRef<string | null>(null);
+  const lastCursor = useRef<{ room: string; line: number | null } | null>(null);
+  const lastLocated = useRef<{ room: string; line: number | null } | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [follow, setFollow] = useState(followExecution);
   const [mapOpen, setMapOpen] = useState(false);
@@ -67,17 +86,136 @@ export function ManorPlay({
   const [details, setDetails] = useState(false);
   const [search, setSearch] = useState('');
   const [inspection, setInspection] = useState('');
+  const [inspectedStation, setInspectedStation] = useState<InspectedStation | null>(null);
+  const [draftCode, setDraftCode] = useState('');
+  const [activeSnippet, setActiveSnippet] = useState<SnippetId | null>(null);
+  const [cType, setCType] = useState('int');
+  const [cName, setCName] = useState('x');
+  const [cOp, setCOp] = useState('=');
+  const [cExpr, setCExpr] = useState('0');
+  const [cCond, setCCond] = useState('x > 0');
+  const [cElseIfs, setCElseIfs] = useState<string[]>([]);
+  const [cElse, setCElse] = useState(true);
+  const [cWrap, setCWrap] = useState(0);
+  const [cLoopKind, setCLoopKind] = useState<'while' | 'for'>('while');
+  const [cCallee, setCCallee] = useState('');
+  const [cArgs, setCArgs] = useState('');
+  const [cAssignTo, setCAssignTo] = useState('');
   const [hud, setHud] = useState<ManorHud>({
     phase: 'ready', paused: false, shownStep: 0, where: '', wing: 0, room: undefined, destination: '', offer: '', page: 0, pages: 1, heaps: 0,
     executionDestination: '',
     map: { player: { x: 0, z: 0 }, guide: null, heading: 0, route: [], hazard: null },
   });
+  const planCacheRef = useRef(new Map<string, { sig: string; plan: RoomPlan }>());
+  const roomPlans = useMemo<ReadonlyMap<string, RoomPlan>>(() => {
+    const prev = planCacheRef.current;
+    const nextCache = new Map<string, { sig: string; plan: RoomPlan }>();
+    const out = new Map<string, RoomPlan>();
+    for (const src of roomSources) {
+      const sig = `${src.startLine}:${src.endLine}:${src.lines.join('\n')}`;
+      const hit = prev.get(src.room);
+      const plan = hit && hit.sig === sig ? hit.plan : buildRoomPlan(src);
+      nextCache.set(src.room, { sig, plan });
+      out.set(src.room, plan);
+    }
+    planCacheRef.current = nextCache;
+    return out;
+  }, [roomSources]);
+  const roomVars = useMemo(() => {
+    const plan = hud.room ? roomPlans.get(hud.room) : undefined;
+    if (!plan) return [] as string[];
+    const seen = new Set<string>();
+    for (const st of plan.stations) {
+      if (st.varName) seen.add(st.varName);
+    }
+    return [...seen];
+  }, [hud.room, roomPlans]);
+  const openComposerRef = useRef<(id: SnippetId) => void>(() => {});
+  const openComposer = (id: SnippetId) => {
+    if (activeSnippet === id) {
+      setActiveSnippet(null);
+      host.current?.focus({ preventScroll: true });
+      return;
+    }
+    const firstVar = roomVars[0] ?? 'x';
+    const otherFn = rooms.find(r => r !== hud.room) ?? rooms[0] ?? 'helper';
+    setActiveSnippet(id);
+    if (id === 'var') {
+      setCType('int');
+      setCName(roomVars.includes('x') ? `v${roomVars.length + 1}` : 'x');
+      setCExpr('0');
+    } else if (id === 'set') {
+      setCName(firstVar);
+      setCOp('=');
+      setCExpr(`${firstVar} + 1`);
+    } else if (id === 'if') {
+      setCCond(`${firstVar} > 0`);
+      setCElseIfs([]);
+      setCElse(true);
+      setCWrap(0);
+    } else if (id === 'while') {
+      setCLoopKind('while');
+      setCCond(`${firstVar} < 5`);
+      setCWrap(0);
+    } else if (id === 'call') {
+      setCCallee(otherFn.includes(':') ? otherFn.slice(otherFn.indexOf(':') + 1) : otherFn);
+      setCArgs('');
+      setCAssignTo('');
+    } else if (id === 'return') {
+      setCExpr(roomVars[0] ?? '0');
+    }
+  };
+  openComposerRef.current = openComposer;
+
+  const composed = useMemo<{ lines: string[]; wrap?: WrapSpec }>(() => {
+    if (!activeSnippet) return { lines: [] };
+    const name = cName.trim() || 'x';
+    const expr = cExpr.trim() || '0';
+    const cond = cCond.trim() || '1';
+    switch (activeSnippet) {
+      case 'var':
+        return { lines: [`${cType} ${name} = ${expr};`] };
+      case 'set':
+        return { lines: [`${name} ${cOp} ${expr};`] };
+      case 'if': {
+        const tail: string[] = [];
+        for (const ei of cElseIfs) {
+          tail.push(`} else if (${ei.trim() || '1'}) {`, `  ${name} = ${name};`);
+        }
+        if (cElse) tail.push(`} else {`, `  ${name} = 0;`);
+        tail.push(`}`);
+        const header = `if (${cond}) {`;
+        if (cWrap > 0) {
+          return { lines: [header, `  /* wrap ${cWrap} */`, ...tail], wrap: { count: cWrap, header, tail } };
+        }
+        return { lines: [header, `  ${name} = ${name};`, ...tail] };
+      }
+      case 'while': {
+        const header = cLoopKind === 'for'
+          ? `for (int i = 0; i < 5; i++) {`
+          : `while (${cond}) {`;
+        const tail = [`}`];
+        if (cWrap > 0) {
+          return { lines: [header, `  /* wrap ${cWrap} */`, ...tail], wrap: { count: cWrap, header, tail } };
+        }
+        return { lines: [header, `  ${name} = ${name} + 1;`, ...tail] };
+      }
+      case 'call': {
+        const fn = cCallee.trim() || 'helper';
+        const call = `${fn}(${cArgs.trim()})`;
+        const dst = cAssignTo.trim();
+        return { lines: [dst ? `${dst} = ${call};` : `${call};`] };
+      }
+      case 'return':
+        return { lines: [`return ${expr};`] };
+    }
+  }, [activeSnippet, cType, cName, cOp, cExpr, cCond, cElseIfs, cElse, cWrap, cLoopKind, cCallee, cArgs, cAssignTo]);
   const layoutRef = useRef<Layout | undefined>(undefined);
   const map = useMemo(() => {
-    const next = manorLayout(rooms, layoutRef.current);
+    const next = manorLayout(rooms, layoutRef.current, roomPlans);
     layoutRef.current = next;
     return next;
-  }, [rooms]);
+  }, [rooms, roomPlans]);
   const hazard = snapshot.status === 'error' ? manorHazard(snapshot.error) : null;
   const runningRoom = snapshot.status === 'terminated' ? undefined : snapshot.frames.at(-1)?.fn;
   const stack = snapshot.frames.map(frame => frame.fn + '()');
@@ -114,8 +252,30 @@ export function ManorPlay({
     const samples = audio.current;
     const fail = () => setState('error');
     void ManorWorld.open(host.current, {
-      hud: setHud, source: onSource, inspect: text => {
-        onInspect(text); setInspection(text); setDetails(true);
+      hud: setHud, source: onSource,
+      locate: (fn, line) => {
+        const next = { room: fn, line: line ?? null };
+        lastLocated.current = next;
+        lastCursor.current = next;
+        onLocateRef.current?.(fn, line);
+      },
+      inspect: text => {
+        setInspectedStation(null);
+        setInspection(text);
+      },
+      inspectCode: info => {
+        setInspection('');
+        setInspectedStation(info);
+        setDraftCode(info.code);
+      },
+      selectSnippet: id => {
+        openComposerRef.current(id);
+      },
+      undo: () => onUndoRef.current?.(),
+      redo: () => onRedoRef.current?.(),
+      mutate: op => {
+        if (op.kind === 'delete') setInspectedStation(null);
+        onMutateRef.current?.(op);
       }, explore: () => setFollow(false), fail,
       sound: cue => {
         if (mutedRef.current) return;
@@ -153,17 +313,18 @@ export function ManorPlay({
       scene.current = null;
       onReady(null);
     };
-  }, [onInspect, onReady, onSource]);
+  }, [onReady, onSource]);
 
   useEffect(() => {
     if (state !== 'ready') return;
-    scene.current?.setRooms(rooms, purposes);
+    scene.current?.setRooms(rooms, purposes, roomPlans);
     scene.current?.showSnapshot(snapshot, {
       active: hasTrace,
       onDrawn,
       execution: reviewing ? null : execution,
+      activeLine: activeLine ?? progress?.nextLine ?? null,
     });
-  }, [state, rooms, purposes, snapshot, onDrawn, execution, hasTrace, reviewing]);
+  }, [state, rooms, purposes, roomPlans, snapshot, onDrawn, execution, hasTrace, reviewing, activeLine, progress?.nextLine]);
 
   useEffect(() => {
     setFollow(followExecution);
@@ -176,10 +337,14 @@ export function ManorPlay({
 
   useEffect(() => {
     if (state !== 'ready' || follow || cursorRoom === null) return;
-    if (cursorRoom === lastCursorRoom.current) return;
-    lastCursorRoom.current = cursorRoom;
-    scene.current?.walkToRoom(cursorRoom);
-  }, [state, follow, cursorRoom, rooms]);
+    if (lastCursor.current?.room === cursorRoom && lastCursor.current?.line === cursorLine) return;
+    if (lastLocated.current?.room === cursorRoom && lastLocated.current?.line === cursorLine) {
+      lastCursor.current = { room: cursorRoom, line: cursorLine };
+      return;
+    }
+    lastCursor.current = { room: cursorRoom, line: cursorLine };
+    scene.current?.walkToRoom(cursorRoom, cursorLine ?? undefined);
+  }, [state, follow, cursorRoom, cursorLine, rooms]);
 
   const adjustView = (yaw: number, pitch: number) => {
     scene.current?.turnCamera(yaw, pitch);
@@ -249,6 +414,66 @@ export function ManorPlay({
               </span>
               <strong aria-live="polite">{hud.where}</strong>
             </div>
+            {inspectedStation && (
+              <form
+                className="manor-code-peek manor-code-edit"
+                onSubmit={event => {
+                  event.preventDefault();
+                  onMutateCode?.({
+                    kind: 'replace',
+                    room: inspectedStation.room,
+                    line: inspectedStation.line,
+                    code: draftCode,
+                  });
+                  setInspectedStation(null);
+                  host.current?.focus({ preventScroll: true });
+                }}
+              >
+                <div className="manor-code-edit-head">
+                  <span>{inspectedStation.room}() · L{inspectedStation.line}</span>
+                  <button type="button" aria-label="Close code preview" onClick={() => {
+                    setInspectedStation(null);
+                    host.current?.focus({ preventScroll: true });
+                  }}>×</button>
+                </div>
+                {!follow && onMutateCode ? (
+                  <>
+                    <input
+                      type="text"
+                      value={draftCode}
+                      onChange={event => setDraftCode(event.currentTarget.value)}
+                      onKeyDown={event => {
+                        if (event.key === 'Escape') {
+                          setInspectedStation(null);
+                          host.current?.focus({ preventScroll: true });
+                        }
+                      }}
+                      aria-label="Edit C line"
+                    />
+                    <div className="manor-code-edit-actions">
+                      <button type="submit" className="manor-code-save">Apply</button>
+                      <button type="button" className="manor-code-destroy" onClick={() => {
+                        onMutateCode({
+                          kind: 'delete',
+                          room: inspectedStation.room,
+                          line: inspectedStation.line,
+                        });
+                        setInspectedStation(null);
+                        host.current?.focus({ preventScroll: true });
+                      }}>Delete</button>
+                    </div>
+                  </>
+                ) : (
+                  <pre>{inspectedStation.code}</pre>
+                )}
+              </form>
+            )}
+            {inspection && !inspectedStation && (
+              <div className="manor-code-peek" role="status" aria-live="polite">
+                <pre>{inspection}</pre>
+                <button type="button" aria-label="Close code preview" onClick={() => setInspection('')}>×</button>
+              </div>
+            )}
             {progress && details && (
               <section className="manor-journal" aria-label="Execution in the manor"
                 data-expanded={details}>
@@ -359,6 +584,218 @@ export function ManorPlay({
               host.current?.focus({ preventScroll: true });
             }}>⌖</button>
           </div>
+          {!follow && hud.room && onMutateCode && !mapOpen && (
+            <>
+              {activeSnippet && (
+                <form
+                  className="manor-composer"
+                  onSubmit={event => {
+                    event.preventDefault();
+                    if (composed.lines.length > 0) scene.current?.summonLines(composed.lines, composed.wrap);
+                    setActiveSnippet(null);
+                    host.current?.focus({ preventScroll: true });
+                  }}
+                  onKeyDown={event => {
+                    if (event.key === 'Escape') {
+                      event.preventDefault();
+                      setActiveSnippet(null);
+                      host.current?.focus({ preventScroll: true });
+                    }
+                  }}
+                >
+                  <div className="manor-composer-fields">
+                    {activeSnippet === 'var' && (
+                      <>
+                        <select value={cType} onChange={e => setCType(e.target.value)} aria-label="Variable type">
+                          <option value="int">int</option>
+                          <option value="char">char</option>
+                          <option value="float">float</option>
+                          <option value="double">double</option>
+                          <option value="int *">int *</option>
+                        </select>
+                        <input autoFocus value={cName} onChange={e => setCName(e.target.value)} placeholder="name" aria-label="Variable name" />
+                        <span>=</span>
+                        <input value={cExpr} onChange={e => setCExpr(e.target.value)} placeholder="value" aria-label="Initial value" />
+                      </>
+                    )}
+                    {activeSnippet === 'set' && (
+                      <>
+                        <input autoFocus list="manor-room-vars" value={cName} onChange={e => setCName(e.target.value)} placeholder="var" aria-label="Target variable" />
+                        <select value={cOp} onChange={e => setCOp(e.target.value)} aria-label="Operator">
+                          <option value="=">=</option>
+                          <option value="+=">+=</option>
+                          <option value="-=">-=</option>
+                          <option value="*=">*=</option>
+                        </select>
+                        <input value={cExpr} onChange={e => setCExpr(e.target.value)} placeholder="expr" aria-label="Expression" />
+                      </>
+                    )}
+                    {activeSnippet === 'if' && (
+                      <>
+                        <span>if (</span>
+                        <input autoFocus value={cCond} onChange={e => setCCond(e.target.value)} placeholder="condition" aria-label="Condition" />
+                        <span>)</span>
+                        <label className="manor-composer-check" title="Number of following statements to wrap inside this if block">
+                          Wrap
+                          <input
+                            type="number"
+                            min={0}
+                            max={12}
+                            value={cWrap}
+                            onChange={e => setCWrap(Math.max(0, Math.min(12, Number(e.target.value) || 0)))}
+                            className="manor-composer-num"
+                            aria-label="Statements to wrap"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          className="manor-composer-add"
+                          onClick={() => setCElseIfs(list => [...list, `${roomVars[0] ?? 'x'} == 0`])}
+                        >+ else if</button>
+                        <label className="manor-composer-check">
+                          <input type="checkbox" checked={cElse} onChange={e => setCElse(e.target.checked)} />
+                          else
+                        </label>
+                        {cElseIfs.map((ei, idx) => (
+                          <span key={idx} className="manor-composer-elif">
+                            <span>else if (</span>
+                            <input
+                              value={ei}
+                              onChange={e => setCElseIfs(list => list.map((v, i) => (i === idx ? e.target.value : v)))}
+                              placeholder="condition"
+                              aria-label={`else if condition ${idx + 1}`}
+                            />
+                            <span>)</span>
+                            <button
+                              type="button"
+                              aria-label="Remove else if"
+                              onClick={() => setCElseIfs(list => list.filter((_, i) => i !== idx))}
+                            >×</button>
+                          </span>
+                        ))}
+                      </>
+                    )}
+                    {activeSnippet === 'while' && (
+                      <>
+                        <select value={cLoopKind} onChange={e => setCLoopKind(e.target.value as 'while' | 'for')} aria-label="Loop kind">
+                          <option value="while">while</option>
+                          <option value="for">for</option>
+                        </select>
+                        {cLoopKind === 'while' && (
+                          <>
+                            <span>(</span>
+                            <input autoFocus value={cCond} onChange={e => setCCond(e.target.value)} placeholder="condition" aria-label="Loop condition" />
+                            <span>)</span>
+                          </>
+                        )}
+                        <label className="manor-composer-check" title="Number of following statements to wrap inside this loop">
+                          Wrap
+                          <input
+                            type="number"
+                            min={0}
+                            max={12}
+                            value={cWrap}
+                            onChange={e => setCWrap(Math.max(0, Math.min(12, Number(e.target.value) || 0)))}
+                            className="manor-composer-num"
+                            aria-label="Statements to wrap"
+                          />
+                        </label>
+                      </>
+                    )}
+                    {activeSnippet === 'call' && (
+                      <>
+                        <input value={cAssignTo} onChange={e => setCAssignTo(e.target.value)} placeholder="var (optional)" aria-label="Assign result to" className="manor-composer-short" />
+                        <span>=</span>
+                        <input autoFocus list="manor-room-fns" value={cCallee} onChange={e => setCCallee(e.target.value)} placeholder="function" aria-label="Function name" />
+                        <span>(</span>
+                        <input value={cArgs} onChange={e => setCArgs(e.target.value)} placeholder="args" aria-label="Arguments" className="manor-composer-short" />
+                        <span>)</span>
+                      </>
+                    )}
+                    {activeSnippet === 'return' && (
+                      <>
+                        <span>return</span>
+                        <input autoFocus list="manor-room-vars" value={cExpr} onChange={e => setCExpr(e.target.value)} placeholder="value" aria-label="Return value" />
+                      </>
+                    )}
+                    <datalist id="manor-room-vars">
+                      {roomVars.map(v => <option key={v} value={v} />)}
+                    </datalist>
+                    <datalist id="manor-room-fns">
+                      {rooms.map(r => {
+                        const fn = r.includes(':') ? r.slice(r.indexOf(':') + 1) : r;
+                        return <option key={r} value={fn} />;
+                      })}
+                    </datalist>
+                  </div>
+                  <div className="manor-composer-foot">
+                    <code>{composed.lines.join(' ')}</code>
+                    <div className="manor-composer-btns">
+                      <button type="submit" className="manor-code-save">Place</button>
+                      <button type="button" onClick={() => { setActiveSnippet(null); host.current?.focus({ preventScroll: true }); }}>Cancel</button>
+                    </div>
+                  </div>
+                </form>
+              )}
+              <div className="manor-hotbar" role="toolbar" aria-label="Code spell hotbar">
+                {CODE_SNIPPETS.map(spec => (
+                  <button
+                    key={spec.id}
+                    type="button"
+                    aria-pressed={activeSnippet === spec.id}
+                    data-active={activeSnippet === spec.id}
+                    title={`Configure & place ${spec.label} (${spec.key})`}
+                    onClick={() => openComposer(spec.id)}
+                  >
+                    <kbd>{spec.key}</kbd>
+                    <strong>{spec.icon}</strong>
+                    <span>{spec.label}</span>
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="manor-hotbar-attack"
+                  title="Delete the targeted statement (Delete / Backspace)"
+                  onClick={() => {
+                    scene.current?.attackTarget();
+                    host.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  <kbd>Del</kbd>
+                  <strong>⚔</strong>
+                  <span>Delete</span>
+                </button>
+                <button
+                  type="button"
+                  className="manor-hotbar-undo"
+                  title="Undo the last manor edit (Ctrl/Cmd+Z)"
+                  disabled={onUndoCode === undefined}
+                  onClick={() => {
+                    onUndoCode?.();
+                    host.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  <kbd>⌘Z</kbd>
+                  <strong>↶</strong>
+                  <span>Undo</span>
+                </button>
+                <button
+                  type="button"
+                  className="manor-hotbar-undo"
+                  title="Redo (Ctrl/Cmd+Shift+Z)"
+                  disabled={onRedoCode === undefined}
+                  onClick={() => {
+                    onRedoCode?.();
+                    host.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  <kbd>⇧⌘Z</kbd>
+                  <strong>↷</strong>
+                  <span>Redo</span>
+                </button>
+              </div>
+            </>
+          )}
           <div className="manor-hud">
             <div className="manor-hud-controls">
               <button type="button" aria-expanded={mapOpen} aria-controls="manor-floor-plan"
@@ -410,7 +847,7 @@ export function ManorPlay({
                         aria-label={'Walk to ' + room.name + '()'}
                         aria-current={hud.room === room.name ? 'location' : undefined}
                         data-running={runningRoom === room.name}
-                        style={{ gridColumn: room.x / BAY + 1, gridRow: room.side === -1 ? 2 : 4 }}
+                        style={{ gridColumn: room.col + 1, gridRow: room.side === -1 ? 2 : 4 }}
                         onClick={() => { setMapOpen(false); scene.current?.goTo(room.name); }}
                       >{room.slot + 1} · {room.name}()</button>
                     ))}

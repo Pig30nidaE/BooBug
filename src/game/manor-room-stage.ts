@@ -84,17 +84,35 @@ export class ManorRoomStage {
     const shown = values.slice(0, 4);
     const targets = new Set(shown.flatMap(([, value]) => value.target ? [value.target.blockId] : []));
     const blocks = [...snapshot.heap].sort((a, b) => Number(targets.has(b.id)) - Number(targets.has(a.id)) || b.id - a.id).slice(0, 2);
+    const plan = room.plan;
+    const currentLine = beat?.line ?? snapshot.line ?? frame.line ?? null;
     shown.forEach(([name, value], i) => {
       const card = this.cards[i];
-      card.group.position.set(i % 2 ? 1.65 : -1.65, 1.08, -7.2 - Math.floor(i / 2) * 1.55);
+      const matching = plan?.stations.filter(s => s.varName === name) ?? [];
+      const station = currentLine !== null
+        ? matching.findLast(s => s.line <= currentLine) ?? matching[0]
+        : matching[0];
+      if (station) {
+        card.group.position.set(station.prop.x, 0.08, station.prop.z);
+      } else if (plan) {
+        card.group.position.set(i % 2 ? 1.45 : -1.45, 0.08, -2.8 - Math.floor(i / 2) * 1.15);
+      } else {
+        card.group.position.set(i % 2 ? 1.65 : -1.65, 1.08, -7.2 - Math.floor(i / 2) * 1.55);
+      }
       const change = changed.find(change => change.name === name || change.name.startsWith(name + '[') || change.name.startsWith(name + '.'));
       card.active = change !== undefined;
       this.paint(card, name + ' : ' + value.type, valueLabel(value),
         change ? (change.before ?? 'Observed') + ' → ' + change.after : 'Frame ' + (frame.id ?? snapshot.frames.length));
     });
+    const allocStations = plan?.stations.filter(s => s.kind === 'alloc') ?? [];
     blocks.forEach((block, i) => {
       const card = this.cards[4 + i];
-      card.group.position.set(i ? 2.65 : -2.65, 0.08, -3.7);
+      const allocSt = allocStations.find(s => s.line === block.allocLine) ?? allocStations[i];
+      if (allocSt) {
+        card.group.position.set(allocSt.prop.x, 0.08, allocSt.prop.z);
+      } else {
+        card.group.position.set(i ? 2.65 : -2.65, 0.08, -3.7);
+      }
       card.active = beat?.changes.some(change => change.blockId === block.id) ?? false;
       this.paint(card, 'Block #' + block.id + ' · ' + block.size + ' B', block.freed ? 'FREED' : 'LIVE STORAGE',
         block.bytes ? 'Bytes: ' + block.bytes.slice(0, 8).map(byte => byte.toString(16).padStart(2, '0')).join(' ') + (block.bytesTruncated ? ' …' : '')

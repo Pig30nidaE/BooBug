@@ -26,17 +26,92 @@ export function entryFileFor(state: WorkspaceState, file: WorkspaceFile): Worksp
   return byMain.find((f) => f.name === 'main.c') ?? byMain[0];
 }
 
+// Splits a shell-like argument line into argv strings (supports single and double quotes).
+export function parseRunArgs(raw: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (quote !== null) {
+      if (ch === quote) quote = null;
+      else cur += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (/\s/.test(ch)) {
+      if (cur.length > 0) {
+        out.push(cur);
+        cur = '';
+      }
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.length > 0) out.push(cur);
+  return out;
+}
+
 // The entry file plus the other files of its folder (headers and sources for #include / link).
 export function nativeRequest(state: WorkspaceState, file: WorkspaceFile): NativeRunRequest {
   const entry = entryFileFor(state, file);
   const siblings =
     entry.origin.startsWith('folder:')
-      ? state.files.filter((f) => f.origin === entry.origin && f.id !== entry.id && f.path !== undefined)
+      ? state.files.filter(
+          (f) =>
+            f.origin === entry.origin &&
+            f.id !== entry.id &&
+            f.path !== undefined &&
+            (f.kind === 'c' || f.kind === 'h'),
+        )
       : [];
+  const args = parseRunArgs(state.runArgs);
   return {
     main: { path: projectPath(entry), text: entry.text },
     files: siblings.map((f) => ({ path: f.path as string, text: f.text })),
+    stdin: state.runStdin,
+    ...(args.length > 0 ? { args } : {}),
+  };
+}
+
+// A syntax check of the open file itself (not the folder's entry file), with the rest of its
+// folder so #include "x.h" resolves.
+export function checkRequest(state: WorkspaceState, file: WorkspaceFile): NativeRunRequest {
+  const siblings = file.origin.startsWith('folder:')
+    ? state.files.filter(
+        (f) =>
+          f.origin === file.origin && f.id !== file.id && f.path !== undefined && (f.kind === 'c' || f.kind === 'h'),
+      )
+    : [];
+  return {
+    main: { path: projectPath(file), text: file.text },
+    files: siblings.map((f) => ({ path: f.path as string, text: f.text })),
     stdin: '',
+  };
+}
+
+// Applies a clang syntax check of `text` to the editor's problems. Ignored when the file has
+// changed since (a newer check is coming) or a run is in progress (the run owns the messages).
+export function applySyntaxCheck(
+  state: WorkspaceState,
+  fileId: string,
+  text: string,
+  found: readonly NativeDiagnostic[],
+): WorkspaceState {
+  const file = state.files.find((f) => f.id === fileId);
+  if (file === undefined || file.text !== text || state.native.status === 'running') return state;
+  const filesByPath = new Map<string, string>();
+  for (const f of state.files) {
+    if (f.origin === file.origin) {
+      filesByPath.set(projectPath(f), f.text);
+      filesByPath.set(f.name, f.text);
+    }
+  }
+  const diagnostics = compilerDiagnostics(text, found, filesByPath).map((d) =>
+    d.file === undefined ? { ...d, file: projectPath(file) } : d,
+  );
+  return {
+    ...state,
+    native: { ...state.native, status: 'idle', fileId: file.id, message: null, diagnostics },
   };
 }
 

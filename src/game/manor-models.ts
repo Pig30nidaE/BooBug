@@ -37,6 +37,10 @@ const CLIPS = {
   interact: 'Interact', resident: 'Idle_Lantern_Loop', residentWalk: 'Walk_Carry_Loop',
   inscribe: 'Spell_Simple_Shoot', gather: 'PickUp_Table', dispel: 'Spell_Simple_Exit',
   signal: 'Idle_Rail_Call', flinch: 'Hit_Chest',
+  // From Universal Animation Library 2: opening a chest, being thrown back by a fault, tossing
+  // a freed block away, nodding or shaking the head at a branch, waiting at a breakpoint.
+  openChest: 'Chest_Open', knockback: 'Hit_Knockback', toss: 'OverhandThrow',
+  affirm: 'Yes', refuse: 'Idle_No_Loop', wait: 'Idle_FoldArms_Loop',
 };
 type Motion = keyof typeof CLIPS;
 
@@ -144,7 +148,7 @@ export class ManorActor {
     next.reset().setEffectiveWeight(1).setEffectiveTimeScale(1).fadeIn(0.15);
     next.time = phase * clip.duration;
     if (duration !== undefined) next.setEffectiveTimeScale(clip.duration / duration);
-    if (motion === 'interact' || duration !== undefined) {
+    if (motion === 'interact' || motion === 'openChest' || duration !== undefined) {
       next.setLoop(LoopOnce, 1);
       next.clampWhenFinished = true;
     }

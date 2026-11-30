@@ -18,6 +18,8 @@ interface ExplorerProps {
   onClose(): void;
   onOpenFiles(): void;
   onOpenFolder(): void;
+  onCreateInFolder?(folderId: string, name: string): Promise<FileOpResult>;
+  onDeleteInFolder?(folderId: string, relPath: string): Promise<FileOpResult>;
   onCloseFolder(id: string): void;
   onGrantAccess(id: string): void;
   onDownload(file: WorkspaceFile): void;
@@ -35,6 +37,8 @@ export function Explorer({
   onClose,
   onOpenFiles,
   onOpenFolder,
+  onCreateInFolder,
+  onDeleteInFolder,
   onCloseFolder,
   onGrantAccess,
   onDownload,
@@ -133,24 +137,43 @@ export function Explorer({
                 </button>
               )}
               {group.kind === 'folder' && (
-                <button
-                  type="button"
-                  className="btn-icon"
-                  title="Close folder"
-                  onClick={() => {
-                    const folder = group.folder;
-                    if (folder === null) return;
-                    const dirty = group.entries.filter((e) => e.dirty).length;
-                    const ask =
-                      dirty === 0 ||
-                      window.confirm(
-                        `Close folder "${folder.name}"? ${dirty} file(s) have edits not written to disk; they will be lost.`,
-                      );
-                    if (ask) onCloseFolder(folder.id);
-                  }}
-                >
-                  ×
-                </button>
+                <>
+                  {group.folder?.access === 'readwrite' && onCreateInFolder !== undefined && (
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      title="New file in folder"
+                      onClick={() => {
+                        const name = window.prompt(`New file in "${group.folder!.name}" (e.g. helper.c or defs.h):`);
+                        if (name === null) return;
+                        void onCreateInFolder(group.folder!.id, name).then((r) => {
+                          if (!r.ok) setProblem(r.reason);
+                          else setProblem(null);
+                        });
+                      }}
+                    >
+                      +
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    title="Close folder"
+                    onClick={() => {
+                      const folder = group.folder;
+                      if (folder === null) return;
+                      const dirty = group.entries.filter((e) => e.dirty).length;
+                      const ask =
+                        dirty === 0 ||
+                        window.confirm(
+                          `Close folder "${folder.name}"? ${dirty} file(s) have edits not written to disk; they will be lost.`,
+                        );
+                      if (ask) onCloseFolder(folder.id);
+                    }}
+                  >
+                    ×
+                  </button>
+                </>
               )}
               {group.kind === 'user' && (
                 <button
@@ -195,7 +218,15 @@ export function Explorer({
                     title={entry.file.path ?? entry.file.name}
                     onClick={() => onOpen(entry.file.id)}
                   >
-                    <span className="ex-icon">{entry.header ? 'H' : 'C'}</span>
+                    <span className="ex-icon">
+                      {entry.file.kind === 'h'
+                        ? 'H'
+                        : entry.file.kind === 'c'
+                          ? 'C'
+                          : /\.md$/i.test(entry.file.name) || /^readme/i.test(entry.file.name)
+                            ? 'M'
+                            : 'T'}
+                    </span>
                     <span className="ex-label">
                       {entry.dir !== '' && <span className="ex-dir">{entry.dir}</span>}
                       {entry.file.name}
@@ -225,6 +256,26 @@ export function Explorer({
                         onClick={() => confirmDelete(entry)}
                       >
                         ×
+                      </button>
+                    ) : group.kind === 'folder' &&
+                      group.folder?.access === 'readwrite' &&
+                      entry.file.path !== undefined &&
+                      onDeleteInFolder !== undefined ? (
+                      <button
+                        type="button"
+                        className="btn-icon"
+                        title="Delete file on disk"
+                        onClick={() => {
+                          if (!window.confirm(`Delete "${entry.file.path}" from disk? This cannot be undone.`)) {
+                            return;
+                          }
+                          void onDeleteInFolder(group.folder!.id, entry.file.path!).then((r) => {
+                            if (!r.ok) setProblem(r.reason);
+                            else setProblem(null);
+                          });
+                        }}
+                      >
+                        🗑
                       </button>
                     ) : (
                       group.kind !== 'folder' &&

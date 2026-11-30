@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  floorHeight, graveyardRoute, manorLayout, roomRoute, walkable, workbenchRoute, workbenchStand,
+  floorHeight, graveyardRoute, manorLayout, roomRoute, roomToWorld, stationRoute, walkable, workbenchRoute, workbenchStand,
 } from './manor-layout.ts';
 import type { Layout, Point } from './manor-layout.ts';
+import { buildRoomPlan } from './room-plan.ts';
 
 function assertRoute(layout: Layout, from: Point, path: Point[]) {
   const open = new Set(layout.rooms.map(room => room.name));
@@ -96,4 +97,57 @@ test('10, 50 and 100 rooms retain walkable cross-wing routes and stable slots af
       assertRoute(edited, from, workbenchRoute(edited, from, to));
     }
   }
+});
+
+test('flow rooms size dynamically and stay walkable on both north and south sides', () => {
+  const mainPlan = buildRoomPlan({
+    room: 'main',
+    fn: 'main',
+    startLine: 1,
+    endLine: 12,
+    lines: [
+      'int main() {',
+      '  int x = 1;',
+      '  if (x > 0) {',
+      '    x = x + 1;',
+      '  } else {',
+      '    x = x - 1;',
+      '  }',
+      '  return x;',
+      '}',
+    ],
+  });
+  const helperPlan = buildRoomPlan({
+    room: 'helper',
+    fn: 'helper',
+    startLine: 1,
+    endLine: 10,
+    lines: [
+      'int helper(int n) {',
+      '  int s = 0;',
+      '  while (n > 0) {',
+      '    s = s + n;',
+      '    n = n - 1;',
+      '  }',
+      '  return s;',
+      '}',
+    ],
+  });
+  const plans = new Map([['main', mainPlan], ['helper', helperPlan]]);
+  const manor = manorLayout(['main', 'helper'], undefined, plans);
+  const mainRoom = manor.rooms.find(r => r.name === 'main')!;
+  const helperRoom = manor.rooms.find(r => r.name === 'helper')!;
+  assert.equal(mainRoom.side, -1);
+  assert.equal(helperRoom.side, 1);
+  assert.ok(mainRoom.plan);
+  assert.ok(helperRoom.plan);
+
+  // Route from first station in main to last station in helper and back.
+  const start = workbenchStand(mainRoom);
+  const helperLast = helperPlan.stations.at(-1)!.stand;
+  const toHelper = stationRoute(manor, start, helperRoom, helperLast);
+  assertRoute(manor, start, toHelper);
+  const atHelper = roomToWorld(manor, helperRoom, helperLast);
+  const backToMain = stationRoute(manor, atHelper, mainRoom, mainPlan.stations.at(-1)!.stand);
+  assertRoute(manor, atHelper, backToMain);
 });

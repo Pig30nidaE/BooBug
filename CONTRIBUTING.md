@@ -4,7 +4,7 @@ README.ko.md의 협업 규칙을 따른다. 규칙은 README.ko.md `## 협업 �
 
 ## 부품이 사는 폴더
 
-목표 구조다. 지금 `src/`는 시제품 그대로 평평하고, workspace-tools 작업에서 이 구조로 나눈다.
+지금 구조다. workspace-tools 작업 1에서 나눴다.
 
 | 부품 | 폴더 |
 |---|---|
@@ -12,11 +12,15 @@ README.ko.md의 협업 규칙을 따른다. 규칙은 README.ko.md `## 협업 �
 | 공통 상태 (소스, 실행 기록, 되감기, 이어서 실행, 브레이크포인트, 출력, 게임 연결 지점) | `src/state/` |
 | 에디터 (CodeMirror 6) | `src/panels/editor/` |
 | 그 밖의 패널 (툴바, 콘솔, 수첩, 타임라인, 도움말) | `src/panels/` |
-| 맵 (Phaser 4, 맵 모델) | `src/game/` |
+| 맵 (Phaser 4 호출 맵, Three.js 3D 저택, 맵 모델) | `src/game/` |
+| 화면 틀 (상단 바, 아이콘 바, 크기 조절) | `src/shell/` |
+| 브라우저 디스크 접근, 브리지 클라이언트 | `src/platform/` |
+| clang + lldb-dap 브리지 (개발 서버) | `server/bridge/` |
+| 브리지 결과를 세션으로 | `src/state/native/` |
 | 화면 조립 | `src/app.tsx`, `src/main.tsx` |
 | C 예제 | `examples/` |
 | 스프라이트 | `public/assets/` |
-| 테스트 | `src/**/*.test.ts` |
+| 테스트 | `src/**/*.test.ts`, `server/**/*.test.ts` |
 | 계약 | `src/state/`, `src/interp/types.ts` |
 
 ## 담당 영역

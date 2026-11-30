@@ -8,7 +8,9 @@
     "dev": "vite",
     "build": "vite build",
     "test": "node --test \"src/**/*.test.ts\" \"server/**/*.test.ts\"",
-    "typecheck": "tsc --noEmit"
+    "test:e2e": "bash scripts/e2e.sh",
+    "typecheck": "tsc --noEmit",
+    "hooks:install": "git config core.hooksPath .githooks"
   },
   "dependencies": {
     "@codemirror/lang-cpp": "6.0.3",

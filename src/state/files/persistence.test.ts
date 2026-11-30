@@ -150,7 +150,7 @@ test('a new store restores stored files and reopens the last open file', async (
   assert.equal(state.openFileId, savedOpen.id);
   assert.equal(openText(store).text, savedOpen.text);
   assert.equal(openText(store).savedText, savedOpen.text);
-  assert.ok(state.session !== null);
+  assert.equal(state.session, null);
   const copy = state.files.find((f) => f.copyOfId !== undefined);
   assert.equal(copy?.copyOfId, 'example:lantern-sample.c');
   assert.equal(state.files[0].text, EXAMPLE_SOURCE);

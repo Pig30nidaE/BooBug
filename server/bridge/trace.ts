@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type {
+  NativeCheckResult,
   NativeDiagnostic,
   NativeEnd,
   NativeFrame,
@@ -163,7 +164,7 @@ async function symbolsOf(object: string, cwd: string): Promise<UnitSymbols> {
   return { object, ...objectSymbols(r.stdout) };
 }
 
-async function compile(req: NativeRunRequest, work: string) {
+export async function compileProject(req: NativeRunRequest, work: string) {
   const mainPath = safePath(req.main.path);
   if (mainPath === null) throw new Error(`Bad file path "${req.main.path}"`);
   const others: string[] = [];
@@ -244,6 +245,43 @@ async function compile(req: NativeRunRequest, work: string) {
   return { ok: true as const, src, binary, warnings: parseProjectDiagnostics(stderr, srcRoot) };
 }
 
+// Syntax-only check of the request's main file with the same include paths and heap shim as
+// a real run, so the editor shows clang's own errors and warnings for real C.
+export async function checkNative(req: NativeRunRequest): Promise<NativeCheckResult> {
+  const { clang } = await tools();
+  if (clang === null) return { ok: false, message: 'clang was not found on this computer.' };
+  const mainPath = safePath(req.main.path);
+  if (mainPath === null) return { ok: false, message: `Bad file path "${req.main.path}"` };
+  const work = await realpath(await mkdtemp(path.join(tmpdir(), 'boobug-check-')));
+  try {
+    for (const f of [...req.files, req.main]) {
+      const p = safePath(f.path);
+      if (p === null) continue;
+      await mkdir(path.join(work, 'src', path.dirname(p)), { recursive: true });
+      await writeFile(path.join(work, 'src', p), f.text);
+    }
+    await writeFile(path.join(work, 'boobug_hooks.h'), HOOKS_H);
+    const srcRoot = path.join(work, 'src');
+    const src = path.join(srcRoot, mainPath);
+    const args = [
+      '-fsyntax-only', '-fno-color-diagnostics', '-Wall',
+      '-iquote', srcRoot, '-iquote', path.dirname(src),
+      '-include', path.join(work, 'boobug_hooks.h'), src,
+    ];
+    let stderr = '';
+    try {
+      stderr = (await exec('clang', args, { cwd: work, timeout: 15_000, maxBuffer: 4 * 2 ** 20 })).stderr;
+    } catch (error) {
+      const e = error as { stderr?: string; message: string };
+      if (e.stderr === undefined) return { ok: false, message: e.message };
+      stderr = e.stderr;
+    }
+    return { ok: true, diagnostics: parseProjectDiagnostics(stderr, srcRoot) };
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+}
+
 export async function runNative(req: NativeRunRequest): Promise<NativeRunResult> {
   const started = Date.now();
   const { clang, lldbDap } = await tools();
@@ -252,13 +290,22 @@ export async function runNative(req: NativeRunRequest): Promise<NativeRunResult>
   // realpath: on macOS /var is /private/var, and LLDB reports the resolved path.
   const work = await realpath(await mkdtemp(path.join(tmpdir(), 'boobug-run-')));
   try {
-    const built = await compile(req, work);
+    const built = await compileProject(req, work);
     if (!built.ok) return { ok: false, stage: 'compile', diagnostics: built.diagnostics, message: built.message };
     const heapFile = path.join(work, 'heap.log');
     const stdinFile = path.join(work, 'stdin.txt');
     await writeFile(heapFile, '');
     await writeFile(stdinFile, req.stdin);
-    const result = await trace(lldbDap, path.join(work, 'src'), built.binary, work, heapFile, stdinFile, req.maxSteps ?? DEFAULT_MAX_STEPS);
+    const result = await trace(
+      lldbDap,
+      path.join(work, 'src'),
+      built.binary,
+      work,
+      heapFile,
+      stdinFile,
+      req.args ?? [],
+      req.maxSteps ?? DEFAULT_MAX_STEPS,
+    );
     return { ok: true, ...result, warnings: built.warnings, ms: Date.now() - started };
   } catch (error) {
     return { ok: false, stage: 'bridge', message: error instanceof Error ? error.message : String(error) };
@@ -275,6 +322,7 @@ async function trace(
   work: string,
   heapFile: string,
   stdinFile: string,
+  args: readonly string[],
   maxSteps: number,
 ): Promise<{ steps: NativeStep[]; end: NativeEnd }> {
   const dap = new DapClient(adapterPath);
@@ -308,7 +356,7 @@ async function trace(
       linesStartAt1: true, columnsStartAt1: true, supportsRunInTerminalRequest: false,
     });
     const launch = dap.request('launch', {
-      program: binary, cwd: work, args: [], env: { BOOBUG_HEAP: heapFile },
+      program: binary, cwd: work, args: [...args], env: { BOOBUG_HEAP: heapFile },
       stopOnEntry: false,
       stdio: [stdinFile, null, null],
       initCommands: ['settings set target.process.thread.step-avoid-regexp ^(bb_|__)'],
