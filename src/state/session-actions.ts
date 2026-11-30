@@ -1,3 +1,4 @@
+import { acceptedSource } from './source-history.ts';
 // Actions that change the run state. Panels call these instead of session.ts.
 import type { Snapshot } from '../interp/types.ts';
 import { peekNextLine } from '../interp/interpreter.ts';
@@ -448,15 +449,18 @@ export function createSessionActions(
     editOpenFile: (text) =>
       target.update((state) => {
         const next = editOpenFileState(state, text);
-        if (next === state) return state;
-        // Clear stale compile errors once the user edits the file in Edit mode.
-        if (next.mode === 'edit' && next.native.fileId === next.openFileId && next.native.status === 'failed') {
-          return {
-            ...next,
-            native: { ...next.native, status: 'idle', message: null, diagnostics: [] },
-          };
-        }
-        return next;
+        const file = openFile(next);
+        const restoredSource = file !== null && file.text === acceptedSource(next, file);
+        const clearSourceError = restoredSource && next.sourceError !== null;
+        // Discarding a failed draft restores the accepted trace, including its clean source state.
+        const clearNativeError = (next !== state && next.mode === 'edit' || restoredSource) &&
+          next.native.fileId === next.openFileId && next.native.status === 'failed';
+        if (!clearSourceError && !clearNativeError) return next;
+        return { ...next,
+          sourceError: clearSourceError ? null : next.sourceError,
+          native: clearNativeError
+            ? { ...next.native, status: 'idle', message: null, diagnostics: [] } : next.native,
+        };
       }),
     openFile: (id) => target.update((state) => openFileById(state, ctrl, id)),
     createFile: () => target.update((state) => createUserFile(state, ctrl)),

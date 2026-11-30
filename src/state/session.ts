@@ -10,6 +10,12 @@ import { findFunction, parseProgram } from '../interp/parser.ts';
 import { skipDirectives } from './directives.ts';
 import type { CallExpr, Program, Result, Snapshot, Stmt } from '../interp/types.ts';
 
+export interface RecordedSource {
+  readonly fileId: string;
+  readonly path: string;
+  readonly text: string;
+}
+
 export interface Session {
   readonly source: string;
   readonly program: Program;
@@ -19,6 +25,9 @@ export interface Session {
   // A run recorded by the native bridge (clang + lldb-dap): the log is the whole run, and
   // stepping only moves through it. Edits need a new recording (state/native/).
   readonly native?: true;
+  // Sources accepted together by a native project recording.
+  readonly entryFileId?: string;
+  readonly sourceFiles?: readonly RecordedSource[];
 }
 
 export interface ResumeReport {
