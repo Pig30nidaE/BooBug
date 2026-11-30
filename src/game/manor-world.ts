@@ -24,7 +24,9 @@ import {
 import type { Point } from './manor-layout.ts';
 import { approachSpeed, GAITS, speedBeforeStop, steerFacing } from './manor-locomotion.ts';
 import type { Gait } from './manor-locomotion.ts';
-import { disposeModels, loadManorAssets, ManorActor, prop } from './manor-models.ts';
+import { loadManorAssets, prop } from './manor-models.ts';
+import { ManorActor } from './manor-actor.ts';
+import { disposeModels } from './manor-resources.ts';
 import type { ManorAssets } from './manor-models.ts';
 
 const KEYS = new Set<string>([
