@@ -221,7 +221,7 @@ export class ManorWorld {
       signal.throwIfAborted();
       return new ManorWorld(host, assets, actions);
     } catch (error) {
-      disposeModels(assets.rig, assets.explorer, ...[...assets.assets.values()].map(asset => asset.object));
+      assets.dispose();
       throw error;
     }
   }
@@ -903,7 +903,8 @@ export class ManorWorld {
     this.trap.dispose();
     this.roomStage.dispose();
     this.clearBuilding();
-    disposeModels(this.scene, this.assets.rig, this.assets.explorer, ...[...this.assets.assets.values()].map(asset => asset.object));
+    this.assets.dispose();
+    disposeModels(this.scene);
   }
 }
 
