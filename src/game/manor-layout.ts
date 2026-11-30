@@ -1,3 +1,7 @@
+import { isOpenAt } from './flow-grid.ts';
+import { ROOM_DOOR, routeInRoom } from './room-plan.ts';
+import type { RoomPlan } from './room-plan.ts';
+
 export interface Point {
   x: number;
   z: number;
@@ -12,16 +16,23 @@ interface Bounds {
 
 export interface Room extends Point {
   slot: number;
+  col: number;
   name: string;
   wing: number;
   side: -1 | 1;
+  half: number;
+  depth: number;
   bounds: Bounds;
   door: Point;
   bench: Point;
+  plan?: RoomPlan;
 }
 
 export const BAY = 8;
-const WING_GAP = 22;
+const ROOM_GAP = 0.4;
+const WING_BACK_GAP = 2.4;
+const DEFAULT_HALF = 3.8;
+const DEFAULT_DEPTH = 7.8;
 export const HALL_HALF = 2;
 export const DOOR_HALF = 0.84;
 export const RADIUS = 0.22;
@@ -34,12 +45,27 @@ export function contains(area: Bounds, x: number, z: number, margin = 0): boolea
     z > area.back + margin && z < area.front - margin;
 }
 
-export function manorLayout(names: readonly string[], previous?: Layout): Layout {
+function localToWorldRaw(roomX: number, hallZ: number, side: -1 | 1, p: Point): Point {
+  return { x: roomX - side * p.x, z: hallZ - side * p.z };
+}
+
+export function roomToWorld(layout: Layout, room: Room, p: Point): Point {
+  return localToWorldRaw(room.x, layout.wings[room.wing].z, room.side, p);
+}
+
+export function worldToRoom(layout: Layout, room: Room, p: Point): Point {
+  const hall = layout.wings[room.wing].z;
+  return { x: (p.x - room.x) * -room.side, z: (p.z - hall) * -room.side };
+}
+
+export function manorLayout(
+  names: readonly string[],
+  previous?: Layout,
+  plans?: ReadonlyMap<string, RoomPlan>,
+): Layout {
   const ordered = names.includes('main') ? ['main', ...names.filter(n => n !== 'main')] : names;
   const columns = previous?.rooms.length ? previous.columns : Math.max(2, Math.min(4, Math.ceil(ordered.length / 2)));
   const capacity = columns * 2;
-  const west = -6;
-  const east = (columns - 1) * BAY + 6;
   const retained = new Map(previous?.rooms.filter(room => names.includes(room.name)).map(room => [room.name, room.slot]));
   const used = new Set(retained.values());
   const slots = ordered.map(name => {
@@ -50,24 +76,61 @@ export function manorLayout(names: readonly string[], previous?: Layout): Layout
     used.add(slot);
     return slot;
   });
-  const wings = Array.from({ length: Math.max(1, Math.ceil((Math.max(0, ...slots) + 1) / capacity)) }, (_, index) => {
-    const z = -index * WING_GAP;
-    return { index, z, bounds: { left: west - 2, right: east + 2, back: z - HALL_HALF, front: z + HALL_HALF } };
-  });
-  const rooms = ordered.map((name, index): Room => {
+
+  const wingCount = Math.max(1, Math.ceil((Math.max(0, ...slots) + 1) / capacity));
+  const colHalf = Array.from({ length: columns }, () => DEFAULT_HALF);
+  const northReach = Array.from({ length: wingCount }, () => HALL_HALF + DEFAULT_DEPTH);
+  const southReach = Array.from({ length: wingCount }, () => HALL_HALF + DEFAULT_DEPTH);
+
+  const dims = ordered.map((name, index) => {
     const slot = slots[index];
     const wing = Math.floor(slot / capacity);
-    const x = Math.floor(slot % capacity / 2) * BAY;
-    const side = slot % 2 === 0 ? -1 : 1;
+    const col = Math.floor((slot % capacity) / 2);
+    const side: -1 | 1 = slot % 2 === 0 ? -1 : 1;
+    const plan = plans?.get(name);
+    const half = plan ? Math.max(DEFAULT_HALF, plan.halfWidth) : DEFAULT_HALF;
+    const depth = plan ? Math.max(DEFAULT_DEPTH, plan.depth) : DEFAULT_DEPTH;
+    if (half > colHalf[col]) colHalf[col] = half;
+    const reach = HALL_HALF + depth;
+    if (side === -1 && reach > northReach[wing]) northReach[wing] = reach;
+    if (side === 1 && reach > southReach[wing]) southReach[wing] = reach;
+    return { name, slot, wing, col, side, half, depth, plan };
+  });
+
+  const colX = Array.from({ length: columns }, () => 0);
+  for (let c = 1; c < columns; c++) {
+    colX[c] = colX[c - 1] + colHalf[c - 1] + colHalf[c] + ROOM_GAP;
+  }
+  const west = colX[0] - colHalf[0] - 2.2;
+  const east = colX[columns - 1] + colHalf[columns - 1] + 2.2;
+
+  const wingZ = Array.from({ length: wingCount }, () => 0);
+  for (let w = 1; w < wingCount; w++) {
+    wingZ[w] = wingZ[w - 1] - (northReach[w - 1] + southReach[w] + WING_BACK_GAP);
+  }
+
+  const wings = wingZ.map((z, index) => ({
+    index, z, bounds: { left: west - 2, right: east + 2, back: z - HALL_HALF, front: z + HALL_HALF },
+  }));
+
+  const rooms = dims.map(({ name, slot, wing, col, side, half, depth, plan }): Room => {
+    const x = colX[col];
     const hall = wings[wing].z;
-    const inner = hall + side * HALL_HALF, outer = hall + side * 9.8;
+    const inner = hall + side * HALL_HALF;
+    const outer = hall + side * (HALL_HALF + depth);
+    const centerZ = depth === DEFAULT_DEPTH ? hall + side * 5.25 : hall + side * (HALL_HALF + depth / 2);
+    const bench = plan && plan.stations.length > 0
+      ? localToWorldRaw(x, hall, side, plan.stations[0].stand)
+      : { x, z: hall + side * 7.5 };
     return {
-      name, slot, wing, side, x, z: hall + side * 5.25,
-      bounds: { left: x - 3.8, right: x + 3.8, back: Math.min(inner, outer), front: Math.max(inner, outer) },
+      name, slot, col, wing, side, x, z: centerZ, half, depth,
+      bounds: { left: x - half, right: x + half, back: Math.min(inner, outer), front: Math.max(inner, outer) },
       door: { x, z: inner },
-      bench: { x, z: hall + side * 7.5 },
+      bench,
+      ...(plan ? { plan } : {}),
     };
   });
+
   const spines = wings.length > 1 ? [west, east].map(x => ({
     left: x - 2, right: x + 2, back: wings[wings.length - 1].z - 1, front: 1,
   })) : [];
@@ -107,6 +170,7 @@ export function walkable(layout: Layout, open: ReadonlySet<string>, x: number, z
     if (contains(room.bounds, x, z, RADIUS)) {
       const xx = (x - room.x) * -room.side;
       const zz = (z - layout.wings[room.wing].z) * -room.side;
+      if (room.plan) return isOpenAt(room.plan.grid, xx, zz);
       const bench = Math.abs(xx) < 1.2 && Math.abs(zz + 7.5) < 0.52;
       const shelves = xx < -2.68 && Math.abs(zz + 7.2) < 1;
       const coffin = room.name === 'main' && xx < -2.55 && Math.abs(zz + 4.25) < 1;
@@ -118,23 +182,38 @@ export function walkable(layout: Layout, open: ReadonlySet<string>, x: number, z
 }
 
 export function wingAt(layout: Layout, point: Point): number {
-  return Math.max(0, Math.min(layout.wings.length - 1, Math.round(-point.z / WING_GAP)));
+  let best = 0;
+  let bestDist = Infinity;
+  for (const wing of layout.wings) {
+    const d = Math.abs(point.z - wing.z);
+    if (d < bestDist) {
+      best = wing.index;
+      bestDist = d;
+    }
+  }
+  return best;
 }
 
 function accessHall(layout: Layout, from: Point) {
-  const wing = wingAt(layout, from);
-  const hall = layout.wings[wing].z;
-  const room = layout.rooms.find(room => room.wing === wing &&
-    Math.abs(room.x - from.x) < 3.8 &&
-    (from.z - hall) * room.side >= HALL_HALF - 0.22 &&
-    (from.z - hall) * room.side < 9.8);
+  const room = layout.rooms.find(r => {
+    const hall = layout.wings[r.wing].z;
+    return Math.abs(r.x - from.x) < r.half &&
+      (from.z - hall) * r.side >= HALL_HALF - 0.22 &&
+      (from.z - hall) * r.side < HALL_HALF + r.depth;
+  });
   if (room) {
+    const hall = layout.wings[room.wing].z;
+    if (room.plan) {
+      const localFrom = worldToRoom(layout, room, from);
+      const pts = routeInRoom(room.plan, localFrom, ROOM_DOOR).map(p => roomToWorld(layout, room, p));
+      return { wing: room.wing, x: room.x, path: [...pts, { x: room.x, z: hall }] };
+    }
     const aisle = room.x + (from.x < room.x ? -1.65 : 1.65);
     const turn = hall + room.side * 6.55;
     const path = (from.z - hall) * room.side > 6.75
       ? [{ x: aisle, z: from.z }, { x: aisle, z: turn }, { x: room.x, z: turn }]
       : [{ x: room.x, z: from.z }];
-    return { wing, x: room.x, path: [...path, { x: room.x, z: hall }] };
+    return { wing: room.wing, x: room.x, path: [...path, { x: room.x, z: hall }] };
   }
   if (contains(layout.garden, from.x, from.z) ||
       contains(layout.stairs, from.x, from.z) || contains(layout.crypt, from.x, from.z) ||
@@ -142,6 +221,8 @@ function accessHall(layout: Layout, from: Point) {
     return { wing: 0, x: layout.east,
       path: [{ x: layout.east, z: from.z }, { x: layout.east, z: 0 }] };
   }
+  const wing = wingAt(layout, from);
+  const hall = layout.wings[wing].z;
   return { wing, x: from.x, path: [{ x: from.x, z: hall }] };
 }
 
@@ -155,7 +236,22 @@ function hallRoute(layout: Layout, from: Point, wing: number, destination: numbe
     { x: spine, z }, { x: destination, z }];
 }
 
+export function stationRoute(layout: Layout, from: Point, to: Room, localTarget: Point): Point[] {
+  if (!to.plan) return roomRoute(layout, from, to);
+  if (contains(to.bounds, from.x, from.z)) {
+    return routeInRoom(to.plan, worldToRoom(layout, to, from), localTarget).map(p => roomToWorld(layout, to, p));
+  }
+  const hallPts = hallRoute(layout, from, to.wing, to.x);
+  const doorWorld = roomToWorld(layout, to, ROOM_DOOR);
+  const inside = routeInRoom(to.plan, ROOM_DOOR, localTarget).map(p => roomToWorld(layout, to, p));
+  return [...hallPts, doorWorld, ...inside];
+}
+
 export function roomRoute(layout: Layout, from: Point, to: Room): Point[] {
+  if (to.plan) {
+    const target = to.plan.stations[0]?.stand ?? ROOM_DOOR;
+    return stationRoute(layout, from, to, target);
+  }
   if (contains(to.bounds, from.x, from.z)) {
     return [...accessHall(layout, from).path.slice(0, -1), to];
   }
@@ -163,10 +259,15 @@ export function roomRoute(layout: Layout, from: Point, to: Room): Point[] {
 }
 
 export function workbenchStand(room: Room): Point {
+  if (room.plan) return room.bench;
   return { x: room.x - room.side * 1.65, z: room.z + room.side * 0.47 };
 }
 
 export function workbenchRoute(layout: Layout, from: Point, room: Room): Point[] {
+  if (room.plan) {
+    const target = room.plan.stations[0]?.stand ?? ROOM_DOOR;
+    return stationRoute(layout, from, room, target);
+  }
   return [...roomRoute(layout, from, room), workbenchStand(room)];
 }
 

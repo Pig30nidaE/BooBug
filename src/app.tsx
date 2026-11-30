@@ -34,6 +34,14 @@ import { peekNextLine, peekNextStmt } from './interp/interpreter.ts';
 import { roomLinks } from './game/map-model.ts';
 import { ManorPlay } from './game/manor-play.tsx';
 import type { ManorPlayHandle } from './game/manor-play.tsx';
+import type { RoomSource } from './game/room-plan.ts';
+import {
+  CODE_SNIPPETS, deleteStatementAt, insertSnippetAfter, replaceLineAt, wrapStatementsAfter,
+  type CodeMutation,
+} from './game/code-patch.ts';
+import {
+  type CodeHistory, EMPTY_HISTORY, recordEdit, redoEdit, type Step, undoEdit,
+} from './state/code-history.ts';
 import { firstChangedLine, type Session } from './state/session.ts';
 import {
   type ManorCue,
@@ -349,6 +357,7 @@ interface EditorPaneProps {
   values?: ValueView | null;
   runtimeError?: SourceError | null;
   jumpTo?: { line: number; request: number } | null;
+  followLine?: { line: number; request: number } | null;
   onRequestClose(id: string | null): void;
 }
 
@@ -357,7 +366,7 @@ type PaneFactory = (props: Omit<EditorPaneProps, 'state' | 'file' | 'onRequestCl
 // Tabs, then the editor of the active tab.
 function EditorPane(props: EditorPaneProps) {
   const { state, file, highlightLine, highlightKind, extra, onRequestClose } = props;
-  const { notExecuted = null, changed = null, values = null, runtimeError = null, jumpTo = null } = props;
+  const { notExecuted = null, changed = null, values = null, runtimeError = null, jumpTo = null, followLine = null } = props;
   const [status, setStatus] = useState<EditorStatus>(() => ({
     line: 1,
     col: 1,
@@ -457,6 +466,7 @@ function EditorPane(props: EditorPaneProps) {
           breakpoints={state.breakpoints}
           values={values}
           jumpTo={jumpTo}
+          followLine={followLine}
           onCursor={actions.setCursor}
           onStatus={setStatus}
           onToggleBreakpoint={actions.toggleBreakpoint}
@@ -572,6 +582,23 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     }
     return orderedRooms;
   }, [project, orderedRooms, isDebug, session]);
+  const roomSources = useMemo<RoomSource[]>(() => {
+    const byId = new Map(state.files.map((f) => [f.id, f]));
+    const out: RoomSource[] = [];
+    for (const sym of project.symbols) {
+      const srcFile = byId.get(sym.fileId);
+      if (!srcFile) continue;
+      const allLines = srcFile.text.split('\n');
+      out.push({
+        room: sym.room,
+        fn: sym.fn,
+        startLine: sym.line,
+        endLine: sym.endLine,
+        lines: allLines.slice(sym.line - 1, sym.endLine),
+      });
+    }
+    return out;
+  }, [project.symbols, state.files]);
   // The function room that holds the editor caret, so moving the caret walks the manor character.
   const cursorRoom = useMemo(
     () => symbolAtCursor(project, file.id, state.cursor.line)?.room ?? null,
@@ -729,6 +756,109 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     }
     if (state.debugView === 'explore') showPanel('code');
   }, [isDebug, state.debugView, showPanel, onResize]);
+  const [followEditor, setFollowEditor] = useState<{ line: number; request: number } | null>(null);
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+
+  const onManorLocate = useCallback((fn: string, line?: number) => {
+    if (!layoutRef.current.code) return;
+    const s = store.getState();
+    const sym = symbolByRoom(projectRef.current, fn);
+    if (sym !== null) {
+      if (sym.fileId !== s.openFileId) actions.openFile(sym.fileId);
+      const targetLine = line ?? sym.line;
+      setFollowEditor((prev) => ({ line: targetLine, request: (prev?.request ?? 0) + 1 }));
+      return;
+    }
+    const text = openFile(s)?.text ?? '';
+    const target =
+      line ??
+      functionsOf(text).find((f) => f.name === fn)?.line ??
+      s.session?.program.functions.find((f) => f.name === fn)?.line;
+    if (target !== undefined) {
+      setFollowEditor((prev) => ({ line: target, request: (prev?.request ?? 0) + 1 }));
+    }
+  }, []);
+
+  const historyRef = useRef<CodeHistory>(EMPTY_HISTORY);
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+  const onManorMutateCode = useCallback((op: CodeMutation) => {
+    const s = store.getState();
+    const sym = symbolByRoom(projectRef.current, op.room);
+    if (sym !== null && sym.fileId !== s.openFileId) {
+      actions.openFile(sym.fileId);
+    }
+    const targetFile = openFile(store.getState());
+    if (targetFile === null) return;
+    let nextText = targetFile.text;
+    if (op.kind === 'delete') {
+      nextText = deleteStatementAt(targetFile.text, op.line);
+    } else if (op.kind === 'replace') {
+      nextText = replaceLineAt(targetFile.text, op.line, op.code);
+    } else if (op.kind === 'insert') {
+      if (op.wrap && op.wrap.count > 0) {
+        nextText = wrapStatementsAfter(
+          targetFile.text, op.afterLine, op.wrap.count, op.wrap.header, op.wrap.tail,
+        ).text;
+      } else {
+        let lines = op.lines;
+        if (!lines) {
+          const spec = CODE_SNIPPETS.find((item) => item.id === op.snippetId);
+          if (!spec) return;
+          lines = spec.lines;
+          if (op.snippetId === 'call') {
+            const callee = projectRef.current.symbols.find((item) => item.room !== op.room)?.fn ?? 'helper';
+            lines = [`${callee}();`];
+          }
+        }
+        nextText = insertSnippetAfter(targetFile.text, op.afterLine, lines).text;
+      }
+    }
+    if (nextText !== targetFile.text) {
+      const label =
+        op.kind === 'delete' ? `Deleted line ${op.line}`
+          : op.kind === 'replace' ? `Changed line ${op.line}`
+            : `Inserted after line ${op.afterLine}`;
+      actions.editOpenFile(nextText);
+      // Editing a built-in example opens an editable copy, so record against the file that
+      // actually holds the new text now.
+      const edited = openFile(store.getState());
+      if (edited !== null && edited.text === nextText) {
+        historyRef.current = recordEdit(historyRef.current, {
+          fileId: edited.id, before: targetFile.text, after: nextText, label,
+        });
+        setCanUndo(true);
+        setCanRedo(false);
+      }
+      if (op.kind === 'delete') {
+        actions.appendConsoleLine(`${label} in the manor. Press Ctrl/Cmd+Z in the manor (or Undo) to bring it back.`);
+      }
+    }
+  }, []);
+
+  // Undo / redo for edits made from the manor. Text typed in the editor keeps CodeMirror's own
+  // undo; an entry whose file was edited since is skipped instead of overwriting that typing.
+  const applyHistoryStep = useCallback((step: Step, verb: string) => {
+    historyRef.current = step.history;
+    setCanUndo(step.history.undo.length > 0);
+    setCanRedo(step.history.redo.length > 0);
+    if (step.apply === null) {
+      actions.appendConsoleLine(`Nothing to ${verb.toLowerCase()} in the manor.`);
+      return;
+    }
+    if (step.apply.fileId !== store.getState().openFileId) actions.openFile(step.apply.fileId);
+    actions.editOpenFile(step.apply.text);
+    actions.appendConsoleLine(`${verb}: ${step.apply.label}.`);
+  }, []);
+  const textOfFile = (id: string) => store.getState().files.find((f) => f.id === id)?.text;
+  const onManorUndo = useCallback(() => {
+    applyHistoryStep(undoEdit(historyRef.current, textOfFile), 'Undo');
+  }, [applyHistoryStep]);
+  const onManorRedo = useCallback(() => {
+    applyHistoryStep(redoEdit(historyRef.current, textOfFile), 'Redo');
+  }, [applyHistoryStep]);
+
   const onManorSource = useCallback(
     (fn: string, line?: number, path?: string) => {
       const s = store.getState();
@@ -1338,8 +1468,10 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
               {view === 'manor' ? (
                 <ManorPlay
                   rooms={rooms}
+                  roomSources={roomSources}
                   purposes={purposes}
                   snapshot={presented.snapshot}
+                  activeLine={isDebug ? highlightLine : null}
                   execution={presented.beat}
                   sourcePreview={sourcePreview}
                   progress={isDebug && session !== null ? {
@@ -1359,10 +1491,15 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   muted={muted}
                   zoom={ZOOM_STEPS[zoomIndex]}
                   cursorRoom={isDebug && state.debugView === 'play' ? null : cursorRoom}
+                  cursorLine={isDebug && state.debugView === 'play' ? null : state.cursor.line}
                   followExecution={isDebug && state.debugView === 'play'}
                   onDrawn={onDrawn}
                   onReady={onManorReady}
                   onSource={onManorSource}
+                  onLocate={onManorLocate}
+                  onMutateCode={onManorMutateCode}
+                  onUndoCode={canUndo ? onManorUndo : undefined}
+                  onRedoCode={canRedo ? onManorRedo : undefined}
                   onInspect={onManorInspect}
                   onFallback={() => setView('map')}
                 />
@@ -1512,6 +1649,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   values,
                   runtimeError: isDebugFile ? runtimeError : null,
                   jumpTo,
+                  followLine: followEditor,
                   extra: (
                     <>
                       {isDebug && session !== null && (

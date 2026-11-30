@@ -111,21 +111,28 @@ function compactLabel(code: string, kind: StationKind, callTarget?: string): str
   return stripped.length > 18 ? `${stripped.slice(0, 17)}…` : stripped;
 }
 
+function findUserCall(trimmed: string): string | undefined {
+  const callMatches = [...trimmed.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\s*\(/g)];
+  for (const m of callMatches) {
+    const name = m[1];
+    if (!CALL_KEYWORDS.has(name)) return name;
+  }
+  return undefined;
+}
+
 function classifyStatement(trimmed: string): { kind: StationKind; callTarget?: string } {
-  if (/^return\b/.test(trimmed)) return { kind: 'return' };
+  if (/^return\b/.test(trimmed)) {
+    const callTarget = findUserCall(trimmed);
+    return callTarget ? { kind: 'return', callTarget } : { kind: 'return' };
+  }
   if (/^(?:while|for)\s*\(/.test(trimmed)) return { kind: 'loop' };
   if (/^if\s*\(/.test(trimmed)) return { kind: 'branch' };
   if (/\b(?:malloc|calloc|realloc)\s*\(/.test(trimmed)) return { kind: 'alloc' };
   if (/\bfree\s*\(/.test(trimmed)) return { kind: 'free' };
 
   // Detect user function calls like `sq = square(i);` or `int total = fill(3);`
-  const callMatches = [...trimmed.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\s*\(/g)];
-  for (const m of callMatches) {
-    const name = m[1];
-    if (!CALL_KEYWORDS.has(name)) {
-      return { kind: 'call', callTarget: name };
-    }
-  }
+  const callTarget = findUserCall(trimmed);
+  if (callTarget) return { kind: 'call', callTarget };
 
   if (/^(?:const\s+|static\s+|unsigned\s+|signed\s+|long\s+|short\s+)*(?:int|char|float|double|size_t|bool|struct\s+\w+)\b/.test(trimmed)) {
     return { kind: 'decl' };
