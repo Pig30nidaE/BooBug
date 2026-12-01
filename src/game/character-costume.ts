@@ -6,12 +6,17 @@ import {
 import type { Object3D } from 'three';
 import { CLOTH_COLUMNS, CLOTH_ROWS, cloth, hatCrown, mesh } from './character-geometry.ts';
 import type { ClothPanel } from './character-geometry.ts';
-import { CHARACTER_PALETTES, DEFAULT_CHARACTER_STYLE } from '../state/character-style.ts';
-import type { CharacterStyle } from '../state/character-style.ts';
+import { CHARACTER_PALETTES, CHARACTER_SKINS, DEFAULT_CHARACTER_STYLE } from '../state/character-style.ts';
+import type { CharacterId, CharacterStyle } from '../state/character-style.ts';
+import { PlagueDoctorCostume } from './plague-doctor-costume.ts';
+import { FigureRig } from './character-figure.ts';
+import type { CharacterFigure } from './character-figure.ts';
+import { createNatureFigure } from './nature-figures.ts';
+import { createCraftedFigure } from './crafted-figures.ts';
+import { createVampireFigure } from './vampire-costume.ts';
 
 const UP = new Vector3(0, 1, 0);
 const FORWARD = new Vector3(0, 0, 1);
-const SKIN = 0xc9997e;
 const SPECTRAL_SKIN = 0xb8ddd5;
 
 interface BodyPaint {
@@ -38,6 +43,15 @@ export class ExplorerCostume {
   private readonly satchel = new Group();
   private readonly lantern = new Group();
   private readonly clothPanels: ClothPanel[] = [];
+  private readonly keeperCoat: Object3D[] = [];
+  private readonly humanBody: Object3D[] = [];
+  private readonly humanHair: Object3D[] = [];
+  private readonly humanBoots: Object3D[] = [];
+  private readonly figureRig: FigureRig;
+  private readonly figures = new Map<CharacterId, CharacterFigure>();
+  private figure: CharacterFigure | null = null;
+  private identity: CharacterId = 'lantern-keeper';
+  private readonly physician: PlagueDoctorCostume;
   private readonly bodyPaint: BodyPaint[] = [];
   private readonly blinks: number[][] = [];
   private readonly bodyColor = new Color();
@@ -59,6 +73,7 @@ export class ExplorerCostume {
     this.root = root;
     this.spectral = spectral;
     root.updateMatrixWorld(true);
+    this.figureRig = new FigureRig(root, rig);
     this.head = rig.getObjectByName('Head');
     this.spine = rig.getObjectByName('spine_03');
     this.hand = rig.getObjectByName('hand_l');
@@ -76,6 +91,10 @@ export class ExplorerCostume {
     this.buildScarf();
     this.buildSatchel(rig);
     this.buildLantern();
+    this.physician = new PlagueDoctorCostume(rig, {
+      coat: this.coat, lining: this.lining, leather: this.leather, brass: this.brass,
+    }, (object, joint, x, y, z) => this.attach(object, joint, x, y, z),
+    this.clothPanels, spectral);
     this.setStyle(DEFAULT_CHARACTER_STYLE);
   }
 
@@ -90,6 +109,7 @@ export class ExplorerCostume {
   private paintBody(rig: Object3D): void {
     rig.traverse(object => {
       if (!(object instanceof Mesh)) return;
+      this.humanBody.push(object);
       if (object.name === 'Eyes') this.prepareBlink(object);
       if (object.name !== 'Superhero_Female') return;
       object.geometry = object.geometry.clone();
@@ -136,16 +156,19 @@ export class ExplorerCostume {
     const cap = mesh(new SphereGeometry(0.103, 16, 10, 0, Math.PI * 2, 0, 1.48), this.hair);
     cap.scale.set(0.87, 1, 1.04);
     this.attach(cap, this.head, 0, 1.475, -0.012);
+    this.humanHair.push(cap);
     for (const side of [-1, 1]) {
       const lock = mesh(new SphereGeometry(1, 8, 8), this.hair);
       lock.scale.set(0.025, 0.081, 0.029);
       lock.rotation.z = side * -0.12;
       this.attach(lock, this.head, side * 0.067, 1.449, -0.035);
+      this.humanHair.push(lock);
     }
     const fringe = mesh(new SphereGeometry(1, 10, 6), this.hair);
     fringe.scale.set(0.056, 0.021, 0.018);
     fringe.rotation.z = -0.25;
     this.attach(fringe, this.head, -0.028, 1.503, 0.068);
+    this.humanHair.push(fringe);
   }
 
   private buildHeadwear(): void {
@@ -176,41 +199,47 @@ export class ExplorerCostume {
 
   private buildCoat(rig: Object3D): void {
     const waist = rig.getObjectByName('spine_01');
+    const attach = (object: Object3D, joint: Object3D | undefined,
+      x: number, y: number, z: number) => {
+      object.name = 'keeper-coat-part';
+      this.keeperCoat.push(object);
+      this.attach(object, joint, x, y, z);
+    };
     const vest = mesh(new LatheGeometry([
       new Vector2(0.121, -0.135), new Vector2(0.134, -0.075),
       new Vector2(0.159, 0.015), new Vector2(0.151, 0.078),
       new Vector2(0.092, 0.145),
     ], 18), this.coat);
     vest.scale.z = 0.82;
-    this.attach(vest, this.spine, 0, 1.143, 0.003);
+    attach(vest, this.spine, 0, 1.143, 0.003);
     const tunic = mesh(new CylinderGeometry(0.117, 0.16, 0.29, 14, 1, true), this.coat);
     tunic.scale.z = 0.81;
-    this.attach(tunic, waist, 0, 0.922, 0);
+    attach(tunic, waist, 0, 0.922, 0);
     const belt = mesh(new CylinderGeometry(0.127, 0.132, 0.048, 16, 1, true), this.leather);
     belt.scale.z = 0.87;
-    this.attach(belt, waist, 0, 1.001, 0);
+    attach(belt, waist, 0, 1.001, 0);
     const buckle = mesh(new BoxGeometry(0.053, 0.044, 0.016), this.brass);
-    this.attach(buckle, waist, 0, 1.003, 0.115);
+    attach(buckle, waist, 0, 1.003, 0.115);
     const buckleInset = mesh(new BoxGeometry(0.031, 0.025, 0.017), this.leather);
-    this.attach(buckleInset, waist, 0, 1.003, 0.119);
+    attach(buckleInset, waist, 0, 1.003, 0.119);
     const collar = mesh(new CylinderGeometry(0.071, 0.19, 0.11, 16, 1, true), this.lining);
     collar.scale.z = 0.76;
-    this.attach(collar, this.spine, 0, 1.268, -0.014);
+    attach(collar, this.spine, 0, 1.268, -0.014);
     for (const side of [-1, 1]) {
       const panel = cloth(0.23, 0.39, side * 1.8, this.coat);
-      this.attach(panel.mesh, this.spine, side * 0.118, 1.265, -0.098);
+      attach(panel.mesh, this.spine, side * 0.118, 1.265, -0.098);
       this.clothPanels.push(panel);
       const lapel = mesh(new BoxGeometry(0.045, 0.19, 0.016), this.lining);
       lapel.rotation.z = side * -0.22;
-      this.attach(lapel, this.spine, side * 0.064, 1.163, 0.115);
+      attach(lapel, this.spine, side * 0.064, 1.163, 0.115);
     }
     const clasp = mesh(new SphereGeometry(0.027, 10, 6), this.brass);
     clasp.scale.z = 0.42;
-    this.attach(clasp, this.spine, 0, 1.265, 0.111);
+    attach(clasp, this.spine, 0, 1.265, 0.111);
     for (let index = 0; index < 3; index++) {
       const button = mesh(new SphereGeometry(0.011, 8, 6), this.brass);
       button.scale.z = 0.4;
-      this.attach(button, waist, 0, 1.165 - index * 0.058, 0.127);
+      attach(button, waist, 0, 1.165 - index * 0.058, 0.127);
     }
   }
 
@@ -246,6 +275,7 @@ export class ExplorerCostume {
       this.attach(buckle, calf, x, y + 0.055, z + 0.059);
       const inset = mesh(new BoxGeometry(0.013, 0.013, 0.01), this.bootLeather);
       this.attach(inset, calf, x, y + 0.055, z + 0.061);
+      this.humanBoots.push(toe, sole, heel, shaft, cuff, strap, buckle, inset);
     }
   }
 
@@ -311,18 +341,40 @@ export class ExplorerCostume {
   }
 
   setStyle(style: CharacterStyle): void {
+    this.identity = style.character;
+    const human = style.character === 'lantern-keeper' || style.character === 'plague-doctor' ||
+      style.character === 'vampire-librarian';
+    this.figure?.setVisible(false);
+    let figure = this.figures.get(style.character);
+    if (!figure && style.character !== 'lantern-keeper' && style.character !== 'plague-doctor') {
+      figure = (style.character === 'vampire-librarian'
+        ? createVampireFigure(this.figureRig, this.spectral)
+        : createNatureFigure(style.character, this.figureRig, this.spectral) ??
+          createCraftedFigure(style.character, this.figureRig, this.spectral)) ?? undefined;
+      if (figure) this.figures.set(style.character, figure);
+    }
+    this.figure = figure ?? null;
+    this.figure?.setStyle(style);
+    this.figure?.setVisible(true);
+    for (const part of this.humanBody) part.visible = human;
+    for (const part of this.humanBoots) part.visible = human;
+    for (const part of this.humanHair) {
+      part.visible = human && style.character !== 'vampire-librarian';
+    }
     const palette = CHARACTER_PALETTES[style.palette];
+    this.physician.setStyle(human ? style : { ...style, coat: 'none', hat: 'none', mask: 'none' });
+    for (const part of this.keeperCoat) part.visible = human && style.coat === 'keeper';
     this.coat.color.setHex(this.spectral ? 0x3b6c71 : palette.coat);
     this.lining.color.setHex(this.spectral ? 0x88c3bc : palette.lining);
     this.scarfMaterial.color.setHex(this.spectral ? 0xb4e3d0 : palette.scarf);
     this.leather.color.setHex(this.spectral ? 0x365156 : palette.leather);
     this.bootLeather.color.setHex(this.spectral ? 0x304c54 : 0x292932);
     this.brass.color.setHex(this.spectral ? 0xa3dbca : palette.brass);
-    this.witch.visible = style.hat === 'witch';
-    this.hood.visible = style.hat === 'hood';
-    this.scarf.visible = style.scarf;
-    this.satchel.visible = style.satchel;
-    if (this.strap) this.strap.visible = style.satchel;
+    this.witch.visible = human && style.hat === 'witch';
+    this.hood.visible = human && style.hat === 'hood';
+    this.scarf.visible = human && style.scarf;
+    this.satchel.visible = human && style.satchel;
+    if (this.strap) this.strap.visible = human && style.satchel;
     this.lantern.visible = style.lantern;
     for (const paint of this.bodyPaint) {
       for (let index = 0; index < paint.positions.count; index++) {
@@ -330,7 +382,7 @@ export class ExplorerCostume {
         const y = paint.positions.getY(index);
         let color = this.spectral ? 0x5b9290 : palette.coat;
         if ((y > 1.475 && x < 0.105) || x > 0.79) {
-          color = this.spectral ? SPECTRAL_SKIN : SKIN;
+          color = this.spectral ? SPECTRAL_SKIN : CHARACTER_SKINS[style.skin].color;
         }
         else if (x > 0.635 || y < 0.32) color = this.spectral ? 0x314f57 : 0x28252f;
         else if (y < 0.99) color = this.spectral ? 0x43656a : 0x252938;
@@ -345,6 +397,7 @@ export class ExplorerCostume {
     if (dt <= 0) return;
     const elapsed = Math.max(0, Math.min(dt, 0.08));
     this.time += elapsed;
+    this.figure?.update(this.time, speed, reduced, acting);
     const blinkTime = (this.time + (this.spectral ? 1.6 : 0)) % 4.7;
     const blink = !reduced && blinkTime > 4.52
       ? Math.sin((blinkTime - 4.52) / 0.18 * Math.PI) : 0;
@@ -359,12 +412,22 @@ export class ExplorerCostume {
     if (this.spine && !acting && !reduced) {
       this.spine.rotation.z += this.turnLean;
       this.spine.rotation.x += motion * 0.012;
+      if (this.identity === 'bigfoot') this.spine.rotation.x += 0.09;
+      if (this.identity === 'werewolf-gardener') this.spine.rotation.x += 0.13;
+      if (this.identity === 'swamp-collector') this.spine.rotation.z +=
+        Math.sin(this.time * (motion > 0.1 ? 3.6 : 0.9)) * 0.025;
+      if (this.identity === 'stitched-doll') this.spine.rotation.z +=
+        Math.sin(this.time * 2.5) * 0.028;
     }
     if (this.head && !acting && motion < 0.1 && !reduced) {
       this.head.rotation.y += Math.sin(this.time * 0.61) * 0.055;
       this.head.rotation.x += Math.sin(this.time * 0.43) * 0.016;
+      if (this.identity === 'clockwork-doll') {
+        this.head.rotation.y += Math.round(Math.sin(this.time * 0.8) * 3) * 0.025;
+      }
     }
     for (const panel of this.clothPanels) {
+      if (!panel.mesh.visible) continue;
       for (let index = 0; index < panel.positions.count; index++) {
         const offset = index * 3;
         const drop = Math.floor(index / CLOTH_COLUMNS) / (CLOTH_ROWS - 1);

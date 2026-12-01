@@ -8,10 +8,9 @@ import { manorHazard } from '../state/manor-hazard.ts';
 import type { RoomPurpose } from '../state/manor-rooms.ts';
 import { PLAYBACK_RATES } from '../state/manor-presentation.ts';
 import type { PlaybackRate } from '../state/manor-presentation.ts';
-import type { CharacterPreview, CharacterStyle } from '../state/character-style.ts';
-import {
-  CharacterWardrobe, readCharacterStyle, saveCharacterStyle,
-} from './character-wardrobe.tsx';
+import type { CharacterPreview, WardrobeDocument } from '../state/character-style.ts';
+import { CharacterWardrobe } from './character-wardrobe.tsx';
+import { readWardrobeDocument, saveWardrobeDocument } from './character-storage.ts';
 import { ManorMinimap } from './manor-minimap.tsx';
 import type { Layout } from './manor-layout.ts';
 import { BAY, manorLayout } from './manor-layout.ts';
@@ -85,9 +84,10 @@ export function ManorPlay({
   const [search, setSearch] = useState('');
   const [inspection, setInspection] = useState('');
   const [wardrobe, setWardrobe] = useState(false);
-  const [characterStyle, setCharacterStyle] = useState(readCharacterStyle);
+  const [wardrobeDocument, setWardrobeDocument] = useState(readWardrobeDocument);
+  const [characterStyle, setCharacterStyle] = useState(wardrobeDocument.active);
+  const appliedWardrobe = useRef(wardrobeDocument);
   const [preview, setPreview] = useState<CharacterPreview>('idle');
-  const [outfitSaved, setOutfitSaved] = useState(true);
   const wardrobeButton = useRef<HTMLButtonElement>(null);
   const [hud, setHud] = useState<ManorHud>({
     phase: 'ready', paused: false, shownStep: 0, where: '', wing: 0, room: undefined, destination: '', offer: '', page: 0, pages: 1, heaps: 0,
@@ -136,7 +136,12 @@ export function ManorPlay({
     if (!host.current) return;
     const controller = new AbortController();
     const samples = audio.current;
-    const fail = () => setState('error');
+    const fail = () => {
+      setCharacterStyle(appliedWardrobe.current.active);
+      setWardrobe(false);
+      setPreview('idle');
+      setState('error');
+    };
     void ManorWorld.open(host.current, {
       hud: setHud, source: onSource, inspect: text => {
         onInspect(text); setInspection(text); setDetails(true);
@@ -200,14 +205,39 @@ export function ManorPlay({
     scene.current?.setWardrobe(wardrobe);
   }, [state, wardrobe]);
 
+  useEffect(() => {
+    const element = host.current;
+    const previewArea = element?.parentElement?.querySelector('.wardrobe-preview-space');
+    if (!wardrobe || !element || !previewArea) return;
+    const measure = () => {
+      const hostBox = element.getBoundingClientRect();
+      const box = previewArea.getBoundingClientRect();
+      scene.current?.setWardrobeViewport({
+        x: box.x - hostBox.x, y: box.y - hostBox.y,
+        width: box.width, height: box.height,
+      });
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    observer.observe(previewArea);
+    measure();
+    return () => {
+      observer.disconnect();
+      scene.current?.setWardrobeViewport(null);
+    };
+  }, [wardrobe, state]);
+
   const closeWardrobe = () => {
+    setCharacterStyle(wardrobeDocument.active);
     setWardrobe(false);
     setPreview('idle');
     requestAnimationFrame(() => wardrobeButton.current?.focus({ preventScroll: true }));
   };
-  const changeOutfit = (style: CharacterStyle) => {
-    setCharacterStyle(style);
-    setOutfitSaved(saveCharacterStyle(style));
+  const applyOutfit = (document: WardrobeDocument) => {
+    appliedWardrobe.current = document;
+    setWardrobeDocument(document);
+    setCharacterStyle(document.active);
+    return saveWardrobeDocument(document);
   };
 
   useEffect(() => {
@@ -252,11 +282,13 @@ export function ManorPlay({
       <div
         ref={host}
         className="manor-viewport"
-        tabIndex={0}
+        tabIndex={wardrobe ? -1 : 0}
         role="region"
         aria-label="3D manor controls"
         aria-describedby={state === 'ready' ? 'manor-controls' : undefined}
-        onPointerDown={event => event.currentTarget.focus({ preventScroll: true })}
+        onPointerDown={event => {
+          if (!wardrobe) event.currentTarget.focus({ preventScroll: true });
+        }}
       />
       {state === 'loading' && <p className="manor-loading" role="status">{loading}</p>}
       {state === 'error' && (
@@ -274,17 +306,18 @@ export function ManorPlay({
             aria-haspopup="dialog" onClick={() => {
               if (animating) onToggleAnimation();
               onDismissEdit(); setMapOpen(false); setDetails(false);
+              setCharacterStyle(wardrobeDocument.active);
               setPreview('idle'); setWardrobe(true);
             }}>Wardrobe</button>
-          {wardrobe && <>
-            <CharacterWardrobe style={characterStyle} preview={preview}
-              onChange={changeOutfit} onClose={closeWardrobe} onPreview={mode => {
-                setPreview(mode); scene.current?.previewCharacter(mode);
-              }} />
-            {!outfitSaved && <p className="wardrobe-storage-note" role="status">
-              Outfit applies now. Browser storage is unavailable.
-            </p>}
-          </>}
+          {wardrobe && <CharacterWardrobe document={wardrobeDocument} preview={preview}
+            onChange={setCharacterStyle} onApply={applyOutfit} onClose={closeWardrobe}
+            onView={(yaw, pitch) => scene.current?.turnCamera(yaw, pitch)}
+            onZoom={delta => scene.current?.zoomCharacter(delta)}
+            onLighting={mode => scene.current?.setWardrobeLighting(mode)}
+            onScale={mode => scene.current?.setWardrobeScale(mode)}
+            onPreview={mode => {
+              setPreview(mode); scene.current?.previewCharacter(mode);
+            }} />}
           {loading && <small className="manor-load-note" role="status">{loading}</small>}
           {progress && <section className="manor-action" aria-label="Current action" data-phase={hud.phase}>
             <div className="manor-action-meta">
