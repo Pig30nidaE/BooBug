@@ -952,8 +952,8 @@ export class ManorWorld {
 
   // The explorer takes the guide's place and heading (a flow stopped), so the camera, which
   // follows the guide now and the explorer next, does not move.
+  // Called after a flow, so the guide has a place even when it is hidden by now.
   handoffExplorer(): void {
-    if (!this.resident.object.visible) return;
     this.cancelWalk();
     this.keys.clear();
     const from = this.resident.object;
