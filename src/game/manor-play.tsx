@@ -12,7 +12,7 @@ import { manorLayout } from './manor-layout.ts';
 import { ManorWorld } from './manor-world.ts';
 import type { InspectedStation, ManorAimTarget, ManorHud } from './manor-world.ts';
 import { buildRoomPlan, type RoomPlan, type RoomSource } from './room-plan.ts';
-import { CODE_SNIPPETS, type CodeMutation, type SnippetId } from './code-patch.ts';
+import { CODE_SNIPPETS, type CodeMutation, type SnippetId, unwrapPlan } from './code-patch.ts';
 import { ManorRangePicker, type RangeRequest } from './manor-range-picker.tsx';
 import { ManorCodeView } from './manor-code-view.tsx';
 import './manor-play.css';
@@ -377,6 +377,13 @@ export function ManorPlay({
     if (follow) setRangeRequest(null);
   }, [follow]);
 
+  // The aimed statement is an if / while / for / do / { } that Shift+X can unwrap.
+  const aimUnwraps = useMemo(() => {
+    const aim = hud.aim;
+    if (aim === null || !aim.deletable) return false;
+    const source = roomSources.find(src => src.room === aim.room);
+    return source !== undefined && unwrapPlan(source.lines, aim.line - source.startLine + 1) !== null;
+  }, [hud.aim, roomSources]);
   const aimKey = hud.aim && !follow && onMutateCode ? `${hud.aim.room}:${hud.aim.line}:${hud.aim.deletable}` : '';
   useEffect(() => {
     onAim?.(aimKey === '' ? null : hud.aim);
@@ -820,6 +827,20 @@ export function ManorPlay({
                   <kbd>X</kbd>
                   <strong>⚔</strong>
                   <span>Delete</span>
+                </button>
+                <button
+                  type="button"
+                  className="manor-hotbar-attack manor-hotbar-unwrap"
+                  title="Remove only the if / while / for of the targeted block and keep its body (Shift+X)"
+                  disabled={!aimUnwraps}
+                  onClick={() => {
+                    scene.current?.attackTarget(true);
+                    host.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  <kbd>⇧X</kbd>
+                  <strong>{'{·}'}</strong>
+                  <span>Unwrap</span>
                 </button>
                 <button
                   type="button"

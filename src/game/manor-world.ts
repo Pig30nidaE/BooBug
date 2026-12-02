@@ -925,7 +925,7 @@ export class ManorWorld {
     return { room, line: best.line, propWorld, summonWorld };
   }
 
-  attackTarget = (): void => {
+  attackTarget = (keepBody = false): void => {
     if (this.follow) return;
     const p = this.player.object.position;
     const hit = this.nearestEditableStation();
@@ -934,9 +934,9 @@ export class ManorWorld {
     this.player.object.rotation.y = Math.atan2(fxPos.x - p.x, fxPos.z - p.z);
     this.player.play('inscribe', 0.65);
     this.actUntil = this.clock + 0.65;
-    this.effects.fireBolt(p, fxPos, 0xfb7185, 'collapse', this.clock);
-    this.actions.sound('drop');
-    this.actions.mutate?.({ kind: 'delete', room: hit.room.name, line: hit.line });
+    this.effects.fireBolt(p, fxPos, keepBody ? 0xf59e0b : 0xfb7185, 'collapse', this.clock);
+    this.actions.sound(keepBody ? 'pry' : 'drop');
+    this.actions.mutate?.({ kind: keepBody ? 'unwrap' : 'delete', room: hit.room.name, line: hit.line });
   };
 
   summonSnippet = (snippetId: SnippetId): void => {
@@ -1107,10 +1107,11 @@ export class ManorWorld {
       e.preventDefault();
       if (!e.repeat) this.interact();
     } else if (e.code === 'KeyX') {
-      // X removes the targeted statement. Not Space (pressed by accident while walking) and not
-      // Delete, which is Backspace on a Mac keyboard.
+      // X removes the targeted statement; Shift+X removes only its if / while and keeps the
+      // body. Not Space (pressed by accident while walking) and not Delete, which is Backspace
+      // on a Mac keyboard.
       e.preventDefault();
-      if (!e.repeat) this.attackTarget();
+      if (!e.repeat) this.attackTarget(e.shiftKey);
     } else if (/^Digit[1-7]$/.test(e.code)) {
       const spec = CODE_SNIPPETS[Number(e.code[5]) - 1];
       if (spec) {

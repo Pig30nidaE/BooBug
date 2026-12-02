@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fc from 'fast-check';
 import {
-  blockRows, deleteStatementAt, deletionRange, findBlockEndLine, insertSnippetAfter, replaceLineAt,
+  blockRows, deleteStatementAt, deletionRange, unwrapBlockAt, unwrapPlan, findBlockEndLine, insertSnippetAfter, replaceLineAt,
   wrapSegmentsAfter, wrapStatementsAfter,
 } from './code-patch.ts';
 
@@ -214,4 +214,24 @@ test('deletionRange matches what deleteStatementAt removes', () => {
   assert.equal(deletionRange(lines, 99), null);
   const chain = ['int f(int x) {', '  if (x) {', '    x = 1;', '  } else if (x == 2) {', '    x = 2;', '  }', '}'];
   assert.deepEqual(deletionRange(chain, 4), { startLine: 4, endLine: 6, keepsClose: true });
+});
+
+test('unwrapBlockAt removes only the if/else lines and keeps every body', () => {
+  const lines = SAMPLE.split('\n');
+  assert.deepEqual(unwrapPlan(lines, 3), { kind: 'if', startLine: 3, endLine: 7, removed: [3, 5, 7], kept: 2 });
+  assert.equal(unwrapBlockAt(SAMPLE, 3), [
+    'int main() {', '  int x = 1;', '  x = x + 1;', '  x = 0;', '  return x;', '}',
+  ].join('\n'));
+  assert.equal(unwrapPlan(lines, 2), null);
+});
+
+test('unwrapBlockAt keeps nested blocks, and handles while, do-while and one-line ifs', () => {
+  const loop = ['int f(int n) {', '  while (n > 0) {', '    if (n == 2) {', '      n--;', '    }', '    n--;', '  }', '  return n;', '}'].join('\n');
+  assert.equal(unwrapBlockAt(loop, 2), ['int f(int n) {', '  if (n == 2) {', '    n--;', '  }', '  n--;', '  return n;', '}'].join('\n'));
+  const doLoop = ['int g(int n) {', '  do {', '    n--;', '  } while (n > 0);', '  return n;', '}'].join('\n');
+  assert.equal(unwrapBlockAt(doLoop, 2), ['int g(int n) {', '  n--;', '  return n;', '}'].join('\n'));
+  const inline = ['int h(int n) {', '  if (n) n = 0;', '  return n;', '}'].join('\n');
+  assert.equal(unwrapBlockAt(inline, 2), ['int h(int n) {', '  n = 0;', '  return n;', '}'].join('\n'));
+  const next = ['int k(int n) {', '  for (int i = 0; i < 3; i++)', '    n++;', '  return n;', '}'].join('\n');
+  assert.equal(unwrapBlockAt(next, 2), ['int k(int n) {', '  n++;', '  return n;', '}'].join('\n'));
 });

@@ -19,13 +19,13 @@
 ## Requirements
 ### Requirement 1: 탭
 1. 아래 패널 위에 Console / Terminal 탭이 있다. Console은 지금과 같다.
-2. Terminal 안에서 Program / Shell을 고른다. Shell은 서버가 허용할 때만 보인다.
+2. Terminal 안에서 Shell이 먼저(기본)이다. Program 탭은 live LLDB 디버그 중에만 보인다. 셸이 꺼져 있으면 켜는 법을 보여 준다.
 
 ### Requirement 2: Program_Terminal
 1. live LLDB 세션(START DEBUG)이 열리면 프로그램의 stdin은 FIFO이고, 터미널에서 친 줄이 Enter로 프로그램에 간다. 입력한 글자는 터미널에 그대로 보인다(줄 편집: 글자, Backspace, Enter, Ctrl+D는 입력 끝).
 2. 프로그램 출력은 LLDB가 보내는 대로 바로 터미널에 나온다. 세션이 다시 시작되면 화면을 비운다.
 3. Args / Stdin에 적은 stdin은 세션을 시작할 때 먼저 FIFO에 쓴다.
-4. live 세션이 아니면(flow, 녹화 실행) 선택한 단계까지의 기록된 출력을 보여 주고 입력은 받지 않는다. 이유를 한 줄로 알린다.
+4. live 세션이 아니면(flow, 녹화 실행) Program 탭은 없다. 기록된 출력은 Console에서 본다(2026-12-02 변경).
 5. 녹화 실행(`/bridge/run`)의 stdin은 지금처럼 파일이다.
 
 ### Requirement 3: Shell_Terminal

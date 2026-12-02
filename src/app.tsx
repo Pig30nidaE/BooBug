@@ -39,7 +39,7 @@ import type { RoomSource } from './game/room-plan.ts';
 import type { ManorAimTarget } from './game/manor-world.ts';
 import {
   CODE_SNIPPETS, deleteStatementAt, deletionRange, insertionPoint, insertSnippetAfter, replaceLineAt,
-  wrapSegmentsAfter,
+  unwrapBlockAt, unwrapPlan, wrapSegmentsAfter,
   wrapStatementsAfter,
   type CodeMutation,
 } from './game/code-patch.ts';
@@ -784,10 +784,12 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     if (sym === null || sym.fileId !== file.id) return null;
     const lines = file.text.split('\n');
     const remove = aim.deletable ? deletionRange(lines, aim.line) : null;
+    const unwrap = aim.deletable ? unwrapPlan(lines, aim.line) : null;
     return {
       line: aim.line,
       deleteFrom: remove?.startLine ?? null,
       deleteTo: remove?.endLine ?? null,
+      unwrapLines: unwrap?.removed ?? null,
       insertAfter: insertionPoint(lines, aim.line).index,
     };
   }, [tracing, aim, project, file.id, file.text]);
@@ -808,6 +810,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
       nextText = deleteStatementAt(targetFile.text, op.line);
     } else if (op.kind === 'replace') {
       nextText = replaceLineAt(targetFile.text, op.line, op.code);
+    } else if (op.kind === 'unwrap') {
+      nextText = unwrapBlockAt(targetFile.text, op.line);
     } else if (op.kind === 'insert') {
       if (op.block) {
         nextText = wrapSegmentsAfter(targetFile.text, op.afterLine, op.block).text;
@@ -832,6 +836,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     if (nextText !== targetFile.text) {
       const label =
         op.kind === 'delete' ? `Deleted line ${op.line}`
+          : op.kind === 'unwrap' ? `Removed the block on line ${op.line} and kept its body`
           : op.kind === 'replace' ? `Changed line ${op.line}`
             : `Inserted after line ${op.afterLine}`;
       actions.editOpenFile(nextText);
@@ -845,7 +850,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
         setCanUndo(true);
         setCanRedo(false);
       }
-      if (op.kind === 'delete') {
+      if (op.kind === 'delete' || op.kind === 'unwrap') {
         actions.appendConsoleLine(`${label} in the manor. Press Ctrl/Cmd+Z in the manor (or Undo) to bring it back.`);
       }
     }
@@ -1737,7 +1742,6 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
             shellAvailable={shellAvailable}
             live={isDebug && state.native.available && session?.native === true}
             inputOpen={liveId !== null}
-            recordedOutput={current.stdout ?? ''}
             onClose={() => frame.onToggle('console')}
           />
         )}

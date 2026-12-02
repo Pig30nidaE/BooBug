@@ -173,8 +173,8 @@ pnpm dev                          # http://127.0.0.1:5173/
 ### 터미널
 
 - 아래 패널 위의 **Console / Terminal** 탭으로 바꾼다. Console은 LLDB 명령 콘솔 그대로다.
-- **Program**: START DEBUG(live LLDB) 중에는 프로그램 출력이 바로 나오고, 친 줄이 Enter로 프로그램의 stdin에 간다(`scanf`, `getchar`). Ctrl+D는 입력 끝이다. Console의 Args / Stdin에 적은 stdin은 먼저 들어간다. flow와 녹화 실행은 선택한 단계까지의 출력만 보여 준다.
-- **Shell**: `BOOBUG_SHELL=1 pnpm dev`로 띄웠을 때만 열린다. 이 컴퓨터의 로그인 셸이 저장소 폴더에서 뜨고, 탭을 닫아도 살아 있다. 이 셸은 브라우저에서 이 컴퓨터의 명령을 실행하므로 필요할 때만 켠다.
+- **Shell**(첫 화면): `BOOBUG_SHELL=1 pnpm dev`로 띄웠을 때만 열린다. 이 컴퓨터의 로그인 셸이 저장소 폴더에서 뜨고, 탭을 닫아도 살아 있다. 이 셸은 브라우저에서 이 컴퓨터의 명령을 실행하므로 필요할 때만 켠다.
+- **Program**: START DEBUG(live LLDB) 중에만 나온다. 프로그램 출력이 바로 나오고, 친 줄이 Enter로 프로그램의 stdin에 간다(`scanf`, `getchar`). Ctrl+D는 입력 끝이다. Console의 Args / Stdin에 적은 stdin은 먼저 들어간다.
 
 ### flow 모드
 

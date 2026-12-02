@@ -31,7 +31,7 @@ flowchart LR
 | `GET /bridge/health` | `shell` 플래그를 더함 |
 
 ## 화면 (`panels/terminal/terminal-panel.tsx`)
-- Program: 디버그 중이면 live 스트림을 보인다(끝난 뒤에도). 입력은 live 세션이 열려 있을 때만, 줄 편집(Backspace, Enter, Ctrl+D)을 패널이 한다(FIFO는 tty가 아니라 에코가 없다). flow와 녹화 실행은 선택한 단계의 `snapshot.stdout`을 다시 그린다.
+- Shell이 첫 화면이다. Program 탭은 live LLDB 디버그 중에만 있다. live 스트림을 보이고(끝난 뒤에도), 입력은 live 세션이 열려 있을 때만 받는다. 줄 편집(Backspace, Enter, Ctrl+D)은 패널이 한다(FIFO는 tty가 아니라 에코가 없다).
 - Shell: 키를 그대로 보내고, 크기가 바뀌면 `resize`.
 
 ## Testing Strategy
