@@ -374,8 +374,8 @@ export function ManorPlay({
 
   useEffect(() => {
     if (state !== 'ready') return;
-    scene.current?.setPresentation(follow, zoom, mode);
-  }, [state, follow, zoom, mode]);
+    scene.current?.setPresentation(follow, zoom, mode, flow);
+  }, [state, follow, zoom, mode, flow]);
 
   useEffect(() => {
     if (state !== 'ready' || follow || cursorRoom === null) return;

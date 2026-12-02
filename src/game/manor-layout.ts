@@ -1,6 +1,6 @@
 import { isOpenAt } from './flow-grid.ts';
-import { ROOM_DOOR, routeInRoom } from './room-plan.ts';
-import type { RoomPlan } from './room-plan.ts';
+import { ROOM_DOOR, routeInRoom, stationForLine } from './room-plan.ts';
+import type { RoomPlan, RoomStation } from './room-plan.ts';
 
 export interface Point {
   x: number;
@@ -276,4 +276,53 @@ export function graveyardRoute(layout: Layout, from: Point): Point[] {
   const path = from.z > HALL_HALF && access.x === layout.east && access.path.length === 2
     ? access.path.slice(0, 1) : hallRoute(layout, from, 0, layout.east);
   return [...path, { x: layout.east, z: 13.45 }];
+}
+
+// A call or return in flow mode: walk inside the room being left to its door (`approach`), then
+// appear at the door of the room being entered and walk to the station (`arrive`). Neither
+// part uses a hallway.
+export interface DoorTransit {
+  readonly approach: readonly Point[];
+  readonly arrive: readonly Point[];
+}
+
+// The station of a call on `line`: a call statement, or `return f(x)`.
+export function callStationAt(plan: RoomPlan, line: number): RoomStation | undefined {
+  return plan.stations.find(s => s.line === line && s.callTarget !== undefined &&
+    (s.kind === 'call' || s.kind === 'return'));
+}
+
+function inRoomPath(layout: Layout, room: Room, plan: RoomPlan, from: Point, to: Point): Point[] {
+  return routeInRoom(plan, from, to).map(p => roomToWorld(layout, room, p));
+}
+
+// Into a callee: through the call door at `callLine` of the caller room, out of the callee's
+// entrance. Null when the caller has no call station on that line (then the guide teleports).
+export function callTransit(
+  layout: Layout, from: Point, caller: Room, callLine: number, callee: Room, targetLocal: Point,
+): DoorTransit | null {
+  if (!caller.plan || !callee.plan || caller === callee) return null;
+  const call = callStationAt(caller.plan, callLine);
+  if (!call) return null;
+  const approach = inRoomPath(layout, caller, caller.plan, worldToRoom(layout, caller, from), call.stand);
+  const arrive = [roomToWorld(layout, callee, ROOM_DOOR),
+    ...inRoomPath(layout, callee, callee.plan, ROOM_DOOR, targetLocal)];
+  return { approach, arrive };
+}
+
+// Back to the caller: to the callee's return line, then out of the caller's call door at
+// `callLine` and on to the caller's next line.
+export function returnTransit(
+  layout: Layout, from: Point, callee: Room, returnLine: number | null, caller: Room, callLine: number,
+  targetLocal: Point,
+): DoorTransit | null {
+  if (!caller.plan || !callee.plan || caller === callee) return null;
+  const call = callStationAt(caller.plan, callLine);
+  if (!call) return null;
+  const exit = (returnLine === null ? undefined : stationForLine(callee.plan, returnLine))?.stand
+    ?? worldToRoom(layout, callee, from);
+  const approach = inRoomPath(layout, callee, callee.plan, worldToRoom(layout, callee, from), exit);
+  const arrive = [roomToWorld(layout, caller, call.stand),
+    ...inRoomPath(layout, caller, caller.plan, call.stand, targetLocal)];
+  return { approach, arrive };
 }

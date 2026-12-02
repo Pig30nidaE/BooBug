@@ -19,7 +19,7 @@ import { ManorEffects } from './manor-effects.ts';
 import { EXECUTION_MOTION, executionPose } from './manor-execution-motion.ts';
 import type { ExecutionPose } from './manor-execution-motion.ts';
 import {
-  contains, CRYPT_DEPTH, floorHeight, graveyardRoute, manorLayout,
+  callTransit, contains, CRYPT_DEPTH, floorHeight, graveyardRoute, manorLayout, returnTransit,
   roomToWorld, stationRoute, walkable, wingAt, workbenchRoute, workbenchStand,
 } from './manor-layout.ts';
 import type { Point, Room } from './manor-layout.ts';
@@ -44,6 +44,8 @@ const MOON = new Color(0x201e35);
 const DUSK = new Color(0x403346);
 const ACTION_DURATION = APPLY_SECONDS;
 const ARRIVAL_RADIUS = 0.045;
+// How long the guide waits at a call or return door in flow mode.
+const DOOR_PAUSE = 0.35;
 const WALK_TO_RUN = 2.35;
 
 interface Motor {
@@ -168,6 +170,12 @@ export class ManorWorld {
   private lastStackDepth = 0;
   private portalStack: { room: string; line: number; pos: Point }[] = [];
   private follow = false;
+  // Flow mode: calls and returns go through the call door instead of teleporting.
+  private flowMode = false;
+  // The rest of a door transit after the guide reaches the door, and when it got there.
+  private doorArrival: readonly Point[] | null = null;
+  private doorRoom: string | undefined;
+  private doorAt: number | null = null;
   private zoom = 1;
   private orbitZoom = 1;
   private yaw = START_YAW;
@@ -378,8 +386,9 @@ export class ManorWorld {
     this.building.root.removeFromParent();
   }
 
-  setPresentation(follow: boolean, zoom: number, mode: 'day' | 'night'): void {
+  setPresentation(follow: boolean, zoom: number, mode: 'day' | 'night', flow = false): void {
     this.follow = follow;
+    this.flowMode = flow;
     if (zoom !== this.zoom) {
       this.zoom = zoom;
       this.fit();
@@ -389,7 +398,7 @@ export class ManorWorld {
   }
 
   isInTransit(): boolean {
-    return this.residentRoute.length > 0;
+    return this.residentRoute.length > 0 || this.doorArrival !== null;
   }
 
   setPaused(paused: boolean): void { this.paused = paused; }
@@ -511,6 +520,11 @@ export class ManorWorld {
     else if (!snapshot.error) this.trap.show(null, undefined, position, this.clock);
     this.resident.object.visible = room !== undefined;
     const line = activeLine ?? execution?.line ?? snapshot.line ?? snapshot.frames.at(-1)?.line ?? null;
+    // A new route replaces a door walk in progress; showing the same place again keeps it.
+    if (!room || room.name !== this.residentRoom || (room.plan && line !== this.residentLine)) {
+      this.doorArrival = null;
+      this.doorAt = null;
+    }
     if (room) {
       const station = room.plan && line !== null ? stationForLine(room.plan, line) : room.plan?.stations[0];
       const targetLocal = station?.stand ?? ROOM_DOOR;
@@ -521,7 +535,13 @@ export class ManorWorld {
         position.set(stand.x, 0, stand.z);
       } else if (room.name !== this.residentRoom) {
         const stackChanged = snapshot.frames.length !== this.lastStackDepth;
-        if (room.plan && stackChanged) {
+        const transit = room.plan && stackChanged && this.flowMode
+          ? this.doorTransit(last, snapshot, room, targetLocal) : null;
+        if (transit) {
+          this.residentRoute = [...transit.approach];
+          this.doorArrival = transit.arrive;
+          this.doorRoom = room.name;
+        } else if (room.plan && stackChanged) {
           const dest = roomToWorld(this.layout, room, targetLocal);
           this.residentRoute = [];
           this.teleportActor(this.resident, this.residentMotor, dest, room.name);
@@ -912,6 +932,24 @@ export class ManorWorld {
     });
   };
 
+  // The door walk for a call or return between `last` and `snapshot`, or null to teleport.
+  private doorTransit(last: Snapshot | undefined, snapshot: Snapshot, room: Room, targetLocal: Point) {
+    const from = this.layout.rooms.find(r => r.name === this.residentRoom);
+    if (!from || !last) return null;
+    const p = this.resident.object.position;
+    const here = { x: p.x, z: p.z };
+    if (snapshot.frames.length > last.frames.length) {
+      const caller = snapshot.frames[snapshot.frames.length - 2];
+      const callLine = caller?.line ?? last.line ?? last.frames.at(-1)?.line;
+      if (caller?.fn !== from.name || callLine === undefined) return null;
+      return callTransit(this.layout, here, from, callLine, room, targetLocal);
+    }
+    const caller = last.frames[last.frames.length - 2];
+    if (caller?.fn !== room.name || caller.line === undefined) return null;
+    const returnLine = last.line ?? last.frames.at(-1)?.line ?? null;
+    return returnTransit(this.layout, here, from, returnLine, room, caller.line, targetLocal);
+  }
+
   // The explorer takes the guide's place and heading (a flow stopped), so the camera, which
   // follows the guide now and the explorer next, does not move.
   handoffExplorer(): void {
@@ -1280,6 +1318,22 @@ export class ManorWorld {
     }
     const residentSpeed = this.trap.occupied ? 0 : this.advanceRoute(this.resident, this.residentMotor,
       this.residentRoute, 'residentWalk', true, dt);
+    if (this.doorArrival !== null && this.residentRoute.length === 0 && !this.trap.occupied) {
+      // At the door: it opens, the guide's light dims, and the guide comes out of the other
+      // room's door and walks on.
+      if (this.doorAt === null) {
+        this.doorAt = time;
+        this.actions.sound('door-open');
+      }
+      if (this.motion.matches || time - this.doorAt >= DOOR_PAUSE) {
+        const arrive = this.doorArrival;
+        this.doorArrival = null;
+        this.doorAt = null;
+        this.teleportActor(this.resident, this.residentMotor, arrive[0], this.doorRoom);
+        this.residentRoute = arrive.slice(1);
+        this.actions.sound('door-close');
+      }
+    }
     if (this.execution !== null && this.executionAt === null && !this.isInTransit()) {
       this.preparedAt ??= time;
       if (time - this.preparedAt >= PREPARE_SECONDS) {
@@ -1359,7 +1413,8 @@ export class ManorWorld {
       }
     }
     this.signal.position.set(resident.x, resident.y + 0.7, resident.z + 0.2);
-    this.signal.intensity = this.resident.object.visible ? 1.75 : 0;
+    // The guide's light goes out for a moment while it passes through a door.
+    this.signal.intensity = this.resident.object.visible && this.doorAt === null ? 1.75 : 0;
     this.moon.target.position.copy(this.followPoint);
     this.moon.position.copy(this.followPoint).add(LIGHT_OFFSET);
     const cameraX = this.followPoint.x;
