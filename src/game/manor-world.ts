@@ -140,7 +140,11 @@ export class ManorWorld {
   private readonly assets: ManorAssets;
   private readonly actions: Actions;
   private readonly player: ManorActor;
-  private readonly resident: ManorActor;
+  // The actor that follows execution: the glowing guide (debug), or in flow mode a walker that
+  // looks like the explorer, so START and STOP do not swap the character's look.
+  private resident: ManorActor;
+  private readonly ghostGuide: ManorActor;
+  private readonly flowGuide: ManorActor;
   private readonly explorerMotor: Motor = { speed: 0, x: 0, z: 1 };
   private readonly residentMotor: Motor = { speed: 0, x: 0, z: 1 };
   private layout = manorLayout([]);
@@ -246,7 +250,10 @@ export class ManorWorld {
     this.summonReticle.visible = false;
     this.scene.add(this.summonReticle);
     this.player = new ManorActor(assets, this.scene, false);
-    this.resident = new ManorActor(assets, this.scene, true);
+    this.ghostGuide = new ManorActor(assets, this.scene, true);
+    this.flowGuide = new ManorActor(assets, this.scene, false);
+    this.flowGuide.object.visible = false;
+    this.resident = this.ghostGuide;
     this.roomStage = new ManorRoomStage(this.scene, assets);
     this.resident.object.visible = false;
     const points = new Float32Array(96 * 3);
@@ -388,6 +395,7 @@ export class ManorWorld {
 
   setPresentation(follow: boolean, zoom: number, mode: 'day' | 'night', flow = false): void {
     this.follow = follow;
+    if (flow !== this.flowMode) this.swapGuide(flow ? this.flowGuide : this.ghostGuide);
     this.flowMode = flow;
     if (zoom !== this.zoom) {
       this.zoom = zoom;
@@ -932,6 +940,17 @@ export class ManorWorld {
     });
   };
 
+  // Moves the execution guide's place, heading and visibility to another look.
+  private swapGuide(next: ManorActor): void {
+    const from = this.resident;
+    if (next === from) return;
+    next.object.position.copy(from.object.position);
+    next.object.rotation.copy(from.object.rotation);
+    next.object.visible = from.object.visible;
+    from.object.visible = false;
+    this.resident = next;
+  }
+
   // The door walk for a call or return between `last` and `snapshot`, or null to teleport.
   private doorTransit(last: Snapshot | undefined, snapshot: Snapshot, room: Room, targetLocal: Point) {
     const from = this.layout.rooms.find(r => r.name === this.residentRoom);
@@ -1353,9 +1372,9 @@ export class ManorWorld {
     this.resident.object.rotation.z = this.motion.matches ? 0 : resident.y * 0.1;
     this.roomStage.update(dt, this.motion.matches, this.camera);
     if (residentSpeed > WALK_TO_RUN) this.resident.play('run');
-    else if (residentSpeed > 0.035) this.resident.play('residentWalk');
+    else if (residentSpeed > 0.035) this.resident.play(this.flowMode ? 'walk' : 'residentWalk');
     else {
-      this.resident.play(this.pose ?? 'resident');
+      this.resident.play(this.pose ?? (this.flowMode ? 'idle' : 'resident'));
       if (this.pose) {
         const facing = Math.atan2(this.eventOrigin.x - resident.x, this.eventOrigin.z - resident.z);
         const rotation = this.resident.object.rotation;
