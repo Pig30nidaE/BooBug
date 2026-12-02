@@ -120,6 +120,8 @@ interface SnapshotPresentation {
   onDrawn?: () => void;
   execution?: ExecutionBeat | null;
   activeLine?: number | null;
+  // Jump straight to the step (a step picked on the timeline) instead of walking there.
+  instant?: boolean;
 }
 
 export class ManorWorld {
@@ -537,7 +539,7 @@ export class ManorWorld {
   }
 
   showSnapshot(snapshot: Snapshot, {
-    active = true, onDrawn, execution = null, activeLine = null,
+    active = true, onDrawn, execution = null, activeLine = null, instant = false,
   }: SnapshotPresentation = {}): void {
     const last = this.snapshot;
     this.pendingSnapshot = snapshot;
@@ -560,7 +562,14 @@ export class ManorWorld {
     if (room) {
       const station = room.plan && line !== null ? stationForLine(room.plan, line) : room.plan?.stations[0];
       const targetLocal = station?.stand ?? ROOM_DOOR;
-      if (this.residentRoom === undefined) {
+      const moves = room.name !== this.residentRoom || line !== this.residentLine;
+      if (instant && this.residentRoom !== undefined && moves) {
+        const dest = room.plan ? roomToWorld(this.layout, room, targetLocal) : workbenchStand(room);
+        this.residentRoute = [];
+        this.teleportActor(this.resident, this.residentMotor, dest, room.name);
+        // The camera jumps with the guide instead of gliding across the manor.
+        if (this.follow) this.followPoint.set(dest.x, this.followPoint.y, dest.z);
+      } else if (this.residentRoom === undefined) {
         const stand = room.plan ? roomToWorld(this.layout, room, targetLocal) : workbenchStand(room);
         this.residentRoute = [];
         this.residentMotor.speed = 0;
