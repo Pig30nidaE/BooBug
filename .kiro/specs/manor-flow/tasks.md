@@ -82,7 +82,7 @@
 - [x] 10. 저택에서 코드 고치기 (게임 → 에디터)
   - (2026-11-29 확인) README "에디터와 게임" 표의 "게임 → 에디터"를 처음 구현했다. 순수 함수는 `src/game/code-patch.ts`, 연결은 `app.tsx`의 `onManorMutateCode`.
   - [x] 10.1 핫바 1–6: 겨냥한 문장 뒤에 조각을 넣는다(`int v = 0;`, `v = v + 1;`, `if/else`, `while`, 다른 함수 호출, `return 0;`). 들여쓰기를 맞춘다(`insertSnippetAfter`).
-  - [x] 10.2 Delete / Backspace(맥의 delete 키): 겨냥한 문장을 지운다. (2026-11-30) 걷다가 잘못 누르기 쉬워 Space / X에서 바꿨다. `if`/`while`은 블록 전체를, `else if` 사슬은 앞 닫는 중괄호를 남기고 지운다(`findBlockEndLine`, `deleteStatementAt`).
+  - [x] 10.2 Delete / Backspace(맥의 delete 키): 겨냥한 문장을 지운다. (2026-11-30) 걷다가 잘못 누르기 쉬워 Space / X에서 바꿨다. `if`/`while`은 블록 전체를, `else if` 사슬은 앞 닫는 중괄호를 남기고 지운다(`findBlockEndLine`, `deleteStatementAt`). (2026-12-02) 맥의 delete가 Backspace라 X로 다시 바꿨다(`manor-edit-flow`).
   - [x] 10.3 문장 한 줄 바꾸기(`replaceLineAt`, 들여쓰기 유지).
   - [x] 10.4 방 크기가 그대로면 바뀐 방 내부만 다시 짓는다.
   - [x] 10.5 단위 테스트 `code-patch.test.ts`.

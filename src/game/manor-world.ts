@@ -47,6 +47,12 @@ const ARRIVAL_RADIUS = 0.045;
 // How long the guide waits at a call or return door in flow mode.
 const DOOR_PAUSE = 0.35;
 const WALK_TO_RUN = 2.35;
+// Flow mode: shares of one step's time for the walk, the preparation and the result hold, and
+// the slowest walk, so a step takes about the same time however far the guide goes.
+const FLOW_WALK_SHARE = 0.45;
+const FLOW_PREPARE_SHARE = 0.08;
+const FLOW_HOLD_SHARE = 0.3;
+const FLOW_MIN_PACE = 1.6;
 
 interface Motor {
   speed: number;
@@ -180,6 +186,10 @@ export class ManorWorld {
   private doorArrival: readonly Point[] | null = null;
   private doorRoom: string | undefined;
   private doorAt: number | null = null;
+  // Flow mode: seconds per step, and the guide's speed for the route it is on.
+  private flowStep = 0.9;
+  private pacedRoute: Point[] | null = null;
+  private flowPace = FLOW_MIN_PACE;
   private zoom = 1;
   private orbitZoom = 1;
   private yaw = START_YAW;
@@ -224,7 +234,7 @@ export class ManorWorld {
     this.relic.add(prop(assets, 'chest', [0.62, 0.48]));
     this.relic.visible = false;
     this.scene.add(this.relic);
-    // Red targeting ring under the station that Delete / Backspace will remove.
+    // Red targeting ring under the station that X will remove.
     const tRing = new Mesh(
       new RingGeometry(0.42, 0.56, 28),
       new MeshBasicMaterial({ color: 0xfb7185, side: DoubleSide, transparent: true, opacity: 0.85 }),
@@ -393,8 +403,11 @@ export class ManorWorld {
     this.building.root.removeFromParent();
   }
 
-  setPresentation(follow: boolean, zoom: number, mode: 'day' | 'night', flow = false): void {
+  setPresentation(
+    follow: boolean, zoom: number, mode: 'day' | 'night', flow = false, flowStepSeconds = 0.9,
+  ): void {
     this.follow = follow;
+    this.flowStep = flowStepSeconds;
     if (flow !== this.flowMode) this.swapGuide(flow ? this.flowGuide : this.ghostGuide);
     this.flowMode = flow;
     if (zoom !== this.zoom) {
@@ -419,8 +432,9 @@ export class ManorWorld {
   isPresenting(): boolean {
     if (this.paused || this.trap.busy || this.isInTransit()) return true;
     if (this.execution === null) return false;
-    const hold = this.snapshot?.error && manorHazard(this.snapshot.error)?.pit ? FALL_SECONDS
+    let hold = this.snapshot?.error && manorHazard(this.snapshot.error)?.pit ? FALL_SECONDS
       : this.execution.kind === 'line' ? 0.18 : ACTION_DURATION + RESULT_SECONDS;
+    if (this.flowMode) hold = Math.min(hold, this.flowStep * FLOW_HOLD_SHARE);
     return this.executionAt === null || this.clock - this.executionAt < hold;
   }
 
@@ -532,6 +546,7 @@ export class ManorWorld {
     if (!room || room.name !== this.residentRoom || (room.plan && line !== this.residentLine)) {
       this.doorArrival = null;
       this.doorAt = null;
+      this.doorRoom = undefined;
     }
     if (room) {
       const station = room.plan && line !== null ? stationForLine(room.plan, line) : room.plan?.stations[0];
@@ -940,6 +955,56 @@ export class ManorWorld {
     });
   };
 
+  // Flow mode: the guide moves along its route at a speed that finishes it within the walk
+  // share of a step (half of it for each side of a door), not at walking pace.
+  private advanceFlowRoute(dt: number): number {
+    const route = this.residentRoute;
+    const p = this.resident.object.position;
+    if (route.length === 0) {
+      this.pacedRoute = null;
+      this.residentMotor.speed = 0;
+      return 0;
+    }
+    if (route !== this.pacedRoute) {
+      this.pacedRoute = route;
+      let length = 0;
+      let fx = p.x, fz = p.z;
+      for (const point of route) {
+        length += Math.hypot(point.x - fx, point.z - fz);
+        fx = point.x;
+        fz = point.z;
+      }
+      const leg = this.doorArrival !== null || this.doorRoom !== undefined ? 0.5 : 1;
+      this.flowPace = Math.max(FLOW_MIN_PACE, length / (this.flowStep * FLOW_WALK_SHARE * leg));
+    }
+    let budget = this.flowPace * dt;
+    let heading: number | null = null;
+    while (budget > 0 && route.length > 0) {
+      const next = route[0];
+      const dx = next.x - p.x;
+      const dz = next.z - p.z;
+      const gap = Math.hypot(dx, dz);
+      if (gap > 0.001) heading = Math.atan2(dx, dz);
+      if (gap <= budget) {
+        p.x = next.x;
+        p.z = next.z;
+        budget -= gap;
+        route.shift();
+      } else {
+        p.x += dx / gap * budget;
+        p.z += dz / gap * budget;
+        budget = 0;
+      }
+    }
+    if (heading !== null) {
+      const rotation = this.resident.object.rotation;
+      rotation.y = this.motion.matches ? heading : steerFacing(rotation.y, heading, dt * 2).heading;
+    }
+    this.residentMotor.speed = route.length > 0 ? this.flowPace : 0;
+    if (route.length === 0) this.doorRoom = this.doorArrival !== null ? this.doorRoom : undefined;
+    return this.residentMotor.speed;
+  }
+
   // Moves the execution guide's place, heading and visibility to another look.
   private swapGuide(next: ManorActor): void {
     const from = this.resident;
@@ -1023,9 +1088,9 @@ export class ManorWorld {
     if (e.code === KEY_CODE.KeyE) {
       e.preventDefault();
       if (!e.repeat) this.interact();
-    } else if (e.code === 'Delete' || e.code === 'Backspace') {
-      // Delete (Backspace on a Mac keyboard) removes the targeted statement. Not Space: it is
-      // too easy to press by accident while walking.
+    } else if (e.code === 'KeyX') {
+      // X removes the targeted statement. Not Space (pressed by accident while walking) and not
+      // Delete, which is Backspace on a Mac keyboard.
       e.preventDefault();
       if (!e.repeat) this.attackTarget();
     } else if (/^Digit[1-7]$/.test(e.code)) {
@@ -1335,8 +1400,8 @@ export class ManorWorld {
       this.destination = '';
       this.walkingToCursor = false;
     }
-    const residentSpeed = this.trap.occupied ? 0 : this.advanceRoute(this.resident, this.residentMotor,
-      this.residentRoute, 'residentWalk', true, dt);
+    const residentSpeed = this.trap.occupied ? 0 : this.flowMode ? this.advanceFlowRoute(dt)
+      : this.advanceRoute(this.resident, this.residentMotor, this.residentRoute, 'residentWalk', true, dt);
     if (this.doorArrival !== null && this.residentRoute.length === 0 && !this.trap.occupied) {
       // At the door: it opens, the guide's light dims, and the guide comes out of the other
       // room's door and walks on.
@@ -1344,7 +1409,8 @@ export class ManorWorld {
         this.doorAt = time;
         this.actions.sound('door-open');
       }
-      if (this.motion.matches || time - this.doorAt >= DOOR_PAUSE) {
+      const doorPause = this.flowMode ? Math.min(DOOR_PAUSE, this.flowStep * FLOW_PREPARE_SHARE * 2) : DOOR_PAUSE;
+      if (this.motion.matches || time - this.doorAt >= doorPause) {
         const arrive = this.doorArrival;
         this.doorArrival = null;
         this.doorAt = null;
@@ -1355,7 +1421,8 @@ export class ManorWorld {
     }
     if (this.execution !== null && this.executionAt === null && !this.isInTransit()) {
       this.preparedAt ??= time;
-      if (time - this.preparedAt >= PREPARE_SECONDS) {
+      const prepare = this.flowMode ? Math.min(PREPARE_SECONDS, this.flowStep * FLOW_PREPARE_SHARE) : PREPARE_SECONDS;
+      if (time - this.preparedAt >= prepare) {
         this.applyPending();
         this.startExecution(this.execution);
       }

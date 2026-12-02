@@ -6,7 +6,7 @@
 flowchart LR
   TB[shell TopBar<br/>START · START DEBUG / FLOW · 속도 · STOP] -- startFlow / stopFlow --> ST[(state<br/>mode 'flow', flowSpeed, flowResume)]
   ST -- record 'flow' --> BR[bridge /run]
-  APP[app.tsx flow 타이머] -- isPresenting 대기 + FLOW_DELAY_MS --> ST
+  APP[app.tsx flow 타이머] -- 단계마다 FLOW_STEP_MS --> ST
   ST --> MP[ManorPlay flow, follow]
   MP --> MW[ManorWorld callTransit / returnTransit]
   ST -- START DEBUG --> RE[reenterStepFor → onReenter<br/>아니면 처음부터]
@@ -29,7 +29,7 @@ flowchart LR
 
 ## flow 모드 상태 [계약]
 - `WorkspaceMode = 'edit' | 'debug' | 'flow'`, `FlowSpeed`, `FlowResume`. `WorkspaceState.flowSpeed`, `flowResume`.
-- `src/state/flow.ts`: `FLOW_DELAY_MS`, `FLOW_SPEEDS`, `resumePoint`, `mapLine`(앞뒤 공통 줄 + LCS), `findResumeStep`, `sessionMatchesCode`, `reenterStepFor`.
+- `src/state/flow.ts`: `FLOW_STEP_MS`, `FLOW_MIN_PAUSE_MS`, `FLOW_SPEEDS`, `resumePoint`, `mapLine`(앞뒤 공통 줄 + LCS), `findResumeStep`, `sessionMatchesCode`, `reenterStepFor`.
 - `session-actions.ts`: `startFlow`, `stopFlow`, `setFlowSpeed`, `stopFlowState`. `applyNativeResult(…, startMode)`.
   - `startFlow`: 같은 코드면 모드만 바꾸고 기록은 그대로. 아니면 `record('flow')` 뒤 `findResumeStep`.
   - 편집, 다른 탭 열기, 새 파일은 flow를 먼저 멈춘다(`stopFlowState`).
@@ -37,7 +37,8 @@ flowchart LR
 
 ## flow 재생 (`app.tsx`)
 - `isFlow`, `tracing = isDebug || isFlow`. 화면 표시(맵 밤, 다음 줄 강조, 저택 진행 표시)는 `tracing`, 디버그 조작(TopBar run, F 키, Play trace)은 `isDebug`를 쓴다.
-- 타이머: 100 ms마다 `isPresenting()`을 보고, 끝난 뒤 `FLOW_DELAY_MS[flowSpeed]`가 지나면 `actions.stepIn()`. 브레이크포인트 표시는 넘기지 않는다(`captureBeat(…, false)`).
+- 타이머: 단계가 바뀐 때부터 `FLOW_STEP_MS[flowSpeed]`(Slow 1.6 s, Normal 0.9 s, Fast 0.4 s)가 지나고, 저택이 `isPresenting()` false가 된 뒤 최소 60 ms가 지나면 `actions.stepIn()`.
+- 저택은 flow에서 걷기를 단계 시간의 45%(문을 지날 때는 양쪽 각 절반) 안에 끝나는 속도로 경로를 따라 움직이고(`advanceFlowRoute`, 최저 1.6 m/s), 준비는 8%, 결과 유지는 30% 안으로 줄인다. 걷는 속도에 비례하지 않는다. 브레이크포인트 표시는 넘기지 않는다(`captureBeat(…, false)`).
 - `onStartDebugHere`: `reenterStepFor`가 단계를 주면 기존 `onReenter(step)`, 아니면 기존 `onStartDebug`.
 
 ## 문 통과 (`manor-layout.ts`, `manor-world.ts`)

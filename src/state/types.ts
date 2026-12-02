@@ -93,7 +93,7 @@ export interface CursorState {
 
 export type WorkspaceMode = 'edit' | 'debug' | 'flow';
 export type DebugView = 'play' | 'explore';
-// Pause between two flow steps after the manor finishes showing a step (FLOW_DELAY_MS).
+// Time for one flow step (FLOW_STEP_MS).
 export type FlowSpeed = 'slow' | 'normal' | 'fast';
 
 // Where a flow was stopped, so START goes on from there (also after an edit).

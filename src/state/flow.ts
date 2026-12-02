@@ -6,11 +6,14 @@ import { entryFileFor } from './native/native-run.ts';
 import type { Session } from './session.ts';
 import type { FlowResume, FlowSpeed, WorkspaceState } from './types.ts';
 
-export const FLOW_DELAY_MS: Readonly<Record<FlowSpeed, number>> = {
-  slow: 1500,
-  normal: 800,
-  fast: 300,
+// Time for one flow step (walk, action and pause together), whatever the distance walked.
+export const FLOW_STEP_MS: Readonly<Record<FlowSpeed, number>> = {
+  slow: 1600,
+  normal: 900,
+  fast: 400,
 };
+// The shortest pause after the manor finishes showing a step.
+export const FLOW_MIN_PAUSE_MS = 60;
 
 export const FLOW_SPEEDS: readonly FlowSpeed[] = ['slow', 'normal', 'fast'];
 

@@ -73,7 +73,7 @@ import {
 } from './state/project.ts';
 import { activeDebugSession, atWorkspaceBreakpoint, openFile } from './state/session-actions.ts';
 import type { Diagnostic, WorkspaceFile, WorkspaceState } from './state/types.ts';
-import { FLOW_DELAY_MS, reenterStepFor, sessionMatchesCode } from './state/flow.ts';
+import { FLOW_MIN_PAUSE_MS, FLOW_STEP_MS, reenterStepFor, sessionMatchesCode } from './state/flow.ts';
 import type { Snapshot, SourceError } from './interp/types.ts';
 import type { ValueView } from './panels/editor/decorations/value-widgets.ts';
 import { functionRange, notExecutedLines } from './state/executed-lines.ts';
@@ -994,11 +994,11 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     if (!canAnimate) setAnimating(false);
   }, [canAnimate]);
 
-  // Flow mode: after the manor finishes showing a step, wait the chosen pause and take the
-  // next step. Breakpoints do not stop it; it waits at the end until STOP.
+  // Flow mode: each step takes about FLOW_STEP_MS (the manor shortens the walk and action to
+  // fit), then the next step. Breakpoints do not stop it; it waits at the end until STOP.
   const flowPlaying = isFlow && current.status === 'running' && !compiling &&
     state.openFileId === state.debugFileId;
-  const flowDelay = FLOW_DELAY_MS[state.flowSpeed];
+  const flowStepMs = FLOW_STEP_MS[state.flowSpeed];
   const advanceFlow = useEffectEvent(() => {
     if (!flowPlaying) return;
     const before = current;
@@ -1010,22 +1010,24 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   });
   useEffect(() => {
     if (!flowPlaying) return;
+    const startedAt = performance.now();
     let readyAt: number | null = null;
     let timer = 0;
     const tick = () => {
+      const now = performance.now();
       if (manorHandle.current?.isPresenting() === true) {
         readyAt = null;
-        timer = window.setTimeout(tick, 100);
+        timer = window.setTimeout(tick, 30);
         return;
       }
-      readyAt ??= performance.now();
-      const left = flowDelay - (performance.now() - readyAt);
-      if (left > 0) timer = window.setTimeout(tick, Math.min(left, 100));
+      readyAt ??= now;
+      const left = Math.max(flowStepMs - (now - startedAt), FLOW_MIN_PAUSE_MS - (now - readyAt));
+      if (left > 0) timer = window.setTimeout(tick, Math.min(left, 50));
       else advanceFlow();
     };
-    timer = window.setTimeout(tick, 100);
+    timer = window.setTimeout(tick, 30);
     return () => window.clearTimeout(timer);
-  }, [flowPlaying, current, flowDelay]);
+  }, [flowPlaying, current, flowStepMs]);
 
   const [flowStarting, setFlowStarting] = useState<'record' | 'update' | null>(null);
   function onStartFlow(): void {
@@ -1579,6 +1581,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   cursorLine={isFlow || isDebug && state.debugView === 'play' ? null : state.cursor.line}
                   followExecution={isFlow || isDebug && state.debugView === 'play'}
                   flow={isFlow}
+                  flowStepMs={flowStepMs}
                   onDrawn={onDrawn}
                   onReady={onManorReady}
                   onSource={onManorSource}

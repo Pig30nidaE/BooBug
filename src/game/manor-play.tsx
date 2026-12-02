@@ -51,6 +51,8 @@ interface Props {
   followExecution?: boolean;
   // A flow plays (flow mode): no trace buttons; when it stops the explorer takes the guide's place.
   flow?: boolean;
+  // Time for one flow step; the manor fits the walk and action into it.
+  flowStepMs?: number;
   onDrawn: () => void;
   onSource: (fn: string, line?: number, file?: string) => void;
   onLocate?: (fn: string, line?: number) => void;
@@ -65,7 +67,7 @@ interface Props {
 
 export function ManorPlay({
   rooms, roomSources = [], purposes, snapshot, activeLine = null, execution, sourcePreview, progress, canAnimate, animating, onToggleAnimation,
-  zoom, mode, muted, cursorRoom = null, cursorLine = null, followExecution = false, flow = false,
+  zoom, mode, muted, cursorRoom = null, cursorLine = null, followExecution = false, flow = false, flowStepMs = 900,
   onDrawn, onSource, onLocate, onMutateCode, onUndoCode, onRedoCode, onInspect: _onInspect, onReady, onFallback,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
@@ -374,8 +376,8 @@ export function ManorPlay({
 
   useEffect(() => {
     if (state !== 'ready') return;
-    scene.current?.setPresentation(follow, zoom, mode, flow);
-  }, [state, follow, zoom, mode, flow]);
+    scene.current?.setPresentation(follow, zoom, mode, flow, flowStepMs / 1000);
+  }, [state, follow, zoom, mode, flow, flowStepMs]);
 
   useEffect(() => {
     if (state !== 'ready' || follow || cursorRoom === null) return;
@@ -794,13 +796,13 @@ export function ManorPlay({
                 <button
                   type="button"
                   className="manor-hotbar-attack"
-                  title="Delete the targeted statement (Delete / Backspace)"
+                  title="Delete the targeted statement (X)"
                   onClick={() => {
                     scene.current?.attackTarget();
                     host.current?.focus({ preventScroll: true });
                   }}
                 >
-                  <kbd>Del</kbd>
+                  <kbd>X</kbd>
                   <strong>⚔</strong>
                   <span>Delete</span>
                 </button>
