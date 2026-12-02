@@ -39,7 +39,10 @@ import {
   nativeRequest,
 } from './native/native-run.ts';
 import type { Store } from './store.ts';
-import type { DebugView, FolderSource, SelectionTarget, WorkspaceFile, WorkspaceState } from './types.ts';
+import { findResumeStep, resumePoint, sessionMatchesCode } from './flow.ts';
+import type {
+  DebugView, FlowResume, FlowSpeed, FolderSource, SelectionTarget, WorkspaceFile, WorkspaceState,
+} from './types.ts';
 
 export type NewFolder = Omit<AddFolder, 'id'>;
 
@@ -64,6 +67,12 @@ export interface SessionActions {
   stopDebug(): void;
   setDebugView(view: DebugView): void;
   toggleDebugView(): void;
+  // Starts flow mode on the open .c file: records it on the bridge, or goes on from where the
+  // last flow stopped (in a new recording when the code changed since).
+  startFlow(): Promise<void>;
+  // Leaves flow mode for edit mode at the current step and remembers it for startFlow.
+  stopFlow(): void;
+  setFlowSpeed(speed: FlowSpeed): void;
   // Runs one statement; enters a user function call if the next statement is a call.
   stepIn(): void;
   // Runs until the next statement at the same or shallower call depth (or a breakpoint).
@@ -246,6 +255,16 @@ export function activeDebugSession(state: WorkspaceState): Session | null {
 }
 
 
+// Flow mode → edit mode at the current step, remembering it for the next START.
+export function stopFlowState(state: WorkspaceState): WorkspaceState {
+  if (state.mode !== 'flow') return state;
+  const fileId = state.debugFileId ?? state.openFileId;
+  const session = fileId === state.openFileId
+    ? state.session : (state.parked.get(fileId ?? '')?.session ?? null);
+  const flowResume = session !== null && fileId !== null ? resumePoint(session, fileId) : null;
+  return { ...state, mode: 'edit', debugView: 'play', debugFileId: null, flowResume };
+}
+
 const NO_BRIDGE =
   'C runs on clang + lldb-dap. Start BooBug with `pnpm dev` on a computer with clang and lldb-dap installed.';
 
@@ -256,7 +275,11 @@ export function createSessionActions(
   disk: DiskBridge | null = null,
   nativeRunner: NativeRunner | null = null,
 ): SessionActions {
-  async function runNative(): Promise<void> {
+  function runNative(): Promise<void> {
+    return record('debug');
+  }
+
+  async function record(startMode: 'debug' | 'flow'): Promise<void> {
     if (nativeRunner === null) return;
     const state = target.getState();
     const active = state.files.find((f) => f.id === state.openFileId);
@@ -270,7 +293,40 @@ export function createSessionActions(
     } catch (error) {
       result = { ok: false, stage: 'bridge', message: error instanceof Error ? error.message : String(error) };
     }
-    target.update((s) => applyNativeResult(s, active, entry.text, result));
+    target.update((s) => applyNativeResult(s, active, entry.text, result, startMode));
+  }
+
+  // The stop to go on from for this file (an edited example is its user copy).
+  function resumeFor(state: WorkspaceState, file: WorkspaceFile): FlowResume | null {
+    const resume = state.flowResume;
+    if (resume === null) return null;
+    return file.id === resume.fileId || file.copyOfId === resume.fileId ? resume : null;
+  }
+
+  async function startFlow(): Promise<void> {
+    const state = target.getState();
+    const active = openFile(state);
+    if (state.mode !== 'edit' || active === null || active.kind !== 'c' || !state.native.available) return;
+    if (state.native.status === 'running') return;
+    const resume = resumeFor(state, active);
+    if (resume !== null && state.session?.native === true && state.session.source === resume.source &&
+        sessionMatchesCode(state)) {
+      // Same code: go on in the same recording from the stopped step.
+      target.update((s) => ({ ...s, mode: 'flow', debugView: 'play', debugFileId: active.id, flowResume: null }));
+      return;
+    }
+    await record('flow');
+    if (resume === null) return;
+    target.update((s) => {
+      if (s.mode !== 'flow' || s.session === null) return s;
+      const found = findResumeStep(s.session, resume);
+      const session = ctrl.select(s.session, found.step);
+      const output = found.exact
+        ? s.output
+        : [...s.output, `Flow: the edited code does not reach ${resume.fn}() line ${resume.line} ` +
+            `the same way, so it goes on from step ${found.step}.`];
+      return { ...s, session, output };
+    });
   }
 
   function focusDebugFile(state: WorkspaceState): WorkspaceState {
@@ -333,6 +389,11 @@ export function createSessionActions(
           ? state
           : { ...state, mode: 'edit', debugView: 'play', debugFileId: null },
       );
+    },
+    startFlow,
+    stopFlow: () => target.update(stopFlowState),
+    setFlowSpeed(speed) {
+      target.update((state) => (state.flowSpeed === speed ? state : { ...state, flowSpeed: speed }));
     },
     setDebugView(view) {
       target.update((state) => (state.debugView === view ? state : { ...state, debugView: view }));
@@ -408,8 +469,11 @@ export function createSessionActions(
       if (target.getState().native.available) void runNative();
     },
     editOpenFile: (text) =>
-      target.update((state) => {
+      target.update((raw) => {
+        // Editing while a flow plays stops it there, so START goes on after the edit.
+        const state = raw.openFileId === raw.debugFileId ? stopFlowState(raw) : raw;
         const next = editOpenFileState(state, text);
+        if (next === state) return raw;
         if (next === state) return state;
         // Clear stale compile errors once the user edits the file in Edit mode.
         if (next.mode === 'edit' && next.native.fileId === next.openFileId && next.native.status === 'failed') {
@@ -420,8 +484,12 @@ export function createSessionActions(
         }
         return next;
       }),
-    openFile: (id) => target.update((state) => openFileById(state, ctrl, id)),
-    createFile: () => target.update((state) => createUserFile(state, ctrl)),
+    // Opening another tab stops a flow first, so the flow never steps another file's run.
+    openFile: (id) =>
+      target.update((state) =>
+        openFileById(id === state.openFileId ? state : stopFlowState(state), ctrl, id),
+      ),
+    createFile: () => target.update((state) => createUserFile(stopFlowState(state), ctrl)),
     closeOpenFile: () => target.update((state) => closeOpenFileState(state, ctrl)),
     closeTab: (id) => target.update((state) => closeTabState(state, ctrl, id)),
     moveTab: (id, to) => target.update((state) => moveTabState(state, id, to)),
@@ -476,6 +544,7 @@ export function createSessionActions(
         ...state,
         mode: 'debug',
         debugFileId: debugFileId ?? state.debugFileId ?? state.openFileId,
+        flowResume: null,
         session,
         sourceError: null,
       }));

@@ -165,6 +165,8 @@ export function applyNativeResult(
   file: WorkspaceFile,
   text: string,
   result: NativeRunResult,
+  // A good recording starts a debug session, or a flow (flow mode).
+  startMode: 'debug' | 'flow' = 'debug',
 ): WorkspaceState {
   const filesByPath = new Map<string, string>();
   for (const f of state.files) {
@@ -206,9 +208,10 @@ export function applyNativeResult(
   return {
     ...state,
     native,
-    mode: 'debug',
+    mode: startMode,
     debugView: 'play',
     debugFileId: file.id,
+    flowResume: null,
     session: nativeSession(text, projectPath(file), result),
     sourceError: null,
   };

@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { findResumeStep, mapLine, reenterStepFor } from './flow.ts';
+import type { NativeRunRequest, NativeRunResult, NativeStep } from './native/protocol.ts';
+import { createController } from './session.ts';
+import { createSessionActions, openFile } from './session-actions.ts';
+import { createStore, initialWorkspace } from './store.ts';
+
+const PROGRAM = [
+  'int main(void) {',
+  '  int x = 0;',
+  '  x = x + 1; // x3',
+  '  x = x * 2;',
+  '  return x;',
+  '}',
+].join('\n');
+
+// A stand-in for clang + lldb-dap: one step per statement line of main, in order. A line marked
+// `// x3` runs three times, like a loop body.
+function fakeRun(request: NativeRunRequest): NativeRunResult {
+  const steps: NativeStep[] = [];
+  request.main.text.split('\n').forEach((text, i) => {
+    if (!/;/.test(text)) return;
+    const times = text.includes('// x3') ? 3 : 1;
+    for (let k = 0; k < times; k += 1) {
+      steps.push({
+        frames: [{ fn: 'main', file: request.main.path, line: i + 1, vars: {} }],
+        heap: [],
+        output: '',
+      });
+    }
+  });
+  return { ok: true, steps, end: { status: 'terminated', exitCode: 0, message: null, line: null }, warnings: [], ms: 1 };
+}
+
+function flowWorkspace() {
+  const store = createStore(initialWorkspace());
+  let runs = 0;
+  const runner = { run: async (request: NativeRunRequest) => { runs += 1; return fakeRun(request); } };
+  const actions = createSessionActions(store, createController(), null, null, runner);
+  actions.setNativeAvailable(true);
+  actions.createFile();
+  actions.editOpenFile(PROGRAM);
+  return { store, actions, runs: () => runs };
+}
+
+function lineAt(store: ReturnType<typeof createStore>): number | undefined {
+  const s = store.getState().session;
+  return s === null ? undefined : s.log[s.selected].line;
+}
+
+test('mapLine follows lines moved by an edit and drops changed ones', () => {
+  const before = 'a\nb\nc\nd';
+  assert.equal(mapLine(before, before, 3), 3);
+  assert.equal(mapLine(before, 'a\nnew\nb\nc\nd', 3), 4);
+  assert.equal(mapLine(before, 'a\nc\nd', 3), 2);
+  assert.equal(mapLine(before, 'a\nB\nc\nd', 2), null);
+  assert.equal(mapLine(before, 'a\nB\nc\nd', 4), 4);
+});
+
+test('START records the open file into flow mode; STOP keeps the step in edit mode', async () => {
+  const { store, actions } = flowWorkspace();
+  await actions.startFlow();
+  assert.equal(store.getState().mode, 'flow');
+  assert.equal(store.getState().session?.selected, 0);
+  actions.stepIn();
+  actions.stepIn();
+  actions.stopFlow();
+  const state = store.getState();
+  assert.equal(state.mode, 'edit');
+  assert.equal(state.session?.selected, 2);
+  assert.equal(state.flowResume?.line, 3);
+  assert.equal(state.flowResume?.hitCount, 2);
+});
+
+test('START with unchanged code goes on in the same recording without a new run', async () => {
+  const { store, actions, runs } = flowWorkspace();
+  await actions.startFlow();
+  actions.stepIn();
+  actions.stopFlow();
+  const session = store.getState().session;
+  await actions.startFlow();
+  assert.equal(runs(), 1);
+  assert.equal(store.getState().mode, 'flow');
+  assert.equal(store.getState().session, session);
+  assert.equal(store.getState().session?.selected, 1);
+});
+
+test('START after an edit above the stop re-records and finds the same line and visit', async () => {
+  const { store, actions, runs } = flowWorkspace();
+  await actions.startFlow();
+  actions.stepIn();
+  actions.stepIn(); // second visit of line 3
+  actions.stopFlow();
+  const file = openFile(store.getState());
+  assert.ok(file !== null);
+  actions.editOpenFile(file.text.replace('  int x = 0;', '  int x = 0;\n  int y = 1;'));
+  assert.equal(reenterStepFor(store.getState()), null);
+  await actions.startFlow();
+  assert.equal(runs(), 2);
+  assert.equal(store.getState().mode, 'flow');
+  assert.equal(lineAt(store), 4);
+  const s = store.getState().session;
+  assert.ok(s !== null);
+  assert.equal(s.log.slice(0, s.selected + 1).filter((snap) => snap.line === 4).length, 2);
+});
+
+test('START after editing the stopped line goes on before the first edited line', async () => {
+  const { store, actions } = flowWorkspace();
+  await actions.startFlow();
+  for (let i = 0; i < 4; i += 1) actions.stepIn(); // line 4
+  assert.equal(lineAt(store), 4);
+  actions.stopFlow();
+  const file = openFile(store.getState());
+  assert.ok(file !== null);
+  actions.editOpenFile(file.text.replace('x = x * 2;', 'x = x * 3;'));
+  await actions.startFlow();
+  assert.equal(lineAt(store), 3);
+  assert.match(store.getState().output.at(-1) ?? '', /goes on from step 3/);
+});
+
+test('reenterStepFor gives the stopped step only while the code is unchanged', async () => {
+  const { store, actions } = flowWorkspace();
+  assert.equal(reenterStepFor(store.getState()), null);
+  await actions.startFlow();
+  actions.stepIn();
+  assert.equal(reenterStepFor(store.getState()), null, 'not while the flow plays');
+  actions.stopFlow();
+  assert.equal(reenterStepFor(store.getState()), 1);
+});
+
+test('editing while a flow plays stops it at the current step', async () => {
+  const { store, actions } = flowWorkspace();
+  await actions.startFlow();
+  actions.stepIn();
+  actions.editOpenFile(`${PROGRAM}\n`);
+  assert.equal(store.getState().mode, 'edit');
+  assert.equal(store.getState().flowResume?.step, 1);
+});
+
+test('findResumeStep falls back to the stopped step when no edited line runs', () => {
+  const made = createController().createSession('int main() {\n  return 0;\n}\n');
+  if (!made.ok) throw new Error(made.error.message);
+  const found = findResumeStep(made.value, {
+    fileId: 'x', fn: 'gone', line: 9, hitCount: 1, source: 'other', step: 5,
+  });
+  assert.equal(found.exact, false);
+  assert.ok(found.step >= 0 && found.step < made.value.log.length);
+});
+
+test('setFlowSpeed changes the speed once', () => {
+  const store = createStore(initialWorkspace());
+  const actions = createSessionActions(store);
+  let calls = 0;
+  store.subscribe(() => { calls += 1; });
+  actions.setFlowSpeed('fast');
+  actions.setFlowSpeed('fast');
+  assert.equal(store.getState().flowSpeed, 'fast');
+  assert.equal(calls, 1);
+});
