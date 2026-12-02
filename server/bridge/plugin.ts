@@ -12,7 +12,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 import type { LiveCommandRequest, LiveStartRequest, NativeRunRequest } from '../../src/state/native/protocol.ts';
 import { LiveLldbManager } from './live-session.ts';
-import { isLocalHost, ShellManager, shellEnabled, type TerminalHub } from './terminal.ts';
+import {
+  isFolderProbe, isLocalHost, locateFolder, ShellManager, shellEnabled, type TerminalHub,
+} from './terminal.ts';
 import { checkNative, runNative, tools } from './trace.ts';
 
 const MAX_BODY = 8 * 2 ** 20;
@@ -147,8 +149,11 @@ export function bridgePlugin(): Plugin {
             const dims = size(body);
             if (dims === null) return send(res, 400, { error: 'Bad size' });
             if (url.pathname === '/terminal/open') {
-              await shell.open(dims.cols, dims.rows);
-              return send(res, 200, { ok: true });
+              // The shell works in the project folder open in the app when it is found on disk.
+              const probe = (body as { folder?: unknown }).folder;
+              const workDir = isFolderProbe(probe) ? await locateFolder(probe) : null;
+              await shell.open(dims.cols, dims.rows, workDir);
+              return send(res, 200, { ok: true, cwd: shell.folder, found: workDir !== null });
             }
             if (url.pathname === '/terminal/resize') {
               shell.resize(dims.cols, dims.rows);

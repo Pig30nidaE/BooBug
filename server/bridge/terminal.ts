@@ -1,7 +1,9 @@
 // Terminals of the dev server: the debugged program's output and input (live LLDB), and an
 // optional login shell (BOOBUG_SHELL=1). Output goes to browsers as an ndjson stream.
+import { execFile } from 'node:child_process';
 import { chmod, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import type { IPty } from 'node-pty';
 import type { TerminalEvent } from '../../src/state/native/protocol.ts';
@@ -61,6 +63,45 @@ async function ensureSpawnHelper(): Promise<void> {
   if (info !== null && (info.mode & 0o111) === 0) await chmod(helper, info.mode | 0o755);
 }
 
+// A folder opened in the browser, as the browser knows it: the File System Access API gives
+// its name and its files, never its path on disk.
+export interface FolderProbe {
+  readonly name: string;
+  // Some of its files with their size on disk in bytes.
+  readonly files: readonly { readonly path: string; readonly size: number }[];
+}
+
+export function isFolderProbe(value: unknown): value is FolderProbe {
+  const v = value as FolderProbe;
+  return typeof v === 'object' && v !== null && typeof v.name === 'string' && v.name.length > 0 &&
+    v.name.length <= 255 && !/["'\\\n\0/]/.test(v.name) && Array.isArray(v.files) && v.files.length <= 32 &&
+    v.files.every((f) => typeof f?.path === 'string' && !f.path.startsWith('/') && !f.path.split('/').includes('..') &&
+      Number.isInteger(f.size) && f.size >= 0);
+}
+
+async function matches(dir: string, probe: FolderProbe): Promise<boolean> {
+  for (const f of probe.files) {
+    const info = await stat(path.join(dir, f.path)).catch(() => null);
+    if (info === null || !info.isFile() || info.size !== f.size) return false;
+  }
+  return probe.files.length > 0 || (await stat(dir).catch(() => null))?.isDirectory() === true;
+}
+
+// Finds the folder on disk with Spotlight (macOS): a folder of that name under the home folder
+// whose files have the same sizes. Null when none matches (or Spotlight is not there).
+export async function locateFolder(probe: FolderProbe, home = homedir()): Promise<string | null> {
+  const query = `kMDItemFSName == '${probe.name}' && kMDItemContentType == 'public.folder'`;
+  const found = await new Promise<string[]>((resolve) => {
+    execFile('mdfind', ['-onlyin', home, query], { timeout: 5000 }, (error, stdout) => {
+      resolve(error ? [] : stdout.split('\n').filter((line) => line.length > 0).slice(0, 50));
+    });
+  });
+  for (const dir of found) {
+    if (path.basename(dir) === probe.name && await matches(dir, probe)) return dir;
+  }
+  return null;
+}
+
 export function shellEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.BOOBUG_SHELL === '1';
 }
@@ -80,16 +121,32 @@ export class ShellManager {
     return this.pty !== null;
   }
 
-  async open(cols: number, rows: number): Promise<void> {
+  // The folder the shell works in now.
+  get folder(): string {
+    return this.workDir ?? this.cwd;
+  }
+
+  // Opens the shell in `workDir` (the project folder), or the dev server folder. A running
+  // shell changes to a new `workDir` with `cd`.
+  async open(cols: number, rows: number, workDir: string | null = null): Promise<void> {
+    const target = workDir ?? this.cwd;
     if (this.pty !== null) {
       this.resize(cols, rows);
+      if (target !== this.folder) {
+        this.workDir = target;
+        // A leading space keeps it out of the history when the shell ignores such lines.
+        this.pty.write(` cd -- '${target.replace(/'/g, `'\\''`)}'\r`);
+      }
       return;
     }
+    this.workDir = target;
     this.starting ??= this.spawn(cols, rows).finally(() => {
       this.starting = null;
     });
     await this.starting;
   }
+
+  private workDir: string | null = null;
 
   private async spawn(cols: number, rows: number): Promise<void> {
     await ensureSpawnHelper();
@@ -101,7 +158,7 @@ export class ShellManager {
     }
     env.TERM = 'xterm-256color';
     env.COLORTERM = 'truecolor';
-    const term = pty.spawn(shell, ['-l'], { name: 'xterm-256color', cols, rows, cwd: this.cwd, env });
+    const term = pty.spawn(shell, ['-l'], { name: 'xterm-256color', cols, rows, cwd: this.folder, env });
     this.pty = term;
     this.hub.reset();
     term.onData((data) => this.hub.write(data));

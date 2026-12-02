@@ -60,13 +60,12 @@ import { manorPresentation, orderProjectRooms, projectRoomPurposes } from './sta
 import type { ExecutionBeat } from './state/manor-execution.ts';
 import { changedLines, frameLine } from './state/changed-lines.ts';
 import { openFileNotice } from './state/files/explorer-model.ts';
-import { unsavedDiskFiles } from './state/files/local-sources.ts';
 import { KEY } from './state/keys.ts';
 import { appendLiveSteps, functionsOf, liveNativeSession } from './state/native/to-session.ts';
 import {
   applyNativeResult, applySyntaxCheck, checkRequest, markNativeRunning, nativeRequest, projectPath,
 } from './state/native/native-run.ts';
-import type { LiveCommand, LiveReenterTarget } from './state/native/protocol.ts';
+import type { LiveCommand, LiveReenterTarget, WorkingFolder } from './state/native/protocol.ts';
 import {
   buildProjectIndex,
   projectFileByPath,
@@ -138,16 +137,8 @@ export function App() {
     else actions.closeTab(id);
   }, []);
 
-  // Leaving the page with edits not written to disk asks the browser's "leave site?" question.
-  const unsaved = unsavedDiskFiles(state).length > 0;
-  useEffect(() => {
-    if (!unsaved) return undefined;
-    function onLeave(e: BeforeUnloadEvent): void {
-      e.preventDefault();
-    }
-    window.addEventListener('beforeunload', onLeave);
-    return () => window.removeEventListener('beforeunload', onLeave);
-  }, [unsaved]);
+  // No "leave site?" question on reload: edits not written to disk are kept in browser storage
+  // and come back after a reload (state/files/persistence.ts).
 
   // With no tab open the explorer is the way back in, so it stays visible.
   const explorer =
@@ -580,6 +571,19 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const [liveId, setLiveId] = useState<string | null>(null);
   const [liveBusy, setLiveBusy] = useState(false);
   const [bottomTab, setBottomTab] = useState<'console' | 'terminal'>('console');
+  // The project folder open now, described so the bridge can find it on disk for the shell.
+  const workingFolder = useMemo<WorkingFolder | null>(() => {
+    if (!file.origin.startsWith('folder:')) return null;
+    const folder = state.folders.find((f) => `folder:${f.id}` === file.origin);
+    if (folder === undefined) return null;
+    const encoder = new TextEncoder();
+    const files = state.files
+      .filter((f) => f.origin === file.origin && f.path !== undefined)
+      .sort((a, b) => (a.path ?? '').localeCompare(b.path ?? ''))
+      .slice(0, 12)
+      .map((f) => ({ path: f.path as string, size: encoder.encode(f.savedText).length }));
+    return { name: folder.name, files };
+  }, [file.origin, state.folders, state.files]);
   // The dev server allows the Shell terminal (BOOBUG_SHELL=1).
   const [shellAvailable, setShellAvailable] = useState(false);
   useEffect(() => {
@@ -1742,6 +1746,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
             shellAvailable={shellAvailable}
             live={isDebug && state.native.available && session?.native === true}
             inputOpen={liveId !== null}
+            folder={workingFolder}
             onClose={() => frame.onToggle('console')}
           />
         )}

@@ -1,6 +1,6 @@
 // Browser side of the bridge terminals (server/bridge/terminal.ts): an ndjson event stream and
 // small POSTs for input, end of input and the shell's size.
-import type { TerminalChannel, TerminalEvent } from '../state/native/protocol.ts';
+import type { TerminalChannel, TerminalEvent, WorkingFolder } from '../state/native/protocol.ts';
 
 const HEADERS = { 'Content-Type': 'application/json', 'X-BooBug': '1' };
 
@@ -49,15 +49,30 @@ export function connectTerminal(
   })();
 }
 
-async function post(path: string, body: unknown): Promise<{ ok: boolean; message?: string }> {
+export interface ShellOpened {
+  readonly ok: boolean;
+  readonly message?: string;
+  // The folder the shell works in, and whether it is the open project folder found on disk.
+  readonly cwd?: string;
+  readonly found?: boolean;
+}
+
+async function post(path: string, body: unknown): Promise<ShellOpened> {
   try {
     const res = await fetch(`/bridge/terminal/${path}`, {
       method: 'POST',
       headers: HEADERS,
       body: JSON.stringify(body),
     });
-    const parsed = (await res.json().catch(() => null)) as { ok?: boolean; message?: string; error?: string } | null;
-    return { ok: res.ok && parsed?.ok === true, message: parsed?.message ?? parsed?.error };
+    const parsed = (await res.json().catch(() => null)) as
+      | (ShellOpened & { error?: string })
+      | null;
+    return {
+      ok: res.ok && parsed?.ok === true,
+      message: parsed?.message ?? parsed?.error,
+      ...(typeof parsed?.cwd === 'string' ? { cwd: parsed.cwd } : {}),
+      ...(typeof parsed?.found === 'boolean' ? { found: parsed.found } : {}),
+    };
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) };
   }
@@ -66,6 +81,7 @@ async function post(path: string, body: unknown): Promise<{ ok: boolean; message
 export const terminalBridge = {
   input: (channel: TerminalChannel, data: string) => post('input', { channel, data }),
   endInput: () => post('eof', { channel: 'program' }),
-  openShell: (cols: number, rows: number) => post('open', { cols, rows }),
+  openShell: (cols: number, rows: number, folder: WorkingFolder | null) =>
+    post('open', folder === null ? { cols, rows } : { cols, rows, folder }),
   resizeShell: (cols: number, rows: number) => post('resize', { cols, rows }),
 };
