@@ -65,13 +65,12 @@ interface Props {
   onRedoCode?: () => void;
   onInspect: (text: string) => void;
   onReady: (handle: ManorPlayHandle | null) => void;
-  onFallback: () => void;
 }
 
 export function ManorPlay({
   rooms, roomSources = [], purposes, snapshot, activeLine = null, execution, sourcePreview, progress, canAnimate, animating, onToggleAnimation,
   zoom, mode, muted, cursorRoom = null, cursorLine = null, followExecution = false, flow = false, flowStepMs = 900,
-  onDrawn, onSource, onLocate, onMutateCode, onAim, onUndoCode, onRedoCode, onInspect: _onInspect, onReady, onFallback,
+  onDrawn, onSource, onLocate, onMutateCode, onAim, onUndoCode, onRedoCode, onInspect: _onInspect, onReady,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<ManorWorld | null>(null);
@@ -313,7 +312,7 @@ export function ManorPlay({
         if (mutedRef.current) return;
         let sample = samples.get(cue);
         if (!sample) {
-          sample = new Audio(import.meta.env.BASE_URL + 'assets/haunted-manor/audio/' + cue + '.wav');
+          sample = new Audio(import.meta.env.BASE_URL + 'assets/manor-3d/audio/' + cue + '.wav');
           sample.volume = cue === 'wood-step' ? 0.18 : 0.32;
           samples.set(cue, sample);
         }
@@ -418,7 +417,8 @@ export function ManorPlay({
       {state === 'loading' && <p className="manor-loading" role="status">Opening the manor…</p>}
       {state === 'error' && (
         <div className="manor-loading" role="alert">
-          The 3D manor could not open. <button type="button" onClick={onFallback}>Open call map</button>
+          The 3D manor could not open. It needs WebGL; try another browser or turn on hardware
+          acceleration.
         </div>
       )}
       {state === 'ready' && (

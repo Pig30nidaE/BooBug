@@ -1,8 +1,6 @@
 import {
   type DragEvent,
-  lazy,
   type ReactNode,
-  Suspense,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -30,8 +28,7 @@ import { checkSyntax, sendLiveLldbCommand, startLiveLldb, stopLiveLldb } from '.
 import { matchDebuggerShortcut } from './panels/toolbar/shortcuts.ts';
 import { Explorer } from './panels/explorer/explorer.tsx';
 import { Notebook } from './panels/notebook/notebook.tsx';
-import { peekNextLine, peekNextStmt } from './interp/interpreter.ts';
-import { roomLinks } from './game/map-model.ts';
+import { peekNextLine } from './interp/interpreter.ts';
 import { ManorPlay } from './game/manor-play.tsx';
 import type { ManorPlayHandle } from './game/manor-play.tsx';
 import type { RoomSource } from './game/room-plan.ts';
@@ -48,7 +45,6 @@ import {
 import { firstChangedLine, type Session } from './state/session.ts';
 import {
   type ManorCue,
-  type ManorMapHandle,
   type ManorWatch,
   manorPatchCue,
   manorStepCue,
@@ -93,8 +89,6 @@ import {
 import { Timeline } from './panels/timeline/timeline.tsx';
 import { buildEvents, liveHeapBytes } from './state/timeline-events.ts';
 
-const MapView = lazy(async () => ({ default: (await import('./game/map-view.tsx')).MapView }));
-const GALLERY_URL = `${import.meta.env.BASE_URL}manor-assets.html`;
 const BENCH_COUNT = 100;
 const ZOOM_STEPS = [0.6, 0.75, 0.9, 1, 1.15, 1.3, 1.5];
 const ALL_PANELS: ReadonlySet<PanelName> = new Set(['files', 'code', 'inspector', 'console', 'timeline']);
@@ -525,7 +519,6 @@ interface WorkbenchProps {
   pane: PaneFactory;
 }
 
-const EMPTY_PROGRAM = { functions: [] };
 function idleSnapshot(room: string): Snapshot {
   return {
     step: 0,
@@ -567,10 +560,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const [bench, setBench] = useState<RewindBench | null>(null);
   const [zoomIndex, setZoomIndex] = useState(ZOOM_STEPS.indexOf(1));
   const [hover, setHover] = useState<string | null>(null);
-  // Manor (3D walk-through) or the call map (Phaser). Both show the same snapshot.
-  // The 2.5D call map is only a fallback when the 3D manor cannot start (no WebGL).
-  const [view, setView] = useState<'manor' | 'map'>('manor');
-  const [cue, setCue] = useState<ManorCue | null>(null);
+  // Last step cue. Only the removed 2.5D call map drew it; the debug handlers still set it.
+  const [, setCue] = useState<ManorCue | null>(null);
   const [execution, setExecution] = useState<{
     snapshot: Snapshot;
     beat: ExecutionBeat | null;
@@ -616,12 +607,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     () => symbolAtCursor(project, file.id, state.cursor.line)?.room ?? null,
     [project, file.id, state.cursor.line],
   );
-  const links = useMemo(
-    () => roomLinks(session?.program ?? EMPTY_PROGRAM),
-    [session],
-  );
   const rewindStart = useRef<number | null>(null);
-  const scene = useRef<ManorMapHandle | null>(null);
   const upper = useRef<HTMLDivElement>(null);
   const bench_ = useRef<HTMLDivElement>(null);
   const dragStart = useRef(0);
@@ -694,21 +680,9 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     return range === null ? null : { vars: topFrame.vars, ...range };
   }, [isDebugFile, session, current, topFrame, lineCount]);
   const hasBreakpoints = state.breakpoints.size > 0;
-  const visited = useMemo(() => {
-    const names = new Set<string>();
-    if (session === null) return names;
-    for (let i = 0; i <= session.selected; i += 1) {
-      for (const f of session.log[i].frames) names.add(f.fn);
-    }
-    return names;
-  }, [session]);
   const manorMode = tracing ? 'night' : 'day';
   const atBreakpoint = isDebug && !dirty && nextLine !== null && state.breakpoints.has(nextLine);
   const watchValue = watchedValue(current, watch);
-  const watchInRoom = watch?.fn === topFn && watchValue !== undefined;
-  const statement = session === null || session.native ? undefined : peekNextStmt(current, session.program);
-  const route = statement?.kind === 'if' ? 'choice' : statement?.kind === 'while' ? 'loop' : null;
-  const patchState = shownError !== null ? 'rejected' : dirty ? 'proposed' : null;
   const jumpTo = useMemo(
     () =>
       state.cursor.request === undefined
@@ -717,8 +691,6 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     [state.cursor.line, state.cursor.request],
   );
 
-  // An edit drops the last cue: the map shows the proposed patch instead.
-  useEffect(() => setCue(null), [editorText]);
 
   const onDrawn = useCallback(() => {
     if (rewindStart.current === null) return;
@@ -726,9 +698,6 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     rewindStart.current = null;
   }, []);
 
-  const onScene = useCallback((created: ManorMapHandle | null) => {
-    scene.current = created;
-  }, []);
   const onManorReady = useCallback((handle: typeof manorHandle.current) => {
     manorHandle.current = handle;
   }, []);
@@ -926,7 +895,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     [showPanel],
   );
 
-  const canAnimate = running && !dirty && !compiling && view === 'manor';
+  const canAnimate = running && !dirty && !compiling;
   const playsTrace = animating && canAnimate;
   const visibleExecution = tracing && !dirty && execution?.snapshot === current ? execution : null;
   const visibleBeat = visibleExecution?.beat ?? null;
@@ -1028,7 +997,6 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     const after = store.getState().session;
     if (after === null) return;
     captureBeat(before, after, false);
-    setCue(manorStepCue(before, after.log[after.selected], after.program, watch));
   });
   useEffect(() => {
     if (!flowPlaying) return;
@@ -1170,7 +1138,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   }
 
   function onBench(): void {
-    const target = view === 'manor' ? manorHandle.current : scene.current;
+    const target = manorHandle.current;
     if (target === null) return;
     setAnimating(false);
     setExecution(null);
@@ -1515,22 +1483,6 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
               <div className="group">
                 <button type="button" className="btn-chip" aria-pressed={gameFocused}
                   onClick={focusGame}>{gameFocused ? 'Restore panels' : 'Focus game'}</button>
-                {view === 'map' && (
-                  <>
-                    <a className="asset-gallery-link" href={GALLERY_URL} target="_blank" rel="noopener">
-                      Asset gallery
-                    </a>
-                    <span className="chip plain">{manorMode === 'day' ? 'Day' : 'Night'}</span>
-                    <div className="zoom" aria-label="Map rooms">
-                      <button type="button" aria-label="Pan map left" onClick={() => scene.current?.pan(-1)}>
-                        ‹
-                      </button>
-                      <button type="button" aria-label="Pan map right" onClick={() => scene.current?.pan(1)}>
-                        ›
-                      </button>
-                    </div>
-                  </>
-                )}
                 <button
                   type="button"
                   className="btn-chip"
@@ -1562,8 +1514,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   className="btn-icon boxed"
                   title="Reset view"
                   onClick={() => {
-                    if (view === 'map') scene.current?.resetView();
-                    else manorHandle.current?.resetView();
+                    manorHandle.current?.resetView();
                     setZoomIndex(ZOOM_STEPS.indexOf(1));
                   }}
                 >
@@ -1574,7 +1525,6 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
 
             <div className="stage-canvas manor-stage">
               <div className={`manor-map-frame ${isDebug && state.debugView === 'explore' ? 'explore' : ''}`}>
-              {view === 'manor' ? (
                 <ManorPlay
                   rooms={rooms}
                   roomSources={roomSources}
@@ -1613,29 +1563,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   onUndoCode={canUndo ? onManorUndo : undefined}
                   onRedoCode={canRedo ? onManorRedo : undefined}
                   onInspect={onManorInspect}
-                  onFallback={() => setView('map')}
                 />
-              ) : (
-                <Suspense fallback={<p className="manor-loading" role="status">Opening the call map…</p>}>
-                  <MapView
-                    rooms={rooms}
-                    links={links}
-                    visited={visited}
-                    snapshot={current}
-                    cue={cue}
-                    mode={manorMode}
-                    muted={muted}
-                    patchState={patchState}
-                    atBreakpoint={atBreakpoint}
-                    watching={watchInRoom}
-                    route={route}
-                    zoom={ZOOM_STEPS[zoomIndex]}
-                    onDrawn={onDrawn}
-                    onScene={onScene}
-                    onHover={setHover}
-                  />
-                </Suspense>
-              )}
 
               <div className="toasts">
                 {compiling && (
@@ -1689,26 +1617,6 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                 )}
               </div>
 
-              {view === 'map' && (
-                <div className="legend">
-                  <div>
-                    <span className="dot green" />
-                    Lit room: the function running now
-                  </div>
-                  <div>
-                    <span className="dot purple" />
-                    Planks: allocated memory
-                  </div>
-                  <div>
-                    <span className="dot" />
-                    Outline: released memory
-                  </div>
-                  <div>
-                    <span className="dot orange" />
-                    Loose pile: a block still allocated at exit
-                  </div>
-                </div>
-              )}
               </div>
 
               {layout.inspector && (
