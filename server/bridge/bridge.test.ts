@@ -279,3 +279,17 @@ test('a syntax check accepts real C with argv and reports clang errors', { timeo
     assert.equal(error?.file, 'src/main.c');
   }
 });
+
+test('a recorded run reads the stdin given on launch', { timeout: 60_000 }, async (t) => {
+  const have = await tools();
+  if (have.clang === null || have.lldbDap === null) {
+    t.skip('clang or lldb-dap is not installed');
+    return;
+  }
+  const text = '#include <stdio.h>\nint main(void) {\n  int n = -7;\n  int r = scanf("%d", &n);\n  printf("r=%d n=%d\\n", r, n);\n  return 0;\n}\n';
+  const res = await runNative({ main: { path: 'main.c', text }, files: [], stdin: '21\n' });
+  assert.equal(res.ok, true);
+  if (!res.ok) return;
+  assert.equal(res.steps.map((s) => s.output).join('').replace(/\r\n/g, '\n'), 'r=1 n=21\n');
+  assert.equal(res.end.exitCode, 0);
+});

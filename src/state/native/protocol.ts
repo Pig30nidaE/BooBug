@@ -91,7 +91,18 @@ export type NativeCheckResult =
 export interface NativeHealth {
   readonly clang: string | null;
   readonly lldbDap: string | null;
+  // The dev server was started with BOOBUG_SHELL=1, so the Shell terminal may open.
+  readonly shell?: boolean;
 }
+
+// One event of a terminal stream (/bridge/terminal/stream): output, a cleared screen (a new
+// live session), or the end of the program or shell.
+export type TerminalEvent =
+  | { readonly data: string }
+  | { readonly reset: true }
+  | { readonly exit: number | null };
+
+export type TerminalChannel = 'program' | 'shell';
 
 // Live interactive LLDB session commands (boobug-game-concept.md §6-1, §6-2, §6-5).
 export type LiveCommand =

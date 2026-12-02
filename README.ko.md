@@ -48,7 +48,7 @@ flowchart LR
 | 해석기 | C 일부를 파싱하고 한 문장씩 실행한다. 단계마다 바뀌지 않는 상태(호출 스택, 변수, 힙)를 만든다 | `src/interp/` |
 | 브리지 | Vite 개발 서버 플러그인. `clang -g -O0`으로 컴파일하고 `lldb-dap`으로 한 줄씩 실행해 프레임, 변수, `malloc`/`free`, 출력을 기록한다. live LLDB 세션도 연다 | `server/bridge/` |
 | 공통 상태 | 소스, 실행 기록, 선택한 단계, 브레이크포인트, 출력을 한 곳에 둔다. 되감기와 이어서 실행을 한다. 게임이 붙는 연결 지점이다. 브리지 기록을 같은 세션 형식으로 바꾼다(`native/`) | `src/state/` |
-| 패널 | 에디터(CodeMirror 6), 툴바, 인스펙터(수첩), 타임라인, 콘솔(예정), 도움말(예정) | `src/panels/` |
+| 패널 | 에디터(CodeMirror 6), 툴바, 인스펙터(수첩), 타임라인, 콘솔, 터미널(xterm), 도움말(예정) | `src/panels/` |
 | 게임 | 3D 저택. 방, 주민, 무덤, 유령을 그린다 | `src/game/` |
 | 예제 | C 예제 파일 | `examples/` |
 | 에셋 | 3D 모델, 동작, 음원 | `public/assets/manor-3d/` |
@@ -81,7 +81,8 @@ flowchart LR
 | 언어 | TypeScript 7 strict | `tsconfig.json` |
 | 테스트 | Node 내장 `node:test` + fast-check 속성 테스트 | `src/**/*.test.ts`, `server/**/*.test.ts`, `pnpm test`. 브리지 테스트는 clang이나 lldb-dap이 없으면 건너뛴다 |
 | 포맷·린트 | Biome 2.6.8 | `biome.json` 아직 없음 |
-| 패키지 | pnpm 12.23.0 (corepack) | `pnpm-lock.yaml` |
+| 터미널 | `@xterm/xterm` 6.0.0, `@xterm/addon-fit` 0.11.0, `node-pty` 1.1.0(개발 서버) | `src/panels/terminal/`, `server/bridge/terminal.ts` |
+| 패키지 | pnpm 12.23.0 (corepack) | `pnpm-lock.yaml`. `pnpm-workspace.yaml`은 node-pty 설치 스크립트 허용(`allowBuilds`)만 담는다 |
 
 패키지는 하나(저장소 루트)다. 모노레포는 쓰지 않는다. 폴더 경계는 협업 규칙 A1–A4로 지킨다.
 
@@ -96,6 +97,8 @@ flowchart LR
 | React / react-dom | 19.3.1 |
 | CodeMirror | `codemirror` 6.0.2, `@codemirror/view` 6.43.15, `@codemirror/state` 6.7.6, `@codemirror/language` 6.13.1, `@codemirror/lang-cpp` 6.0.3 |
 | fast-check | 4.11.0 |
+| xterm | `@xterm/xterm` 6.0.0, `@xterm/addon-fit` 0.11.0 |
+| node-pty | 1.1.0 (devDependency, 셸 터미널) |
 | Biome | 2.6.8 |
 | clang, lldb-dap | 설치된 버전 (macOS는 Xcode Command Line Tools) |
 
@@ -166,6 +169,12 @@ pnpm dev                          # http://127.0.0.1:5173/
 - 되감은 곳에서 **Step**을 누르면 그 뒤 기록을 버리고 새로 이어 간다.
 - **Run 100 rewinds**는 되감기를 100번 해서 걸린 시간을 보여 준다.
 - 브리지 실행은 기록한 테이프를 되감는다. 테이프의 한 단계에서 live LLDB로 다시 들어갈 수 있다(임시 브레이크포인트와 `hitCondition`으로 그 단계까지 실행).
+
+### 터미널
+
+- 아래 패널 위의 **Console / Terminal** 탭으로 바꾼다. Console은 LLDB 명령 콘솔 그대로다.
+- **Program**: START DEBUG(live LLDB) 중에는 프로그램 출력이 바로 나오고, 친 줄이 Enter로 프로그램의 stdin에 간다(`scanf`, `getchar`). Ctrl+D는 입력 끝이다. Console의 Args / Stdin에 적은 stdin은 먼저 들어간다. flow와 녹화 실행은 선택한 단계까지의 출력만 보여 준다.
+- **Shell**: `BOOBUG_SHELL=1 pnpm dev`로 띄웠을 때만 열린다. 이 컴퓨터의 로그인 셸이 저장소 폴더에서 뜨고, 탭을 닫아도 살아 있다. 이 셸은 브라우저에서 이 컴퓨터의 명령을 실행하므로 필요할 때만 켠다.
 
 ### flow 모드
 
