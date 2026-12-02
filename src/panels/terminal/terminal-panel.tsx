@@ -27,8 +27,6 @@ interface Props {
   live: boolean;
   // The live program is still running, so typed lines go to its stdin.
   inputOpen: boolean;
-  // Program output recorded up to the selected step (flow and recorded runs).
-  recordedOutput: string;
   onClose(): void;
 }
 
@@ -77,9 +75,7 @@ function useXterm(onResize?: (cols: number, rows: number) => void, convertEol = 
   return { host, term };
 }
 
-function ProgramTerminal({
-  bridge, live, inputOpen, recordedOutput,
-}: Pick<Props, 'bridge' | 'live' | 'inputOpen' | 'recordedOutput'>) {
+function ProgramTerminal({ bridge, inputOpen }: Pick<Props, 'bridge' | 'inputOpen'>) {
   const { host, term } = useXterm(undefined, true);
   const [note, setNote] = useState<string | null>(null);
   const inputRef = useRef(inputOpen);
@@ -87,7 +83,7 @@ function ProgramTerminal({
 
   // Live: the program's output as it comes, and line editing like a terminal in cooked mode.
   useEffect(() => {
-    if (term === null || !live) return undefined;
+    if (term === null) return undefined;
     term.reset();
     const controller = new AbortController();
     bridge.connect('program', (event) => {
@@ -126,22 +122,13 @@ function ProgramTerminal({
       controller.abort();
       typed.dispose();
     };
-  }, [term, live, bridge]);
-
-  // Not live: what the recorded run printed up to the selected step.
-  useEffect(() => {
-    if (term === null || live) return;
-    term.reset();
-    term.write(recordedOutput);
-  }, [term, live, recordedOutput]);
+  }, [term, bridge]);
 
   return (
     <>
       <div className="terminal-note">
-        {live
-          ? note ?? (inputOpen ? 'Typed lines go to the program on Enter. Ctrl+D ends input.'
-            : 'The program has ended. Start Debug runs it again.')
-          : 'Output recorded up to the selected step. Start Debug to type input to the program; recorded runs use Args / Stdin in the Console.'}
+        {note ?? (inputOpen ? 'Typed lines go to the program on Enter. Ctrl+D ends input.'
+          : 'The program has ended. Start Debug runs it again.')}
       </div>
       <div className="terminal-host" ref={host} />
     </>
@@ -186,19 +173,23 @@ function ShellTerminal({ bridge }: Pick<Props, 'bridge'>) {
 
 export function TerminalPanel(props: Props) {
   const { nativeAvailable, shellAvailable, live, inputOpen, onClose } = props;
-  const [channel, setChannel] = useState<TerminalChannel>('program');
-  const shown = channel === 'shell' && shellAvailable ? 'shell' : 'program';
+  // The shell comes first. Program only exists while a program runs on live LLDB (START
+  // DEBUG); the Console already shows recorded output.
+  const [channel, setChannel] = useState<TerminalChannel>('shell');
+  const shown = channel === 'program' && live ? 'program' : 'shell';
   return (
     <section className="terminal-panel" aria-label="Terminal" data-testid="terminal">
       <div className="console-head">
         <div className="group">
           <div className="terminal-switch" role="tablist" aria-label="Terminal">
-            <button type="button" role="tab" aria-selected={shown === 'program'}
-              onClick={() => setChannel('program')}>Program</button>
-            <button type="button" role="tab" aria-selected={shown === 'shell'} disabled={!shellAvailable}
-              title={shellAvailable ? 'Shell on this computer, in the project folder'
-                : 'Start the dev server with BOOBUG_SHELL=1 pnpm dev to open a shell'}
+            <button type="button" role="tab" aria-selected={shown === 'shell'}
+              title="Shell on this computer, in the project folder"
               onClick={() => setChannel('shell')}>Shell</button>
+            {live && (
+              <button type="button" role="tab" aria-selected={shown === 'program'}
+                title="Input and output of the program being debugged"
+                onClick={() => setChannel('program')}>Program</button>
+            )}
           </div>
           {shown === 'program' && live && inputOpen && <span className="badge green">LIVE</span>}
         </div>
@@ -208,11 +199,14 @@ export function TerminalPanel(props: Props) {
       </div>
       {!nativeAvailable ? (
         <div className="terminal-note">The terminal needs the dev server bridge (pnpm dev).</div>
-      ) : shown === 'shell' ? (
+      ) : shown === 'program' ? (
+        <ProgramTerminal bridge={props.bridge} inputOpen={inputOpen} />
+      ) : shellAvailable ? (
         <ShellTerminal key="shell" bridge={props.bridge} />
       ) : (
-        <ProgramTerminal key={live ? 'live' : 'recorded'} bridge={props.bridge} live={live}
-          inputOpen={inputOpen} recordedOutput={props.recordedOutput} />
+        <div className="terminal-note">
+          The shell is off. Start the dev server with <code>BOOBUG_SHELL=1</code> to use it.
+        </div>
       )}
     </section>
   );

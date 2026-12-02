@@ -1737,7 +1737,6 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
             shellAvailable={shellAvailable}
             live={isDebug && state.native.available && session?.native === true}
             inputOpen={liveId !== null}
-            recordedOutput={current.stdout ?? ''}
             onClose={() => frame.onToggle('console')}
           />
         )}
