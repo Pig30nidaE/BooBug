@@ -104,6 +104,13 @@ export type TerminalEvent =
 
 export type TerminalChannel = 'program' | 'shell';
 
+// The project folder open in the app, so the bridge can find it on disk for the shell: its name
+// and some of its files with their size on disk (the browser never gives the folder's path).
+export interface WorkingFolder {
+  readonly name: string;
+  readonly files: readonly { readonly path: string; readonly size: number }[];
+}
+
 // Live interactive LLDB session commands (boobug-game-concept.md §6-1, §6-2, §6-5).
 export type LiveCommand =
   | { readonly kind: 'step'; readonly mode: 'in' | 'over' | 'out' | 'continue' }

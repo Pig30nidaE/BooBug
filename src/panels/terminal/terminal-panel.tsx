@@ -4,7 +4,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { useEffect, useRef, useState } from 'react';
-import type { TerminalChannel, TerminalEvent } from '../../state/native/protocol.ts';
+import type { TerminalChannel, TerminalEvent, WorkingFolder } from '../../state/native/protocol.ts';
 
 export interface TerminalBridge {
   connect(
@@ -15,7 +15,9 @@ export interface TerminalBridge {
   ): void;
   input(channel: TerminalChannel, data: string): Promise<{ ok: boolean; message?: string }>;
   endInput(): Promise<{ ok: boolean }>;
-  openShell(cols: number, rows: number): Promise<{ ok: boolean; message?: string }>;
+  openShell(
+    cols: number, rows: number, folder: WorkingFolder | null,
+  ): Promise<{ ok: boolean; message?: string; cwd?: string; found?: boolean }>;
   resizeShell(cols: number, rows: number): Promise<{ ok: boolean }>;
 }
 
@@ -27,6 +29,8 @@ interface Props {
   live: boolean;
   // The live program is still running, so typed lines go to its stdin.
   inputOpen: boolean;
+  // The project folder open in the app; the shell works there when it is found on disk.
+  folder: WorkingFolder | null;
   onClose(): void;
 }
 
@@ -135,21 +139,33 @@ function ProgramTerminal({ bridge, inputOpen }: Pick<Props, 'bridge' | 'inputOpe
   );
 }
 
-function ShellTerminal({ bridge }: Pick<Props, 'bridge'>) {
+function ShellTerminal({ bridge, folder }: Pick<Props, 'bridge' | 'folder'>) {
   const opened = useRef(false);
   const { host, term } = useXterm((cols, rows) => {
     if (opened.current) void bridge.resizeShell(cols, rows);
   });
   const [note, setNote] = useState<string | null>(null);
+  const [where, setWhere] = useState<string | null>(null);
+  const folderRef = useRef(folder);
+  folderRef.current = folder;
+  const folderKey = folder === null ? '' : `${folder.name}:${folder.files.map((f) => f.path).join('|')}`;
+  const describe = (r: { cwd?: string; found?: boolean }, wanted: WorkingFolder | null) => {
+    if (r.cwd === undefined) return;
+    setWhere(wanted !== null && r.found === false
+      ? `${wanted.name} was not found on disk; the shell is in ${r.cwd}`
+      : r.cwd);
+  };
   useEffect(() => {
     if (term === null) return undefined;
     const controller = new AbortController();
-    void bridge.openShell(term.cols, term.rows).then((r) => {
+    const wanted = folderRef.current;
+    void bridge.openShell(term.cols, term.rows, wanted).then((r) => {
       if (!r.ok) {
         setNote(r.message ?? 'The shell could not start.');
         return;
       }
       opened.current = true;
+      describe(r, wanted);
       bridge.connect('shell', (event) => {
         if ('data' in event) term.write(event.data);
         else if ('reset' in event) term.reset();
@@ -163,9 +179,16 @@ function ShellTerminal({ bridge }: Pick<Props, 'bridge'>) {
       typed.dispose();
     };
   }, [term, bridge]);
+  // Another project folder opened in the app: the shell changes to it.
+  useEffect(() => {
+    if (term === null || !opened.current) return;
+    const wanted = folderRef.current;
+    void bridge.openShell(term.cols, term.rows, wanted).then((r) => describe(r, wanted));
+  }, [folderKey, term, bridge]);
   return (
     <>
-      {note !== null && <div className="terminal-note" role="alert">{note}</div>}
+      {note !== null ? <div className="terminal-note" role="alert">{note}</div>
+        : where !== null && <div className="terminal-note" title={where}>{where}</div>}
       <div className="terminal-host" ref={host} />
     </>
   );
@@ -202,7 +225,7 @@ export function TerminalPanel(props: Props) {
       ) : shown === 'program' ? (
         <ProgramTerminal bridge={props.bridge} inputOpen={inputOpen} />
       ) : shellAvailable ? (
-        <ShellTerminal key="shell" bridge={props.bridge} />
+        <ShellTerminal key="shell" bridge={props.bridge} folder={props.folder} />
       ) : (
         <div className="terminal-note">
           The shell is off. Start the dev server with <code>BOOBUG_SHELL=1</code> to use it.

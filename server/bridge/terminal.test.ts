@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import type { TerminalEvent } from '../../src/state/native/protocol.ts';
 import { LiveLldbManager } from './live-session.ts';
-import { isLocalHost, ShellManager, shellEnabled, TerminalHub } from './terminal.ts';
+import { isFolderProbe, isLocalHost, ShellManager, shellEnabled, TerminalHub } from './terminal.ts';
 import { tools } from './trace.ts';
 
 test('a hub replays recent output to a new listener, then streams', () => {
@@ -90,5 +93,31 @@ test('a live program reads typed input from the Program terminal', { timeout: 60
     assert.match(mgr.program.text, /n\? [\s\S]*twice 42/);
   } finally {
     await mgr.stop();
+  }
+});
+
+test('a folder probe must be a plain name and project-relative files', () => {
+  assert.equal(isFolderProbe({ name: 'demo', files: [{ path: 'src/main.c', size: 10 }] }), true);
+  assert.equal(isFolderProbe({ name: "x' || true", files: [] }), false);
+  assert.equal(isFolderProbe({ name: 'demo', files: [{ path: '../etc/passwd', size: 1 }] }), false);
+  assert.equal(isFolderProbe({ name: 'demo', files: [{ path: '/etc/passwd', size: 1 }] }), false);
+});
+
+test('the shell starts in the project folder and follows a new one with cd', { timeout: 20_000 }, async () => {
+  const first = await mkdtemp(path.join(tmpdir(), 'boobug-a-'));
+  const second = await mkdtemp(path.join(tmpdir(), "boobug-b'q-"));
+  const shell = new ShellManager(process.cwd());
+  try {
+    await shell.open(80, 24, first);
+    assert.equal(shell.folder, first);
+    await waitFor(shell.hub, /\S/);
+    await shell.open(80, 24, second);
+    shell.write('pwd\r');
+    await waitFor(shell.hub, new RegExp(path.basename(second).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\r?\\n'));
+    assert.equal(shell.folder, second);
+  } finally {
+    shell.stop();
+    await rm(first, { recursive: true, force: true });
+    await rm(second, { recursive: true, force: true });
   }
 });
