@@ -79,25 +79,52 @@ export function isFolderProbe(value: unknown): value is FolderProbe {
       Number.isInteger(f.size) && f.size >= 0);
 }
 
+// Every probed file is in `dir`, and most have the size the browser read (a file may have
+// changed on disk since the browser last read it).
 async function matches(dir: string, probe: FolderProbe): Promise<boolean> {
+  if (probe.files.length === 0) return (await stat(dir).catch(() => null))?.isDirectory() === true;
+  let same = 0;
   for (const f of probe.files) {
     const info = await stat(path.join(dir, f.path)).catch(() => null);
-    if (info === null || !info.isFile() || info.size !== f.size) return false;
+    if (info === null || !info.isFile()) return false;
+    if (info.size === f.size) same += 1;
   }
-  return probe.files.length > 0 || (await stat(dir).catch(() => null))?.isDirectory() === true;
+  return same >= Math.ceil(probe.files.length * 0.6);
 }
 
 // Finds the folder on disk with Spotlight (macOS): a folder of that name under the home folder
 // whose files have the same sizes. Null when none matches (or Spotlight is not there).
-export async function locateFolder(probe: FolderProbe, home = homedir()): Promise<string | null> {
-  const query = `kMDItemFSName == '${probe.name}' && kMDItemContentType == 'public.folder'`;
-  const found = await new Promise<string[]>((resolve) => {
+function spotlight(home: string, query: string, limit: number): Promise<string[]> {
+  return new Promise((resolve) => {
     execFile('mdfind', ['-onlyin', home, query], { timeout: 5000 }, (error, stdout) => {
-      resolve(error ? [] : stdout.split('\n').filter((line) => line.length > 0).slice(0, 50));
+      resolve(error ? [] : stdout.split('\n').filter((line) => line.length > 0).slice(0, limit));
     });
   });
-  for (const dir of found) {
-    if (path.basename(dir) === probe.name && await matches(dir, probe)) return dir;
+}
+
+const SAFE_NAME = /^[^"'\\\n\0/*]+$/;
+
+export async function locateFolder(probe: FolderProbe, home = homedir()): Promise<string | null> {
+  // A common folder name ("src") has thousands of matches, so look for its rarest-looking
+  // files first (longest names): each match's folder, minus the file's own path, is a candidate.
+  const byName = [...probe.files]
+    .filter((f) => SAFE_NAME.test(path.basename(f.path)))
+    .sort((a, b) => path.basename(b.path).length - path.basename(a.path).length)
+    .slice(0, 3);
+  const tried = new Set<string>();
+  for (const file of byName) {
+    const hits = await spotlight(home, `kMDItemFSName == '${path.basename(file.path)}'`, 200);
+    for (const hit of hits) {
+      if (!hit.endsWith(`/${file.path}`)) continue;
+      const dir = hit.slice(0, -(file.path.length + 1));
+      if (tried.has(dir) || path.basename(dir) !== probe.name) continue;
+      tried.add(dir);
+      if (await matches(dir, probe)) return dir;
+    }
+  }
+  const dirs = await spotlight(home, `kMDItemFSName == '${probe.name}' && kMDItemContentType == 'public.folder'`, 200);
+  for (const dir of dirs) {
+    if (!tried.has(dir) && path.basename(dir) === probe.name && await matches(dir, probe)) return dir;
   }
   return null;
 }
