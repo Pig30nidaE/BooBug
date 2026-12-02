@@ -49,6 +49,8 @@ interface Props {
   cursorLine?: number | null;
   // Automatically follows execution while in debug play view.
   followExecution?: boolean;
+  // A flow plays (flow mode): no trace buttons; when it stops the explorer takes the guide's place.
+  flow?: boolean;
   onDrawn: () => void;
   onSource: (fn: string, line?: number, file?: string) => void;
   onLocate?: (fn: string, line?: number) => void;
@@ -63,7 +65,7 @@ interface Props {
 
 export function ManorPlay({
   rooms, roomSources = [], purposes, snapshot, activeLine = null, execution, sourcePreview, progress, canAnimate, animating, onToggleAnimation,
-  zoom, mode, muted, cursorRoom = null, cursorLine = null, followExecution = false,
+  zoom, mode, muted, cursorRoom = null, cursorLine = null, followExecution = false, flow = false,
   onDrawn, onSource, onLocate, onMutateCode, onUndoCode, onRedoCode, onInspect: _onInspect, onReady, onFallback,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
@@ -150,7 +152,7 @@ export function ManorPlay({
   };
   const openComposerRef = useRef<(id: SnippetId) => void>(() => {});
   const openComposer = (id: SnippetId) => {
-    if (rangeRequest !== null) return;
+    if (rangeRequest !== null || !onMutateRef.current) return;
     if (id === 'block') {
       setActiveSnippet(null);
       openRange(['{'], ['block'], '}');
@@ -350,6 +352,17 @@ export function ManorPlay({
       activeLine: activeLine ?? progress?.nextLine ?? null,
     });
   }, [state, rooms, purposes, roomPlans, snapshot, onDrawn, execution, hasTrace, reviewing, activeLine, progress?.nextLine]);
+
+  // When a flow stops, the explorer steps into the guide's place and the camera stays put, and
+  // the editor caret does not pull it away.
+  const wasFlow = useRef(flow);
+  useEffect(() => {
+    if (wasFlow.current && !flow) {
+      scene.current?.handoffExplorer();
+      lastCursor.current = cursorRoom === null ? null : { room: cursorRoom, line: cursorLine };
+    }
+    wasFlow.current = flow;
+  }, [flow, cursorRoom, cursorLine]);
 
   useEffect(() => {
     setFollow(followExecution);
@@ -588,7 +601,7 @@ export function ManorPlay({
               </button>
             )}
           </div>
-          {progress && <div className="manor-transport" aria-label="Trace playback">
+          {progress && !flow && <div className="manor-transport" aria-label="Trace playback">
             <button type="button" disabled={snapshot.step === 0} onClick={progress.onBack}>Back one step</button>
             <button type="button" disabled={!canAnimate || hud.phase !== 'ready' && !hud.paused}
               onClick={() => { scene.current?.setPaused(false); setFollow(true); progress.onStep(); }}>Next step</button>

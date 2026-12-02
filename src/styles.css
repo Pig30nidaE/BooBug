@@ -1790,6 +1790,27 @@ button:disabled {
   background: rgba(0, 255, 135, 0.12);
   border-color: rgba(0, 255, 135, 0.35);
 }
+.mode-pill.flow {
+  color: #a5f3fc;
+  background: rgba(34, 211, 238, 0.14);
+  border-color: rgba(34, 211, 238, 0.4);
+}
+.btn-run.btn-flow {
+  background: #22d3ee;
+}
+.btn-run.btn-flow:hover:not(:disabled) {
+  background: #67e8f9;
+}
+.flow-status {
+  min-width: 96px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: #a5f3fc;
+}
+.flow-speed {
+  display: inline-flex;
+  gap: 4px;
+}
 .mode-pill.explore {
   color: #d8b4fe;
   background: rgba(181, 126, 220, 0.16);

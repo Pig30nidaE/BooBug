@@ -912,6 +912,20 @@ export class ManorWorld {
     });
   };
 
+  // The explorer takes the guide's place and heading (a flow stopped), so the camera, which
+  // follows the guide now and the explorer next, does not move.
+  handoffExplorer(): void {
+    if (!this.resident.object.visible) return;
+    this.cancelWalk();
+    this.keys.clear();
+    const from = this.resident.object;
+    this.player.object.position.set(from.position.x, 0, from.position.z);
+    this.player.object.rotation.y = from.rotation.y;
+    this.explorerMotor.speed = 0;
+    const room = this.layout.rooms.find(r => contains(r.bounds, from.position.x, from.position.z));
+    if (room) this.unlocked.add(room.name);
+  }
+
   // The room and line where code placed now would go, for the block range picker.
   editTarget(): { room: string; line: number } | null {
     if (this.follow) return null;
