@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import fc from 'fast-check';
 import {
-  deleteStatementAt, findBlockEndLine, insertSnippetAfter, replaceLineAt, wrapStatementsAfter,
+  blockRows, deleteStatementAt, findBlockEndLine, insertSnippetAfter, replaceLineAt,
+  wrapSegmentsAfter, wrapStatementsAfter,
 } from './code-patch.ts';
 
 const SAMPLE = [
@@ -125,4 +127,82 @@ test('wrapping from a loop header wraps the statements after the loop', () => {
   const { text } = wrapStatementsAfter(LOOP, 3, 1, 'if (i) {', ['}']);
   assert.deepEqual(text.split('\n').slice(2, 9),
     ['  while (i < n) {', '    i = i + 1;', '  }', '  if (i) {', '    return i;', '  }', '}']);
+});
+
+const CHAIN = {
+  segments: [
+    { header: 'if (x > 0) {', count: 1 },
+    { header: '} else if (x == 0) {', count: 0 },
+    { header: '} else {', count: 1 },
+  ],
+  closing: '}',
+};
+
+test('wrapSegmentsAfter wraps each body in turn and leaves empty bodies without blank lines', () => {
+  const src = ['int f(int x) {', '  int a = 1;', '  a = a + 1;', '  a = a * 2;', '  return a;', '}'].join('\n');
+  const { text, insertedLine } = wrapSegmentsAfter(src, 2, CHAIN);
+  assert.equal(insertedLine, 3);
+  assert.equal(text, [
+    'int f(int x) {',
+    '  int a = 1;',
+    '  if (x > 0) {',
+    '    a = a + 1;',
+    '  } else if (x == 0) {',
+    '  } else {',
+    '    a = a * 2;',
+    '  }',
+    '  return a;',
+    '}',
+  ].join('\n'));
+});
+
+test('wrapSegmentsAfter with no statements inserts an empty block', () => {
+  const src = ['int f(void) {', '  return 0;', '}'].join('\n');
+  const { text } = wrapSegmentsAfter(src, 2, { segments: [{ header: '{', count: 0 }], closing: '}' });
+  assert.equal(text, ['int f(void) {', '  return 0;', '  {', '  }', '}'].join('\n'));
+  assert.equal(text.split('\n').some((line) => line !== '' && line.trim() === ''), false);
+});
+
+test('blockRows tags headers and bodies by segment', () => {
+  const lines = LOOP.split('\n');
+  const { rows } = blockRows(lines, 2, { segments: [{ header: '{', count: 1 }], closing: '}' });
+  assert.deepEqual(
+    rows.filter((row) => row.kind !== 'context').map((row) => [row.kind, row.segment ?? null]),
+    [['header', 0], ['body', 0], ['body', 0], ['body', 0], ['closing', null]],
+  );
+});
+
+function braceBalance(text: string): number {
+  let depth = 0;
+  for (const ch of text) {
+    if (ch === '{') depth += 1;
+    else if (ch === '}') depth -= 1;
+  }
+  return depth;
+}
+
+test('property: wrapping keeps braces balanced and every statement exactly once', () => {
+  const stmt = fc.constantFrom('a = a + 1;', 'b = 2;', 'if (a) {\n    a = 0;\n  }', 'while (a) {\n    a--;\n  }');
+  fc.assert(
+    fc.property(
+      fc.array(stmt, { maxLength: 5 }),
+      fc.array(fc.integer({ min: 0, max: 5 }), { minLength: 1, maxLength: 3 }),
+      fc.integer({ min: 1, max: 3 }),
+      (body, counts, after) => {
+        const src = ['int f(int a) {', '  int b = 0;', ...body.map((s) => '  ' + s), '  return a;', '}'].join('\n');
+        const headers = ['if (a) {', '} else if (b) {', '} else {'];
+        const block = {
+          segments: counts.map((count, i) => ({ header: headers[i] ?? '} else {', count })),
+          closing: '}',
+        };
+        const aim = Math.min(after, src.split('\n').length);
+        const { text } = wrapSegmentsAfter(src, aim, block);
+        assert.equal(braceBalance(text), 0);
+        const { rows } = blockRows(src.split('\n'), aim, block);
+        const kept = rows.filter((row) => row.kind === 'context' || row.kind === 'body');
+        assert.deepEqual(kept.map((row) => row.text.trim()), src.split('\n').map((l) => l.trim()));
+        assert.equal(rows.filter((row) => row.kind === 'header').length, block.segments.length);
+      },
+    ),
+  );
 });

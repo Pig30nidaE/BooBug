@@ -28,7 +28,9 @@ import type { Gait } from './manor-locomotion.ts';
 import { disposeModels, loadManorAssets, ManorActor, prop } from './manor-models.ts';
 import type { ManorAssets } from './manor-models.ts';
 import { ROOM_DOOR, stationForLine, type RoomPlan } from './room-plan.ts';
-import { CODE_SNIPPETS, type CodeMutation, type SnippetId, type WrapSpec } from './code-patch.ts';
+import {
+  type BlockSpec, CODE_SNIPPETS, type CodeMutation, type SnippetId, type WrapSpec,
+} from './code-patch.ts';
 import { frameValues, valueLabel } from '../state/manor-execution.ts';
 
 const KEYS = new Set<string>([
@@ -910,6 +912,32 @@ export class ManorWorld {
     });
   };
 
+  // The room and line where code placed now would go, for the block range picker.
+  editTarget(): { room: string; line: number } | null {
+    if (this.follow) return null;
+    const hit = this.nearestEditableStation();
+    return hit ? { room: hit.room.name, line: hit.line } : null;
+  }
+
+  // Places a block at a target captured by editTarget(), so the explorer and aim stay put
+  // while the range is picked.
+  summonBlock = (block: BlockSpec, at: { room: string; line: number }): void => {
+    if (this.follow) return;
+    const room = this.layout.rooms.find(r => r.name === at.room);
+    if (!room) return;
+    const p = this.player.object.position;
+    const station = room.plan ? stationForLine(room.plan, at.line) : undefined;
+    const local = station ? { x: station.stand.x, z: station.stand.z - 0.72 } : { x: 0, z: -3.0 };
+    const target = roomToWorld(this.layout, room, local);
+    const fxPos = new Vector3(target.x, 0.3, target.z);
+    this.player.object.rotation.y = Math.atan2(fxPos.x - p.x, fxPos.z - p.z);
+    this.player.play('inscribe', 0.55);
+    this.actUntil = this.clock + 0.55;
+    this.effects.fireBolt(p, fxPos, 0x2dd4bf, 'rise', this.clock);
+    this.actions.sound('lift');
+    this.actions.mutate?.({ kind: 'insert', room: at.room, afterLine: at.line, block });
+  };
+
   private keyDown = (e: KeyboardEvent): void => {
     // Ctrl/Cmd+Z undoes the last code edit made in the manor; with Shift (or Ctrl+Y) it redoes.
     if (e.target === this.host && !e.altKey && (e.metaKey || e.ctrlKey) &&
@@ -929,7 +957,7 @@ export class ManorWorld {
       // too easy to press by accident while walking.
       e.preventDefault();
       if (!e.repeat) this.attackTarget();
-    } else if (/^Digit[1-6]$/.test(e.code)) {
+    } else if (/^Digit[1-7]$/.test(e.code)) {
       const spec = CODE_SNIPPETS[Number(e.code[5]) - 1];
       if (spec) {
         e.preventDefault();

@@ -12,7 +12,8 @@ import { manorLayout } from './manor-layout.ts';
 import { ManorWorld } from './manor-world.ts';
 import type { InspectedStation, ManorHud } from './manor-world.ts';
 import { buildRoomPlan, type RoomPlan, type RoomSource } from './room-plan.ts';
-import { CODE_SNIPPETS, type CodeMutation, type SnippetId, type WrapSpec } from './code-patch.ts';
+import { CODE_SNIPPETS, type CodeMutation, type SnippetId } from './code-patch.ts';
+import { ManorRangePicker, type RangeRequest } from './manor-range-picker.tsx';
 import './manor-play.css';
 
 export interface ManorPlayHandle extends Pick<ManorMapHandle, 'resetView' | 'showSnapshot'> {
@@ -96,7 +97,7 @@ export function ManorPlay({
   const [cCond, setCCond] = useState('x > 0');
   const [cElseIfs, setCElseIfs] = useState<string[]>([]);
   const [cElse, setCElse] = useState(true);
-  const [cWrap, setCWrap] = useState(0);
+  const [rangeRequest, setRangeRequest] = useState<RangeRequest | null>(null);
   const [cLoopKind, setCLoopKind] = useState<'while' | 'for'>('while');
   const [cCallee, setCCallee] = useState('');
   const [cArgs, setCArgs] = useState('');
@@ -130,8 +131,31 @@ export function ManorPlay({
     }
     return [...seen];
   }, [hud.room, roomPlans]);
+  const focusManor = () => host.current?.focus({ preventScroll: true });
+  // Opens the range picker for a block with these bodies at the explorer's aim. Without a
+  // room source (no flow plan) the block goes in empty.
+  const openRange = (headers: readonly string[], labels: readonly string[], closing: string) => {
+    const target = scene.current?.editTarget() ?? null;
+    if (target === null) return;
+    const source = roomSources.find(src => src.room === target.room);
+    if (!source) {
+      scene.current?.summonBlock({ segments: headers.map(header => ({ header, count: 0 })), closing }, target);
+      return;
+    }
+    setActiveSnippet(null);
+    setRangeRequest({
+      room: target.room, afterLine: target.line, lines: source.lines, startLine: source.startLine,
+      headers, labels, closing,
+    });
+  };
   const openComposerRef = useRef<(id: SnippetId) => void>(() => {});
   const openComposer = (id: SnippetId) => {
+    if (rangeRequest !== null) return;
+    if (id === 'block') {
+      setActiveSnippet(null);
+      openRange(['{'], ['block'], '}');
+      return;
+    }
     if (activeSnippet === id) {
       setActiveSnippet(null);
       host.current?.focus({ preventScroll: true });
@@ -152,11 +176,9 @@ export function ManorPlay({
       setCCond(`${firstVar} > 0`);
       setCElseIfs([]);
       setCElse(true);
-      setCWrap(0);
     } else if (id === 'while') {
       setCLoopKind('while');
       setCCond(`${firstVar} < 5`);
-      setCWrap(0);
     } else if (id === 'call') {
       setCCallee(otherFn.includes(':') ? otherFn.slice(otherFn.indexOf(':') + 1) : otherFn);
       setCArgs('');
@@ -167,39 +189,40 @@ export function ManorPlay({
   };
   openComposerRef.current = openComposer;
 
-  const composed = useMemo<{ lines: string[]; wrap?: WrapSpec }>(() => {
+  // Bodies of the block an if / loop composer makes; the range picker sets what each wraps.
+  const composedBlock = useMemo<{ headers: string[]; labels: string[] } | null>(() => {
+    const cond = cCond.trim() || '1';
+    if (activeSnippet === 'if') {
+      const headers = [`if (${cond}) {`];
+      const labels = ['if body'];
+      cElseIfs.forEach((ei, i) => {
+        headers.push(`} else if (${ei.trim() || '1'}) {`);
+        labels.push(cElseIfs.length > 1 ? `else if ${i + 1} body` : 'else if body');
+      });
+      if (cElse) {
+        headers.push('} else {');
+        labels.push('else body');
+      }
+      return { headers, labels };
+    }
+    if (activeSnippet === 'while') {
+      return cLoopKind === 'for'
+        ? { headers: ['for (int i = 0; i < 5; i++) {'], labels: ['for body'] }
+        : { headers: [`while (${cond}) {`], labels: ['while body'] };
+    }
+    return null;
+  }, [activeSnippet, cCond, cElseIfs, cElse, cLoopKind]);
+
+  const composed = useMemo<{ lines: string[] }>(() => {
     if (!activeSnippet) return { lines: [] };
     const name = cName.trim() || 'x';
     const expr = cExpr.trim() || '0';
-    const cond = cCond.trim() || '1';
+    if (composedBlock) return { lines: [...composedBlock.headers, '}'] };
     switch (activeSnippet) {
       case 'var':
         return { lines: [`${cType} ${name} = ${expr};`] };
       case 'set':
         return { lines: [`${name} ${cOp} ${expr};`] };
-      case 'if': {
-        const tail: string[] = [];
-        for (const ei of cElseIfs) {
-          tail.push(`} else if (${ei.trim() || '1'}) {`, `  ${name} = ${name};`);
-        }
-        if (cElse) tail.push(`} else {`, `  ${name} = 0;`);
-        tail.push(`}`);
-        const header = `if (${cond}) {`;
-        if (cWrap > 0) {
-          return { lines: [header, `  /* wrap ${cWrap} */`, ...tail], wrap: { count: cWrap, header, tail } };
-        }
-        return { lines: [header, `  ${name} = ${name};`, ...tail] };
-      }
-      case 'while': {
-        const header = cLoopKind === 'for'
-          ? `for (int i = 0; i < 5; i++) {`
-          : `while (${cond}) {`;
-        const tail = [`}`];
-        if (cWrap > 0) {
-          return { lines: [header, `  /* wrap ${cWrap} */`, ...tail], wrap: { count: cWrap, header, tail } };
-        }
-        return { lines: [header, `  ${name} = ${name} + 1;`, ...tail] };
-      }
       case 'call': {
         const fn = cCallee.trim() || 'helper';
         const call = `${fn}(${cArgs.trim()})`;
@@ -208,8 +231,10 @@ export function ManorPlay({
       }
       case 'return':
         return { lines: [`return ${expr};`] };
+      default:
+        return { lines: [] };
     }
-  }, [activeSnippet, cType, cName, cOp, cExpr, cCond, cElseIfs, cElse, cWrap, cLoopKind, cCallee, cArgs, cAssignTo]);
+  }, [activeSnippet, composedBlock, cType, cName, cOp, cExpr, cCallee, cArgs, cAssignTo]);
   const layoutRef = useRef<Layout | undefined>(undefined);
   const map = useMemo(() => {
     const next = manorLayout(rooms, layoutRef.current, roomPlans);
@@ -329,6 +354,10 @@ export function ManorPlay({
   useEffect(() => {
     setFollow(followExecution);
   }, [followExecution]);
+
+  useEffect(() => {
+    if (follow) setRangeRequest(null);
+  }, [follow]);
 
   useEffect(() => {
     if (state !== 'ready') return;
@@ -586,14 +615,33 @@ export function ManorPlay({
           </div>
           {!follow && hud.room && onMutateCode && !mapOpen && (
             <>
-              {activeSnippet && (
+              {rangeRequest && (
+                <ManorRangePicker
+                  key={`${rangeRequest.room}:${rangeRequest.afterLine}:${rangeRequest.headers.join('|')}`}
+                  request={rangeRequest}
+                  onConfirm={block => {
+                    scene.current?.summonBlock(block, { room: rangeRequest.room, line: rangeRequest.afterLine });
+                    setRangeRequest(null);
+                    focusManor();
+                  }}
+                  onCancel={() => {
+                    setRangeRequest(null);
+                    focusManor();
+                  }}
+                />
+              )}
+              {activeSnippet && !rangeRequest && (
                 <form
                   className="manor-composer"
                   onSubmit={event => {
                     event.preventDefault();
-                    if (composed.lines.length > 0) scene.current?.summonLines(composed.lines, composed.wrap);
+                    if (composedBlock) {
+                      openRange(composedBlock.headers, composedBlock.labels, '}');
+                      return;
+                    }
+                    if (composed.lines.length > 0) scene.current?.summonLines(composed.lines);
                     setActiveSnippet(null);
-                    host.current?.focus({ preventScroll: true });
+                    focusManor();
                   }}
                   onKeyDown={event => {
                     if (event.key === 'Escape') {
@@ -635,18 +683,6 @@ export function ManorPlay({
                         <span>if (</span>
                         <input autoFocus value={cCond} onChange={e => setCCond(e.target.value)} placeholder="condition" aria-label="Condition" />
                         <span>)</span>
-                        <label className="manor-composer-check" title="Number of following statements to wrap inside this if block">
-                          Wrap
-                          <input
-                            type="number"
-                            min={0}
-                            max={12}
-                            value={cWrap}
-                            onChange={e => setCWrap(Math.max(0, Math.min(12, Number(e.target.value) || 0)))}
-                            className="manor-composer-num"
-                            aria-label="Statements to wrap"
-                          />
-                        </label>
                         <button
                           type="button"
                           className="manor-composer-add"
@@ -688,18 +724,6 @@ export function ManorPlay({
                             <span>)</span>
                           </>
                         )}
-                        <label className="manor-composer-check" title="Number of following statements to wrap inside this loop">
-                          Wrap
-                          <input
-                            type="number"
-                            min={0}
-                            max={12}
-                            value={cWrap}
-                            onChange={e => setCWrap(Math.max(0, Math.min(12, Number(e.target.value) || 0)))}
-                            className="manor-composer-num"
-                            aria-label="Statements to wrap"
-                          />
-                        </label>
                       </>
                     )}
                     {activeSnippet === 'call' && (
@@ -731,13 +755,15 @@ export function ManorPlay({
                   <div className="manor-composer-foot">
                     <code>{composed.lines.join(' ')}</code>
                     <div className="manor-composer-btns">
-                      <button type="submit" className="manor-code-save">Place</button>
+                      <button type="submit" className="manor-code-save">
+                        {composedBlock ? 'Choose range' : 'Place'}
+                      </button>
                       <button type="button" onClick={() => { setActiveSnippet(null); host.current?.focus({ preventScroll: true }); }}>Cancel</button>
                     </div>
                   </div>
                 </form>
               )}
-              <div className="manor-hotbar" role="toolbar" aria-label="Code spell hotbar">
+              {!rangeRequest && <div className="manor-hotbar" role="toolbar" aria-label="Code spell hotbar">
                 {CODE_SNIPPETS.map(spec => (
                   <button
                     key={spec.id}
@@ -793,7 +819,7 @@ export function ManorPlay({
                   <strong>↷</strong>
                   <span>Redo</span>
                 </button>
-              </div>
+              </div>}
             </>
           )}
           <div className="manor-hud">

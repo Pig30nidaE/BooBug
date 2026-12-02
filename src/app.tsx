@@ -36,7 +36,8 @@ import { ManorPlay } from './game/manor-play.tsx';
 import type { ManorPlayHandle } from './game/manor-play.tsx';
 import type { RoomSource } from './game/room-plan.ts';
 import {
-  CODE_SNIPPETS, deleteStatementAt, insertSnippetAfter, replaceLineAt, wrapStatementsAfter,
+  CODE_SNIPPETS, deleteStatementAt, insertSnippetAfter, replaceLineAt, wrapSegmentsAfter,
+  wrapStatementsAfter,
   type CodeMutation,
 } from './game/code-patch.ts';
 import {
@@ -797,7 +798,9 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     } else if (op.kind === 'replace') {
       nextText = replaceLineAt(targetFile.text, op.line, op.code);
     } else if (op.kind === 'insert') {
-      if (op.wrap && op.wrap.count > 0) {
+      if (op.block) {
+        nextText = wrapSegmentsAfter(targetFile.text, op.afterLine, op.block).text;
+      } else if (op.wrap && op.wrap.count > 0) {
         nextText = wrapStatementsAfter(
           targetFile.text, op.afterLine, op.wrap.count, op.wrap.header, op.wrap.tail,
         ).text;

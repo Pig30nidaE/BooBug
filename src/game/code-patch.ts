@@ -1,7 +1,7 @@
 // Pure line/block C source patching helpers for 2.5D manor editing:
 // attack-to-delete, hotbar-to-insert, and inline single-line replace.
 
-export type SnippetId = 'var' | 'set' | 'if' | 'while' | 'call' | 'return';
+export type SnippetId = 'var' | 'set' | 'if' | 'while' | 'call' | 'return' | 'block';
 
 export interface CodeSnippetSpec {
   readonly id: SnippetId;
@@ -18,12 +18,25 @@ export const CODE_SNIPPETS: readonly CodeSnippetSpec[] = [
   { id: 'while', key: '4', label: 'Loop', icon: 'while', lines: ['while (v < 3) {', '  v = v + 1;', '}'] },
   { id: 'call', key: '5', label: 'Portal', icon: 'fn()', lines: ['helper();'] },
   { id: 'return', key: '6', label: 'Return', icon: 'ret', lines: ['return 0;'] },
+  { id: 'block', key: '7', label: 'Block', icon: '{ }', lines: ['{', '}'] },
 ];
 
 export interface WrapSpec {
   readonly count: number;
   readonly header: string;
   readonly tail: readonly string[];
+}
+
+// One body of a new block: `if (c) {`, `} else if (d) {`, `} else {` or `{`. The body wraps
+// the next `count` statements after the previous body.
+export interface WrapSegment {
+  readonly header: string;
+  readonly count: number;
+}
+
+export interface BlockSpec {
+  readonly segments: readonly WrapSegment[];
+  readonly closing: string;
 }
 
 export type CodeMutation =
@@ -35,10 +48,11 @@ export type CodeMutation =
       readonly snippetId?: SnippetId;
       readonly lines?: readonly string[];
       readonly wrap?: WrapSpec;
+      readonly block?: BlockSpec;
     }
   | { readonly kind: 'replace'; readonly room: string; readonly line: number; readonly code: string };
 
-function stripStringsAndComments(line: string): string {
+export function stripStringsAndComments(line: string): string {
   let out = '';
   let quote: string | null = null;
   for (let i = 0; i < line.length; i += 1) {
@@ -117,20 +131,30 @@ function opensBodyAt(line: string): boolean {
   return /\{\s*$/.test(clean) && !BLOCK_HEADER.test(clean);
 }
 
+// Where code put "after" `afterLine` goes: the 0-based index of the first new line and the
+// indent to use. After the end of the statement (a whole block for if / while / for / do),
+// unless `afterLine` opens the function body itself.
+export function insertionPoint(
+  lines: readonly string[],
+  afterLine: number,
+): { index: number; indent: string } {
+  const clamped = Math.max(1, Math.min(lines.length, afterLine));
+  const refLine = lines[clamped - 1] ?? '';
+  const baseIndent = refLine.match(/^\s*/)?.[0] ?? '';
+  const opensBlock = opensBodyAt(refLine);
+  return {
+    index: opensBlock ? clamped : findBlockEndLine(lines, clamped),
+    indent: opensBlock ? baseIndent + '  ' : baseIndent || '  ',
+  };
+}
+
 export function insertSnippetAfter(
   source: string,
   afterLine: number,
   snippetLines: readonly string[],
 ): { text: string; insertedLine: number } {
   const lines = source.split('\n');
-  const clamped = Math.max(1, Math.min(lines.length, afterLine));
-  const refLine = lines[clamped - 1] ?? '';
-  const baseIndent = refLine.match(/^\s*/)?.[0] ?? '';
-  const opensBlock = opensBodyAt(refLine);
-  const indent = opensBlock ? baseIndent + '  ' : (baseIndent || '  ');
-  // Insert after the end of the statement (a whole block for if / while / for / do), unless
-  // `afterLine` opens the function body itself.
-  const insertIdx = opensBlock ? clamped : findBlockEndLine(lines, clamped);
+  const { index: insertIdx, indent } = insertionPoint(lines, afterLine);
   const formatted = snippetLines.map(l => indent + l);
   const next = [...lines.slice(0, insertIdx), ...formatted, ...lines.slice(insertIdx)];
   return { text: next.join('\n'), insertedLine: insertIdx + 1 };
@@ -184,4 +208,81 @@ export function replaceLineAt(source: string, line: number, newCode: string): st
   if (!trimmed) return deleteStatementAt(source, line);
   lines[line - 1] = indent + trimmed;
   return lines.join('\n');
+}
+
+// A statement that a new block can wrap: one line, or a whole block statement (with its else
+// chain). Lines are 1-based and inclusive.
+export interface StatementUnit {
+  readonly startLine: number;
+  readonly endLine: number;
+}
+
+// The statements after the insertion point of `afterLine`, up to the closing brace of the
+// enclosing block or function. Blank and comment-only lines are not statements.
+export function statementUnits(lines: readonly string[], afterLine: number): StatementUnit[] {
+  const units: StatementUnit[] = [];
+  let cursor = insertionPoint(lines, afterLine).index;
+  while (cursor < lines.length) {
+    const clean = stripStringsAndComments(lines[cursor]).trim();
+    if (clean === '') {
+      cursor += 1;
+      continue;
+    }
+    if (clean.startsWith('}')) break;
+    const end = Math.max(cursor + 1, findBlockEndLine(lines, cursor + 1));
+    units.push({ startLine: cursor + 1, endLine: end });
+    cursor = end;
+  }
+  return units;
+}
+
+export interface PreviewRow {
+  // Text of the row with its final indentation.
+  readonly text: string;
+  // 1-based line of the result text.
+  readonly line: number;
+  readonly kind: 'context' | 'header' | 'body' | 'closing';
+  // Body or header of this segment (index into BlockSpec.segments).
+  readonly segment?: number;
+}
+
+// The lines of `source` after wrapping the statements following `afterLine` in a block with
+// one body per segment. A body with count 0 is empty: its header is followed directly by the
+// next header or the closing line, so no whitespace-only line is left.
+export function blockRows(lines: readonly string[], afterLine: number, block: BlockSpec): {
+  rows: PreviewRow[];
+  insertedLine: number;
+} {
+  const { index: start, indent } = insertionPoint(lines, afterLine);
+  const units = statementUnits(lines, afterLine);
+  const rows: PreviewRow[] = [];
+  const push = (text: string, kind: PreviewRow['kind'], segment?: number) => {
+    rows.push({ text, line: rows.length + 1, kind, ...(segment === undefined ? {} : { segment }) });
+  };
+  for (let i = 0; i < start; i += 1) push(lines[i], 'context');
+  let cursor = start;
+  let used = 0;
+  block.segments.forEach((segment, index) => {
+    push(indent + segment.header, 'header', index);
+    const count = Math.max(0, Math.min(segment.count, units.length - used));
+    if (count === 0) return;
+    const end = units[used + count - 1].endLine;
+    for (let i = cursor; i < end; i += 1) {
+      push(lines[i].trim() === '' ? '' : '  ' + lines[i], 'body', index);
+    }
+    cursor = end;
+    used += count;
+  });
+  push(indent + block.closing, 'closing');
+  for (let i = cursor; i < lines.length; i += 1) push(lines[i], 'context');
+  return { rows, insertedLine: start + 1 };
+}
+
+export function wrapSegmentsAfter(
+  source: string,
+  afterLine: number,
+  block: BlockSpec,
+): { text: string; insertedLine: number } {
+  const { rows, insertedLine } = blockRows(source.split('\n'), afterLine, block);
+  return { text: rows.map(row => row.text).join('\n'), insertedLine };
 }
