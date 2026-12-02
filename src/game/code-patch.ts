@@ -50,7 +50,9 @@ export type CodeMutation =
       readonly wrap?: WrapSpec;
       readonly block?: BlockSpec;
     }
-  | { readonly kind: 'replace'; readonly room: string; readonly line: number; readonly code: string };
+  | { readonly kind: 'replace'; readonly room: string; readonly line: number; readonly code: string }
+  // Removes only the if / while / for / do / `{ }` at `line` and keeps its body.
+  | { readonly kind: 'unwrap'; readonly room: string; readonly line: number };
 
 export function stripStringsAndComments(line: string): string {
   let out = '';
@@ -299,4 +301,104 @@ export function wrapSegmentsAfter(
 ): { text: string; insertedLine: number } {
   const { rows, insertedLine } = blockRows(source.split('\n'), afterLine, block);
   return { text: rows.map(row => row.text).join('\n'), insertedLine };
+}
+
+const UNWRAP_HEADER = /^\s*(?:(if|while|for|do)\b|(\{)\s*$)/;
+
+export interface UnwrapPlan {
+  // 'block' is a bare `{ }`.
+  readonly kind: 'if' | 'while' | 'for' | 'do' | 'block';
+  readonly startLine: number;
+  readonly endLine: number;
+  // The lines that go away: headers, `} else {`, closing braces (1-based).
+  readonly removed: readonly number[];
+  // Body statements that stay, one level less indented.
+  readonly kept: number;
+}
+
+// Index of the `)` matching the `(` at `open`, or -1.
+function closeParen(text: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < text.length; i += 1) {
+    if (text[i] === '(') depth += 1;
+    else if (text[i] === ')') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+// A statement written on a header line after its condition: `if (c) x = 1;`, `else y = 2;`.
+function inlineBody(text: string): string {
+  const m = /^\s*\}?\s*(?:else\s+)?(if|while|for)?\s*/.exec(text);
+  let rest = text.slice(m?.[0].length ?? 0);
+  if (/^\s*\}?\s*else\b/.test(text) && m?.[1] === undefined) rest = text.replace(/^\s*\}?\s*else\b/, '');
+  else if (m?.[1] !== undefined) {
+    const end = rest.startsWith('(') ? closeParen(rest, 0) : -1;
+    if (end < 0) return '';
+    rest = rest.slice(end + 1);
+  } else if (/^\s*do\b/.test(text)) rest = text.replace(/^\s*do\b/, '');
+  else return '';
+  const body = rest.trim();
+  // `} while (c);` ends a do loop: its `;` is not a statement to keep.
+  return body === '{' || body === '' || body === ';' ? '' : body;
+}
+
+// What removing only the if / while / for / do / `{ }` at `line` does: its own lines go and the
+// statements of every body stay in order. Null for other statements (and `switch`).
+export function unwrapPlan(lines: readonly string[], line: number): UnwrapPlan | null {
+  if (line < 1 || line > lines.length) return null;
+  const head = UNWRAP_HEADER.exec(stripStringsAndComments(lines[line - 1]));
+  if (head === null) return null;
+  const kind = (head[1] ?? 'block') as UnwrapPlan['kind'];
+  const endLine = findBlockEndLine(lines, line);
+  const removed: number[] = [];
+  let kept = 0;
+  let depth = 0;
+  for (let n = line; n <= endLine; n += 1) {
+    const clean = stripStringsAndComments(lines[n - 1]);
+    const before = depth;
+    let low = depth;
+    for (const ch of clean) {
+      if (ch === '{') depth += 1;
+      else if (ch === '}') low = Math.min(low, (depth -= 1));
+    }
+    // A body line stays inside the statement's braces the whole line long. Without braces only
+    // the header and `else` lines are the statement's own.
+    const own = before < 1 || low < 1;
+    const unbracedBody = before === 0 && depth === 0 && n !== line && !/^\s*else\b/.test(clean);
+    if (own && !unbracedBody) {
+      removed.push(n);
+      if (inlineBody(lines[n - 1]) !== '') kept += 1;
+    } else if (clean.trim() !== '') {
+      kept += 1;
+    }
+  }
+  return { kind, startLine: line, endLine, removed, kept };
+}
+
+function dedent(text: string, by: string): string {
+  if (text.startsWith(by + '  ')) return by + text.slice(by.length + 2);
+  if (text.startsWith(by + '\t')) return by + text.slice(by.length + 1);
+  return text;
+}
+
+// Removes only the if / while / for / do / `{ }` at `line` and keeps its bodies' statements.
+export function unwrapBlockAt(source: string, line: number): string {
+  const lines = source.split('\n');
+  const plan = unwrapPlan(lines, line);
+  if (plan === null) return source;
+  const indent = lines[line - 1].match(/^\s*/)?.[0] ?? '';
+  const removed = new Set(plan.removed);
+  const out: string[] = [];
+  for (let n = plan.startLine; n <= plan.endLine; n += 1) {
+    if (!removed.has(n)) {
+      out.push(dedent(lines[n - 1], indent));
+      continue;
+    }
+    const body = inlineBody(lines[n - 1]);
+    if (body !== '') out.push(indent + body);
+  }
+  return [...lines.slice(0, plan.startLine - 1), ...out, ...lines.slice(plan.endLine)].join('\n');
 }

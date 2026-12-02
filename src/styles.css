@@ -1744,6 +1744,10 @@ button:disabled {
 .cm-manor-delete.cm-manor-aim {
   box-shadow: inset 3px 0 0 #fb7185;
 }
+/* Shift+X: only these lines of the block go. */
+.cm-manor-unwrap {
+  background-image: repeating-linear-gradient(135deg, rgba(245, 158, 11, 0.22) 0 6px, transparent 6px 12px);
+}
 .cm-manor-insert-after {
   background-image: linear-gradient(to top, #2dd4bf 2px, transparent 2px);
 }
