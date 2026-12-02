@@ -102,6 +102,7 @@
     - 브라우저에서 넣기·지우기를 눈으로 확인하지 않았다.
     - Wrap이 선언(`int a = 1;`)을 감싸면 그 변수가 블록 안으로 들어가서, 뒤에서 쓰면 clang이 `use of undeclared identifier`를 낸다. 막지 않고 clang 진단에 맡긴다. 선언을 감싸려 하면 알릴지 정해야 한다.
     - Wrap 0으로 `return` 뒤에 넣으면 도달하지 못하는 코드가 생긴다. 빈 블록은 공백만 있는 줄 하나를 남긴다.
+      - (2026-12-02 `manor-edit-flow` 3, 4) Wrap 숫자 입력을 범위 선택 화면으로 바꿨다. 빈 본문은 공백 줄 없이 헤더 다음 줄이 바로 닫는 줄이다. 브라우저에서 넣기를 확인했다.
 
 - [x] 11. 더 자연스러운 동작 (Universal Animation Library 2)
   - (2026-11-30) 원본 팩은 `public/`에 있으면 빌드에 72 MB가 복사되므로 `release/asset-sources/`(Git 제외)로 옮겼다. `scripts/prepare-manor-assets.py`의 `ual2` 동작 목록에 6개를 더해 `ual2.glb`를 다시 만들었다(동작 9개, 1.3 → 2.4 MB). 라이선스 파일은 그대로다.
