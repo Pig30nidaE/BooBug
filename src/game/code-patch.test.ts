@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fc from 'fast-check';
 import {
-  blockRows, deleteStatementAt, findBlockEndLine, insertSnippetAfter, replaceLineAt,
+  blockRows, deleteStatementAt, deletionRange, findBlockEndLine, insertSnippetAfter, replaceLineAt,
   wrapSegmentsAfter, wrapStatementsAfter,
 } from './code-patch.ts';
 
@@ -205,4 +205,13 @@ test('property: wrapping keeps braces balanced and every statement exactly once'
       },
     ),
   );
+});
+
+test('deletionRange matches what deleteStatementAt removes', () => {
+  const lines = SAMPLE.split('\n');
+  assert.deepEqual(deletionRange(lines, 2), { startLine: 2, endLine: 2, keepsClose: false });
+  assert.deepEqual(deletionRange(lines, 3), { startLine: 3, endLine: 7, keepsClose: false });
+  assert.equal(deletionRange(lines, 99), null);
+  const chain = ['int f(int x) {', '  if (x) {', '    x = 1;', '  } else if (x == 2) {', '    x = 2;', '  }', '}'];
+  assert.deepEqual(deletionRange(chain, 4), { startLine: 4, endLine: 6, keepsClose: true });
 });

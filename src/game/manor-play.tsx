@@ -14,6 +14,7 @@ import type { InspectedStation, ManorHud } from './manor-world.ts';
 import { buildRoomPlan, type RoomPlan, type RoomSource } from './room-plan.ts';
 import { CODE_SNIPPETS, type CodeMutation, type SnippetId } from './code-patch.ts';
 import { ManorRangePicker, type RangeRequest } from './manor-range-picker.tsx';
+import { ManorCodeView } from './manor-code-view.tsx';
 import './manor-play.css';
 
 export interface ManorPlayHandle extends Pick<ManorMapHandle, 'resetView' | 'showSnapshot'> {
@@ -102,13 +103,14 @@ export function ManorPlay({
   const [cElseIfs, setCElseIfs] = useState<string[]>([]);
   const [cElse, setCElse] = useState(true);
   const [rangeRequest, setRangeRequest] = useState<RangeRequest | null>(null);
+  const [codeCollapsed, setCodeCollapsed] = useState(false);
   const [cLoopKind, setCLoopKind] = useState<'while' | 'for'>('while');
   const [cCallee, setCCallee] = useState('');
   const [cArgs, setCArgs] = useState('');
   const [cAssignTo, setCAssignTo] = useState('');
   const [hud, setHud] = useState<ManorHud>({
     phase: 'ready', paused: false, shownStep: 0, where: '', wing: 0, room: undefined, destination: '', offer: '', page: 0, pages: 1, heaps: 0,
-    executionDestination: '',
+    executionDestination: '', aim: null,
     map: { player: { x: 0, z: 0 }, guide: null, heading: 0, route: [], hazard: null },
   });
   const planCacheRef = useRef(new Map<string, { sig: string; plan: RoomPlan }>());
@@ -458,6 +460,15 @@ export function ManorPlay({
               </span>
               <strong aria-live="polite">{hud.where}</strong>
             </div>
+            {!follow && onMutateCode && !rangeRequest && !mapOpen && hud.aim && (() => {
+              const aim = hud.aim;
+              const source = roomSources.find(src => src.room === aim.room);
+              return source ? <ManorCodeView source={source} line={aim.line} deletable={aim.deletable}
+                collapsed={codeCollapsed} onToggle={() => {
+                  setCodeCollapsed(value => !value);
+                  focusManor();
+                }} /> : null;
+            })()}
             {inspectedStation && (
               <form
                 className="manor-code-peek manor-code-edit"

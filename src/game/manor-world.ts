@@ -82,6 +82,9 @@ export interface ManorHud {
   heaps: number;
   executionDestination: string;
   map: ManorMapPosition;
+  // Where the explorer aims while editing: X deletes the statement at `line` (when `deletable`),
+  // and new code goes after it. Null while following execution or outside a room.
+  aim: { room: string; line: number; deletable: boolean } | null;
 }
 
 export interface InspectedStation {
@@ -1338,7 +1341,12 @@ export class ManorWorld {
       route: route.map(point => ({ x: point.x, z: point.z })),
       hazard: pit ? { x: pit.x, z: pit.z } : null,
     };
+    const aimHit = this.follow ? null : this.nearestEditableStation();
+    const aim = aimHit ? {
+      room: aimHit.room.name, line: aimHit.line, deletable: (aimHit.room.plan?.stations.length ?? 0) > 0,
+    } : null;
     const key = JSON.stringify([
+      aim?.room, aim?.line, aim?.deletable,
       this.phase(), this.paused, this.snapshot?.step, where, offer, this.page, heaps, this.destination, playerWing, playerRoom, executionDestination,
       Math.round(player.x * 10), Math.round(player.z * 10),
       Math.round(resident.x * 10), Math.round(resident.z * 10),
@@ -1350,7 +1358,7 @@ export class ManorWorld {
       this.actions.hud({
         phase: this.phase(), paused: this.paused, shownStep: this.snapshot?.step ?? 0,
         where, wing: playerWing, room: playerRoom, destination: this.destination,
-        offer, page: this.page, pages, heaps, executionDestination, map,
+        offer, page: this.page, pages, heaps, executionDestination, map, aim,
       });
     }
   }

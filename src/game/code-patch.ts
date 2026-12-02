@@ -111,6 +111,20 @@ export function findBlockEndLine(lines: readonly string[], startLine: number): n
   return startLine;
 }
 
+// The lines deleteStatementAt removes for `line` (1-based, inclusive). On a `} else …` line the
+// leading `}` stays (keepsClose), so the block before it is still closed.
+export function deletionRange(
+  lines: readonly string[],
+  line: number,
+): { startLine: number; endLine: number; keepsClose: boolean } | null {
+  if (line < 1 || line > lines.length) return null;
+  return {
+    startLine: line,
+    endLine: findBlockEndLine(lines, line),
+    keepsClose: /^\s*\}\s*else\b/.test(lines[line - 1]),
+  };
+}
+
 export function deleteStatementAt(source: string, line: number): string {
   const lines = source.split('\n');
   if (line < 1 || line > lines.length) return source;
