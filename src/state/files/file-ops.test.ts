@@ -75,11 +75,12 @@ test('opening an example that has a copy opens the copy', () => {
   assert.equal(openFile(store.getState())?.text, `${EXAMPLE_SOURCE}// x\n`);
 });
 
-test('the run source follows the open file', () => {
+test('opening a file starts no run: C only runs on clang + lldb-dap after Start Debug', () => {
   const { store, actions } = fresh();
   actions.openFile('example:leak.c');
-  assert.equal(store.getState().session?.source, LEAK);
-  assert.equal(store.getState().session?.selected, 0);
+  assert.equal(openFile(store.getState())?.text, LEAK);
+  assert.equal(store.getState().session, null);
+  assert.equal(store.getState().sourceError, null);
 });
 
 test('createFile adds untitled-N.c with the template and opens it', () => {
@@ -95,7 +96,7 @@ test('createFile adds untitled-N.c with the template and opens it', () => {
     ],
   );
   assert.equal(store.getState().openFileId, 'user:2');
-  assert.equal(store.getState().session?.source, NEW_FILE_TEMPLATE);
+  assert.equal(store.getState().session, null);
 });
 
 test('closeOpenFile keeps the file and its edits, and activates the neighbor tab', () => {
@@ -135,18 +136,21 @@ test('tabs open after the active tab, and closing activates the right neighbor',
 
 test('switching tabs keeps each tab run where it was', () => {
   const { store, actions } = fresh();
+  const made = createController().createSession(EXAMPLE_SOURCE);
+  if (!made.ok) throw new Error(made.error.message);
+  actions.replaceSession(made.value);
   actions.stepOver();
   actions.stepOver();
   const lanternRun = store.getState().session;
   actions.openFile('example:leak.c');
-  assert.equal(store.getState().session?.selected, 0);
+  assert.equal(store.getState().session, null);
   actions.openFile('example:lantern-sample.c');
   assert.equal(store.getState().session, lanternRun);
-  // Closing drops the parked run; reopening starts fresh.
+  // Closing drops the parked run; reopening starts with no run.
   actions.openFile('example:leak.c');
   actions.closeTab('example:lantern-sample.c');
   actions.openFile('example:lantern-sample.c');
-  assert.equal(store.getState().session?.selected, 0);
+  assert.equal(store.getState().session, null);
 });
 
 test('revertFile throws away edits', () => {
@@ -165,7 +169,7 @@ test('closing the only file leaves no open file', () => {
   assert.equal(store.getState().session, null);
 });
 
-test('a file that does not parse opens with session null and a source error', () => {
+test('a file with a C error opens without any built-in interpreter error (clang reports it)', () => {
   const { store, actions } = fresh();
   actions.createFile();
   actions.editOpenFile('int main() {\n  int x = ;\n  return 0;\n}\n');
@@ -173,11 +177,7 @@ test('a file that does not parse opens with session null and a source error', ()
   actions.openFile('user:1');
   const state = store.getState();
   assert.equal(state.session, null);
-  assert.equal(state.sourceError?.line, 2);
-  actions.editOpenFile(NEW_FILE_TEMPLATE);
-  actions.resumeWithEdits();
-  assert.equal(store.getState().session?.source, NEW_FILE_TEMPLATE);
-  assert.equal(store.getState().sourceError, null);
+  assert.equal(state.sourceError, null);
 });
 
 test('deleteFile removes user files, moves the open file, and refuses examples', () => {

@@ -41,7 +41,6 @@ import {
   type NativeRunner,
   nativeRequest,
   projectRevision,
-  wantsNative,
 } from './native/native-run.ts';
 import type { Store } from './store.ts';
 import type { DebugView, FolderSource, SelectionTarget, WorkspaceFile, WorkspaceState } from './types.ts';
@@ -119,6 +118,11 @@ export interface SessionActions {
   // Compiles and records the open file on the native bridge (clang + lldb-dap).
   runNative(): Promise<void>;
   setNativeAvailable(available: boolean): void;
+  // Replaces the active session (used by live interactive LLDB commands & tape re-entry).
+  replaceSession(session: Session, debugFileId?: string): void;
+  appendConsoleLine(line: string): void;
+  clearConsole(): void;
+  setRunConfig(config: { args?: string; stdin?: string }): void;
   deleteFile(id: string): FileOpResult;
   renameFile(id: string, name: string): FileOpResult;
   // Writes to storage now through the saver, which then marks the files saved. Without a
@@ -267,16 +271,9 @@ export function activeDebugSession(state: WorkspaceState): Session | null {
   return state.parked.get(state.debugFileId)?.session ?? null;
 }
 
-function openFileUsesNative(state: WorkspaceState): boolean {
-  if (state.session?.native) return true;
-  const debug = activeDebugSession(state);
-  return debug?.native === true &&
-    debug.sourceFiles?.some(source => source.fileId === state.openFileId) === true;
-}
 
-function withSession(state: WorkspaceState, session: Session): WorkspaceState {
-  return { ...state, session, sourceError: null };
-}
+const NO_BRIDGE =
+  'C runs on clang + lldb-dap. Start BooBug with `pnpm dev` on a computer with clang and lldb-dap installed.';
 
 // Forget an obsolete response. The bridge's native process may still finish its recording.
 function withoutPendingNative(state: WorkspaceState): WorkspaceState {
@@ -371,20 +368,11 @@ export function createSessionActions(
         const state = withoutPendingNative(raw);
         const active = openFile(state);
         if (active === null || active.kind !== 'c') return state;
-        const created = ctrl.createSession(active.text);
-        if (created.ok) {
-          return {
-            ...state,
-            mode: 'debug',
-            debugView: 'play',
-            debugFileId: active.id,
-            session: created.value,
-            sourceError: null,
-          };
-        }
-        return { ...state, session: null, sourceError: created.error };
+        // C runs on clang + lldb-dap only: the app starts live LLDB. Without the bridge there is
+        // nothing to run it with, so say so instead.
+        if (state.native.available) return state;
+        return { ...state, output: [...state.output, NO_BRIDGE] };
       });
-      if (wantsNative(target.getState())) void runNative();
     },
     stopDebug() {
       latestNativeRequest++;
@@ -473,47 +461,12 @@ export function createSessionActions(
     },
     reset() {
       latestNativeRequest++;
-      if (openFileUsesNative(target.getState())) {
-        void runNative();
-        return;
-      }
-      target.update((raw) => {
-        const state = withoutPendingNative(raw);
-        const file = openFile(state);
-        if (file === null) return state;
-        const result =
-          state.session === null
-            ? ctrl.createSession(file.text)
-            : ctrl.reset(state.session, file.text);
-        return result.ok
-          ? withSession(state, result.value)
-          : { ...state, sourceError: result.error };
-      });
-      // Real C the TS interpreter rejects runs on the bridge instead.
-      if (wantsNative(target.getState())) void runNative();
+      if (target.getState().native.available) void runNative();
     },
     resumeWithEdits() {
       latestNativeRequest++;
-      if (openFileUsesNative(target.getState())) {
-        void runNative();
-        return;
-      }
-      target.update((raw) => {
-        const state = withoutPendingNative(raw);
-        const file = openFile(state);
-        if (file === null) return state;
-        if (state.session === null) {
-          const created = ctrl.createSession(file.text);
-          return created.ok
-            ? withSession(state, created.value)
-            : { ...state, sourceError: created.error };
-        }
-        const result = ctrl.resume(state.session, file.text);
-        return result.ok
-          ? withSession(state, result.value.session)
-          : { ...state, sourceError: result.error };
-      });
-      if (wantsNative(target.getState())) void runNative();
+      // An edited program is compiled and run again from the beginning on clang + lldb-dap.
+      if (target.getState().native.available) void runNative();
     },
     editOpenFile: (text) =>
       target.update((state) => {
@@ -562,10 +515,57 @@ export function createSessionActions(
       return id;
     },
     runNative,
+    // When the bridge connects, interpreter sessions and interpreter errors made before it (on
+    // restore, or for tabs opened meanwhile) are dropped while editing; C runs on LLDB from now on.
     setNativeAvailable: (available) =>
-      target.update((state) =>
-        state.native.available === available ? state : { ...state, native: { ...state.native, available } },
-      ),
+      target.update((state) => {
+        if (state.native.available === available) return state;
+        const native = { ...state.native, available };
+        if (!available || state.mode !== 'edit') return { ...state, native };
+        const parked = new Map(state.parked);
+        for (const [id, run] of parked) {
+          if (run.session?.native !== true) parked.set(id, { ...run, session: null, sourceError: null });
+        }
+        const keep = state.session?.native === true;
+        return {
+          ...state,
+          native,
+          parked,
+          session: keep ? state.session : null,
+          sourceError: keep ? state.sourceError : null,
+        };
+      }),
+    replaceSession(session, debugFileId) {
+      target.update((state) => {
+        const entryId = debugFileId ?? state.debugFileId ?? state.openFileId;
+        if (entryId !== null && entryId !== state.openFileId) {
+          const parked = new Map(state.parked);
+          const previous = parked.get(entryId);
+          parked.set(entryId, { session, sourceError: null,
+            breakpoints: previous?.breakpoints ?? new Set<number>(),
+            cursor: previous?.cursor ?? { line: 1, selection: null }, output: previous?.output ?? [],
+          });
+          return { ...state, mode: 'debug', debugFileId: entryId, parked,
+            openTabs: state.openTabs.includes(entryId) ? state.openTabs : [...state.openTabs, entryId],
+            sourceError: null };
+        }
+        return { ...state, mode: 'debug', debugFileId: entryId, session, sourceError: null };
+      });
+    },
+    appendConsoleLine(line) {
+      target.update((state) => ({ ...state, output: [...state.output, line] }));
+    },
+    clearConsole() {
+      target.update((state) => (state.output.length === 0 ? state : { ...state, output: [] }));
+    },
+    setRunConfig(config) {
+      target.update((state) => {
+        const runArgs = config.args ?? state.runArgs;
+        const runStdin = config.stdin ?? state.runStdin;
+        if (runArgs === state.runArgs && runStdin === state.runStdin) return state;
+        return { ...state, runArgs, runStdin };
+      });
+    },
     setNotice: (notice) =>
       target.update((state) => (state.notice === notice ? state : { ...state, notice })),
     deleteFile(id) {

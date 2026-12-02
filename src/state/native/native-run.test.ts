@@ -112,18 +112,29 @@ test('stopDebug invalidates an unfinished recording without re-entering debug', 
   assert.equal(store.getState().native.status, 'idle');
 });
 
-for (const action of ['startDebug', 'reset', 'resumeWithEdits'] as const) {
-  test(`${action} preserves its interpreter session against an older native response`, async () => {
+test('Start Debug leaves startup to live LLDB and invalidates an older recording', async () => {
+  const { store, actions, pending } = setup();
+  const run = actions.runNative();
+  actions.startDebug();
+  const accepted = store.getState().session;
+  pending[0](success(9));
+  await run;
+  assert.equal(store.getState().session, accepted);
+  assert.equal(store.getState().native.status, 'idle');
+});
+
+for (const action of ['reset', 'resumeWithEdits'] as const) {
+  test(`${action} starts a new native recording and rejects an obsolete result`, async () => {
     const { store, actions, pending } = setup();
     const run = actions.runNative();
     actions[action]();
-    const accepted = store.getState().session;
-    const mode = store.getState().mode;
+    assert.equal(pending.length, 2);
     pending[0](success(9));
     await run;
-    assert.equal(store.getState().session, accepted);
-    assert.equal(store.getState().session?.native, undefined);
-    assert.equal(store.getState().mode, mode);
+    assert.equal(store.getState().native.status, 'running');
+    pending[1](success(3));
+    await Promise.resolve();
+    assert.equal(store.getState().session?.log.at(-1)?.returnValue, 3);
     assert.equal(store.getState().native.status, 'idle');
   });
 }
@@ -183,6 +194,23 @@ test('a helper-tab recording belongs to the entry and records each accepted sour
   actions.stepIn();
   assert.equal(store.getState().debugFileId, entryId);
   assert.equal(activeDebugSession(store.getState())?.selected, 1);
+});
+
+test('a live session update stays under its entry when a helper tab is open', async () => {
+  const { store, actions, pending, entryId, helperId } = projectSetup();
+  const run = actions.runNative();
+  pending[0](success(2));
+  await run;
+  const previous = activeDebugSession(store.getState());
+  assert.ok(previous);
+  const updated = { ...previous, selected: previous.log.length - 1 };
+  actions.replaceSession(updated, entryId);
+  const state = store.getState();
+  assert.equal(state.openFileId, helperId);
+  assert.equal(state.debugFileId, entryId);
+  assert.equal(state.session, null);
+  assert.equal(activeDebugSession(state), updated);
+  assert.equal(hasUnappliedEdits(state, updated), false);
 });
 
 test('helper changes, added files and header changes are project drafts', async () => {
@@ -324,4 +352,42 @@ test('header Apply sends an incomplete entry to the compiler and retains the acc
   assert.equal(store.getState().native.status, 'failed');
   assert.equal(activeDebugSession(store.getState()), accepted);
   assert.match(store.getState().sourceError?.message ?? '', /expected declaration/);
+});
+
+import type { WorkspaceState } from '../types.ts';
+import { applySyntaxCheck, checkRequest } from './native-run.ts';
+
+function withBridge(): WorkspaceState {
+  const s = initialWorkspace();
+  return { ...s, native: { ...s.native, available: true } };
+}
+
+test('a clang check becomes the open file problems', () => {
+  const s = withBridge();
+  const file = s.files[0];
+  const next = applySyntaxCheck(s, file.id, file.text, [
+    { line: 2, column: 3, severity: 'error', message: 'expected expression' },
+  ]);
+  assert.equal(next.native.fileId, file.id);
+  assert.equal(next.native.status, 'idle');
+  assert.equal(next.native.diagnostics.length, 1);
+  assert.equal(next.native.diagnostics[0].line, 2);
+  assert.equal(next.native.diagnostics[0].source, 'compiler');
+});
+
+test('a check for text that has changed since, or during a run, is ignored', () => {
+  const s = withBridge();
+  const file = s.files[0];
+  const found = [{ line: 1, column: 1, severity: 'error' as const, message: 'x' }];
+  assert.equal(applySyntaxCheck(s, file.id, `${file.text} `, found), s);
+  const running = { ...s, native: { ...s.native, status: 'running' as const } };
+  assert.equal(applySyntaxCheck(running, file.id, file.text, found), running);
+});
+
+test('a check asks about the open file itself, not the entry file', () => {
+  const s = withBridge();
+  const file = s.files[0];
+  const req = checkRequest(s, file);
+  assert.equal(req.main.text, file.text);
+  assert.deepEqual(req.files, []);
 });

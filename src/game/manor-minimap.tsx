@@ -34,8 +34,9 @@ export function ManorMinimap({
   const inCrypt = selectedWing === null && focus.z > 6;
   const back = inCrypt ? 5 : layout.wings[wing].z - 11;
   const height = inCrypt ? 19 : 22;
-  const here = layout.rooms.find(room => room.wing === wing && Math.abs(room.x - focus.x) < 3.8 &&
-    Math.abs(room.z - focus.z) < 4)?.name;
+  const here = layout.rooms.find(room => room.wing === wing &&
+    focus.x >= room.bounds.left && focus.x <= room.bounds.right &&
+    focus.z >= room.bounds.back && focus.z <= room.bounds.front)?.name;
   const route = [focus, ...position.route].map(point => point.x + ',' + point.z).join(' ');
   return (
     <aside className="manor-minimap" aria-label="Live minimap" data-collapsed={collapsed}>
@@ -70,7 +71,9 @@ export function ManorMinimap({
                 }
               }}>
               <title>{room.name}() · Walk here</title>
-              <rect x={room.bounds.left} y={room.bounds.back} width={7.6} height={7.8} rx={0.4} />
+              <rect x={room.bounds.left} y={room.bounds.back}
+                width={room.bounds.right - room.bounds.left}
+                height={room.bounds.front - room.bounds.back} rx={0.4} />
               <text x={room.bounds.left + 1.25} y={room.bounds.back + 1.8}
                 style={{ fontSize: width / 22 }}>{room.slot + 1}</text>
               <path d={`M${room.x - 0.7},${room.door.z} h1.4`} className="minimap-door" />

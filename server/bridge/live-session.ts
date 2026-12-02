@@ -1,0 +1,408 @@
+// Live interactive LLDB-DAP session for jump, until, thread return, expr (variable edits),
+// and tape re-entry (boobug-game-concept.md §6-1, §6-2, §6-5).
+import { mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type {
+  LiveCommand,
+  LiveSessionResult,
+  LiveStartRequest,
+  NativeEnd,
+  NativeFrame,
+  NativeHeapEvent,
+  NativeStep,
+  NativeValue,
+} from '../../src/state/native/protocol.ts';
+import { DapClient } from './dap.ts';
+import { compileProject, tools, toValue } from './trace.ts';
+
+interface DapFrame {
+  id: number;
+  name: string;
+  line: number;
+  source?: { path?: string };
+}
+
+interface DapVariable {
+  name: string;
+  value: string;
+  type?: string;
+}
+
+interface ActiveSession {
+  readonly id: string;
+  readonly dap: DapClient;
+  readonly work: string;
+  readonly srcRoot: string;
+  readonly heapFile: string;
+  threadId: number;
+  output: string;
+  printed: number;
+  heapOffset: number;
+  exitCode: number | null;
+  ended: NativeEnd | null;
+  lastFrames: DapFrame[];
+  breakpointFiles: Set<string>;
+}
+
+const IDLE_MS = 10 * 60_000;
+
+export class LiveLldbManager {
+  private current: ActiveSession | null = null;
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  private counter = 0;
+
+  private touch(): void {
+    if (this.idleTimer !== null) clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => {
+      void this.stop();
+    }, IDLE_MS);
+  }
+
+  async stop(sessionId?: string): Promise<void> {
+    if (this.current === null) return;
+    if (sessionId !== undefined && this.current.id !== sessionId) return;
+    const target = this.current;
+    this.current = null;
+    if (this.idleTimer !== null) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
+    await target.dap.request('disconnect', { terminateDebuggee: true }, 2000).catch(() => {});
+    target.dap.kill();
+    await rm(target.work, { recursive: true, force: true }).catch(() => {});
+  }
+
+  private async readHeap(s: ActiveSession): Promise<NativeHeapEvent[]> {
+    const size = (await stat(s.heapFile).catch(() => ({ size: s.heapOffset }))).size;
+    if (size <= s.heapOffset) return [];
+    const text = (await readFile(s.heapFile, 'utf8')).slice(s.heapOffset);
+    s.heapOffset = size;
+    return text
+      .split('\n')
+      .filter((r) => r.length > 0)
+      .map((r) => {
+        const [kind, ptr, bytes, line] = r.split(' ');
+        return { kind: kind === 'free' ? 'free' : 'alloc', ptr: `0x${ptr}`, size: Number(bytes), line: Number(line) };
+      });
+  }
+
+  private async capture(s: ActiveSession): Promise<NativeStep> {
+    const { stackFrames } = await s.dap.request<{ stackFrames: DapFrame[] }>('stackTrace', {
+      threadId: s.threadId,
+      levels: 64,
+    });
+    const isUser = (f: DapFrame | undefined) => f?.source?.path?.startsWith(`${s.srcRoot}/`) === true;
+    const user = stackFrames.filter(isUser);
+    s.lastFrames = user;
+    const frames: NativeFrame[] = [];
+    for (const f of [...user].reverse()) {
+      const vars: Record<string, NativeValue> = {};
+      const { scopes } = await s.dap.request<{ scopes: { name: string; variablesReference: number }[] }>(
+        'scopes',
+        { frameId: f.id },
+      );
+      const locals = scopes.find((sc) => /local/i.test(sc.name));
+      if (locals !== undefined && locals.variablesReference > 0) {
+        const { variables } = await s.dap.request<{ variables: DapVariable[] }>('variables', {
+          variablesReference: locals.variablesReference,
+        });
+        for (const v of variables) vars[v.name] = toValue(v.value, v.type ?? '');
+      }
+      const file = (f.source?.path ?? '').slice(s.srcRoot.length + 1);
+      frames.push({ fn: f.name.replace(/\(.*$/, ''), file, line: f.line, vars });
+    }
+    const heap = await this.readHeap(s);
+    const out = s.output.slice(s.printed);
+    s.printed = s.output.length;
+    return { frames, heap, output: out };
+  }
+
+  private async settleStop(
+    s: ActiveSession,
+    stop: { event: string; body: Record<string, unknown> },
+  ): Promise<{ step: NativeStep | null; end: NativeEnd | null }> {
+    let cur = stop;
+    for (let guard = 0; guard < 16; guard += 1) {
+      if (cur.event !== 'stopped') {
+        const end: NativeEnd = { status: 'terminated', exitCode: s.exitCode, message: null, line: null };
+        s.ended = end;
+        return { step: null, end };
+      }
+      s.threadId = Number(cur.body.threadId ?? s.threadId);
+      const reason = String(cur.body.reason ?? '');
+      const { stackFrames } = await s.dap.request<{ stackFrames: DapFrame[] }>('stackTrace', {
+        threadId: s.threadId,
+        levels: 64,
+      });
+      const isUser = (f: DapFrame | undefined) => f?.source?.path?.startsWith(`${s.srcRoot}/`) === true;
+      const user = stackFrames.filter(isUser);
+      if (
+        reason === 'exception' ||
+        reason === 'signal' ||
+        (reason !== 'step' && reason !== 'breakpoint' && reason !== 'function breakpoint' && reason !== 'entry')
+      ) {
+        const snap = await this.capture(s);
+        const end: NativeEnd = {
+          status: 'error',
+          exitCode: null,
+          message: String(cur.body.description ?? cur.body.text ?? reason),
+          line: user[0]?.line ?? null,
+        };
+        s.ended = end;
+        return { step: snap, end };
+      }
+      if (user.length === 0 || !isUser(stackFrames[0])) {
+        const next = s.dap.waitFor(['stopped', 'exited', 'terminated']);
+        const leave = user.length === 0 ? 'continue' : 'stepOut';
+        await s.dap.request(leave, { threadId: s.threadId }).catch(() =>
+          s.dap.request('continue', { threadId: s.threadId }),
+        );
+        cur = await next;
+        continue;
+      }
+      return { step: await this.capture(s), end: null };
+    }
+    return { step: await this.capture(s), end: null };
+  }
+
+  async start(req: LiveStartRequest): Promise<LiveSessionResult> {
+    await this.stop();
+    const { clang, lldbDap } = await tools();
+    if (clang === null) return { ok: false, stage: 'bridge', message: 'clang was not found on this computer.' };
+    if (lldbDap === null) return { ok: false, stage: 'bridge', message: 'lldb-dap was not found (install Xcode or LLVM).' };
+
+    const work = await realpath(await mkdtemp(path.join(tmpdir(), 'boobug-live-')));
+    const built = await compileProject(req.request, work);
+    if (!built.ok) {
+      await rm(work, { recursive: true, force: true }).catch(() => {});
+      return { ok: false, stage: 'compile', diagnostics: built.diagnostics, message: built.message };
+    }
+
+    const heapFile = path.join(work, 'heap.log');
+    const stdinFile = path.join(work, 'stdin.txt');
+    await writeFile(heapFile, '');
+    await writeFile(stdinFile, req.request.stdin);
+
+    const dap = new DapClient(lldbDap);
+    const id = `live-${++this.counter}`;
+    const session: ActiveSession = {
+      id,
+      dap,
+      work,
+      srcRoot: path.join(work, 'src'),
+      heapFile,
+      threadId: 1,
+      output: '',
+      printed: 0,
+      heapOffset: 0,
+      exitCode: null,
+      ended: null,
+      lastFrames: [],
+      breakpointFiles: new Set(),
+    };
+    dap.on('event', (name: string, body: Record<string, unknown>) => {
+      if (name === 'output' && (body.category === 'stdout' || body.category === 'stderr')) {
+        session.output += String(body.output ?? '');
+      }
+      if (name === 'exited') session.exitCode = Number(body.exitCode);
+    });
+    this.current = session;
+    this.touch();
+
+    try {
+      const initialized = dap.waitFor(['initialized']);
+      await dap.request('initialize', {
+        adapterID: 'lldb-dap',
+        clientID: 'boobug',
+        pathFormat: 'path',
+        linesStartAt1: true,
+        columnsStartAt1: true,
+        supportsRunInTerminalRequest: false,
+      });
+      const launch = dap.request('launch', {
+        program: built.binary,
+        cwd: work,
+        args: [...(req.request.args ?? [])],
+        env: { BOOBUG_HEAP: heapFile },
+        stopOnEntry: false,
+        stdio: [stdinFile, null, null],
+        initCommands: ['settings set target.process.thread.step-avoid-regexp ^(bb_|__)'],
+      });
+      await initialized;
+      if (req.target !== undefined) {
+        // Fast native-speed re-entry (§6-5): temporary breakpoint with hitCondition.
+        await dap.request('setBreakpoints', {
+          source: { path: path.join(session.srcRoot, req.target.file) },
+          breakpoints: [{ line: req.target.line, hitCondition: String(Math.max(1, req.target.hitCount)) }],
+        });
+      } else {
+        await dap.request('setFunctionBreakpoints', { breakpoints: [{ name: 'main' }] });
+        if (req.breakpoints !== undefined) {
+          await this.applyBreakpoints(session, req.breakpoints);
+        }
+      }
+      const firstStop = dap.waitFor(['stopped', 'exited', 'terminated']);
+      await dap.request('configurationDone');
+      await launch;
+
+      const steps: NativeStep[] = [];
+      let settled = await this.settleStop(session, await firstStop);
+      if (settled.step !== null) steps.push(settled.step);
+
+      if (req.target !== undefined) {
+        // Clear the temporary re-entry breakpoint and restore user breakpoints.
+        await dap.request('setBreakpoints', {
+          source: { path: path.join(session.srcRoot, req.target.file) },
+          breakpoints: [],
+        }).catch(() => {});
+        if (req.breakpoints !== undefined) {
+          await this.applyBreakpoints(session, req.breakpoints);
+        }
+      } else {
+        const target = Math.max(0, req.targetStep ?? 0);
+        while (settled.end === null && steps.length <= target) {
+          const next = dap.waitFor(['stopped', 'exited', 'terminated']);
+          await dap.request('stepIn', { threadId: session.threadId, granularity: 'line' });
+          settled = await this.settleStop(session, await next);
+          if (settled.step !== null) steps.push(settled.step);
+        }
+      }
+
+      return { ok: true, sessionId: id, steps, end: settled.end };
+    } catch (error) {
+      await this.stop(id);
+      return { ok: false, stage: 'bridge', message: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  private async applyBreakpoints(
+    s: ActiveSession,
+    byFile: Readonly<Record<string, readonly number[]>>,
+  ): Promise<void> {
+    const allFiles = new Set([...s.breakpointFiles, ...Object.keys(byFile)]);
+    for (const rel of allFiles) {
+      const lines = byFile[rel] ?? [];
+      await s.dap.request('setBreakpoints', {
+        source: { path: path.join(s.srcRoot, rel) },
+        breakpoints: lines.map((line) => ({ line })),
+      });
+      if (lines.length > 0) s.breakpointFiles.add(rel);
+      else s.breakpointFiles.delete(rel);
+    }
+  }
+
+  async command(sessionId: string, cmd: LiveCommand): Promise<LiveSessionResult> {
+    const s = this.current;
+    if (s === null || s.id !== sessionId) {
+      return { ok: false, stage: 'command', message: 'No active live LLDB session. Re-enter or start live debug first.' };
+    }
+    if (s.ended !== null) {
+      return { ok: false, stage: 'command', message: 'The live LLDB process has already ended.' };
+    }
+    this.touch();
+    const frameId = s.lastFrames[0]?.id;
+
+    try {
+      if (cmd.kind === 'breakpoints') {
+        await this.applyBreakpoints(s, cmd.breakpoints);
+        return { ok: true, sessionId: s.id, steps: [], end: null };
+      }
+
+      if (cmd.kind === 'step') {
+        const dapCmd =
+          cmd.mode === 'in'
+            ? 'stepIn'
+            : cmd.mode === 'over'
+              ? 'next'
+              : cmd.mode === 'out'
+                ? 'stepOut'
+                : 'continue';
+        const next = s.dap.waitFor(['stopped', 'exited', 'terminated']);
+        await s.dap.request(dapCmd, {
+          threadId: s.threadId,
+          ...(dapCmd === 'continue' ? {} : { granularity: 'line' }),
+        });
+        const settled = await this.settleStop(s, await next);
+        return {
+          ok: true,
+          sessionId: s.id,
+          steps: settled.step === null ? [] : [settled.step],
+          end: settled.end,
+        };
+      }
+
+      if (cmd.kind === 'jump') {
+        // thread jump --line N (same function only; lldb refuses cross-function jumps without --force).
+        const res = await s.dap.request<{ result?: string }>('evaluate', {
+          expression: `thread jump --line ${Math.max(1, Math.floor(cmd.line))}`,
+          frameId,
+          context: 'repl',
+        });
+        const snap = await this.capture(s);
+        return {
+          ok: true,
+          sessionId: s.id,
+          steps: [snap],
+          end: null,
+          reply: res.result?.trim() || `Jumped to line ${cmd.line}`,
+        };
+      }
+
+      if (cmd.kind === 'until') {
+        const next = s.dap.waitFor(['stopped', 'exited', 'terminated']);
+        const res = await s.dap.request<{ result?: string }>('evaluate', {
+          expression: `thread until ${Math.max(1, Math.floor(cmd.line))}`,
+          frameId,
+          context: 'repl',
+        });
+        const settled = await this.settleStop(s, await next);
+        return {
+          ok: true,
+          sessionId: s.id,
+          steps: settled.step === null ? [] : [settled.step],
+          end: settled.end,
+          reply: res.result?.trim() || `Ran until line ${cmd.line}`,
+        };
+      }
+
+      if (cmd.kind === 'return') {
+        const expr = cmd.value && cmd.value.trim().length > 0 ? `thread return ${cmd.value.trim()}` : 'thread return';
+        const res = await s.dap.request<{ result?: string }>('evaluate', {
+          expression: expr,
+          frameId,
+          context: 'repl',
+        });
+        const snap = await this.capture(s);
+        return {
+          ok: true,
+          sessionId: s.id,
+          steps: [snap],
+          end: null,
+          reply: res.result?.trim() || `Returned from function`,
+        };
+      }
+
+      // expr: evaluate expression or mutate variable (e.g., `n = 5`, `free(p)`).
+      const res = await s.dap.request<{ result?: string }>('evaluate', {
+        expression: cmd.expression,
+        frameId,
+        context: 'repl',
+      });
+      const snap = await this.capture(s);
+      return {
+        ok: true,
+        sessionId: s.id,
+        steps: [snap],
+        end: null,
+        reply: res.result?.trim() || 'OK',
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        stage: 'command',
+        message: error instanceof Error ? error.message : String(error),
+      };
+    }
+  }
+}

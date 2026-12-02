@@ -11,6 +11,7 @@
 - **구현은 사람이 설계와 작업 목록을 확인한 뒤에 작업 1부터 시작한다.** 그 전에는 코드를 바꾸지 않는다.
 - **에디터 단축키는 정해졌다(요구사항 4 기준 28–33).** 목록 A는 CodeMirror `basicSetup`이 이미 제공하는 키이고 작업 2에서 확인한다. 목록 B(`Mod+S`는 작업 2, `Mod+Alt+N/W/O`는 작업 3, `Mod+Alt+B`는 작업 5)는 `src/panels/editor/editor-keymap.ts`의 `Prec.high` keymap으로 만든다. 전역 리스너가 아니고 에디터에 포커스가 있을 때만 동작한다.
 - **작업 8(툴바 명령과 디버거 키)은 O6 확인을 기다린다.** 디버거 키와 모드 전환 키는 아직 안 정했다(요구사항의 "O6 선택지"). 정하기 전에는 작업 8의 단축키 하위 작업(8.4, 8.5)을 시작하지 않는다. 고른 키는 목록 A·B와 겹치면 안 되고 `Mod+Enter`, `Mod+Shift+\`는 쓰지 않는다. 8.1–8.3(명령과 버튼)은 키 없이 진행할 수 있다.
+- (2026-11-29) 커밋 48b4440이 O6를 F 키(F5, F10, F11, Shift+F11, F2)와 콘솔 명령 둘 다로 구현했다. 요구사항의 O6 행에 반영했다.
 - 새 라이브러리는 아래 네 가지를 승인받기 전까지 쓰지 않는다. **폴백이 기본 계획이다.**
 
   | 승인이 필요한 항목 | 기본 폴백 (승인 전 계획) |
@@ -87,7 +88,7 @@
     - 확인: `pnpm test && pnpm typecheck && pnpm build`.
     - _Requirements: 11.4, 11.5, 11.7_
 
-- [ ] 3. 파일과 폴더 (에디터와 함께 진행한다)
+- [x] 3. 파일과 폴더 (에디터와 함께 진행한다)
   - [x] 3.1 파일 모델, 예제, 새 파일, 파일 닫기
     - `src/state/files/examples.ts`(`?raw` import로 `examples/interp/*.c`), `new-file-template.ts`를 만든다. 스토어에 `files`, `openFile`, `createFile`, `closeOpenFile`, `deleteFile`, `renameFile`을 더한다. 예제를 고치면 별도 사용자 복사본으로 저장하고 원본은 바꾸지 않는다. 열린 파일의 텍스트만 실행 소스로 쓴다. 닫은 파일의 편집은 남아 있고 탐색기에서 다시 열 수 있다.
     - Editor는 `Map<fileId, EditorState>`를 `useRef`로 들고 파일 전환 때 `setState`로 바꾼다(되돌리기 기록이 파일별로 남는다).
@@ -171,12 +172,14 @@
     - **Validates: Requirements 3.16, 4.22, 4.25**
     - 확인: `pnpm test`.
 
-  - [ ] 3.16 커밋
+  - [x] 3.16 커밋
+
+    - (2026-11-29) PR #11, #12(squash)에 들어갔다. 속성 테스트 3.2, 3.4, 3.7, 3.13, 3.15는 아직 없다.
     - 체크박스를 `[x]`로 바꾸고 `feat(explorer): add file explorer, folder open and persistence`로 커밋한다. `[계약]` 제목을 붙인다. G4 줄 수가 400을 넘으면 3.1–3.5와 3.6–3.16으로 PR을 나눈다.
     - 확인: `pnpm test && pnpm typecheck && pnpm build`.
     - _Requirements: 11.4, 11.5, 11.7_
 
-- [ ] 4. 에디터 문제 표시
+- [x] 4. 에디터 문제 표시
   - [x] 4.1 지원 범위 목록과 진단 계산
     - `src/state/supported-features.ts`에 `UNSUPPORTED_FEATURES`(`{ keyword, label }[]`)를 만든다. 도움말과 진단이 같은 목록을 쓴다.
     - `src/state/diagnostics.ts`에 `computeDiagnostics(text)`를 만든다. `parseProgram` 실패는 `source: 'parse'` 오류로, 미지원 키워드는 줄 단위 사전 스캔으로 `source: 'unsupported'` 경고로 낸다. `//` 주석과 문자열 안은 제외한다. `Diagnostic` 타입은 `state/types.ts`에 둔다.
@@ -196,12 +199,14 @@
     - 확인: `pnpm dev`에서 `for (;;)` 입력 시 경고 밑줄, 이유 표시, 거터 마크가 뜨고 지우면 사라진다(500 ms 안). `;`를 지워 문법 오류를 내면 빨간 밑줄과 메시지. `pnpm test`, `pnpm typecheck`.
     - _Requirements: 4.3, 4.4, 4.5, 4.19_
 
-  - [ ] 4.4 커밋
+  - [x] 4.4 커밋
+
+    - (2026-11-29) PR #11에 들어갔다.
     - 체크박스를 `[x]`로 바꾸고 `feat(editor): show syntax errors and unsupported features`로 커밋한다.
     - 확인: `pnpm test && pnpm typecheck && pnpm build`.
     - _Requirements: 11.4, 11.5_
 
-- [ ] 5. 에디터 실행 표시
+- [x] 5. 에디터 실행 표시
   - [x] 5.1 실행된 줄 셀렉터
     - `src/state/executed-lines.ts`에 `executedLines(session, selected)`를 만든다. 로그의 0단계부터 `selected`까지 각 단계가 실행한 줄 집합이다.
     - 확인: `pnpm test`에 단위 테스트 추가(예제 프로그램에서 step 0, 중간, 끝). `pnpm typecheck`.
@@ -252,7 +257,9 @@
     - **Validates: Requirements 4.8**
     - 확인: `pnpm test`.
 
-  - [ ] 5.10 커밋
+  - [x] 5.10 커밋
+
+    - (2026-11-29) PR #11, #12에 들어갔다.
     - 체크박스를 `[x]`로 바꾸고 `feat(editor): show executed lines, breakpoints and values`로 커밋한다. `src/state/` 변경이 있으므로 PR 제목은 `[계약]`으로 시작한다.
     - 확인: `pnpm test && pnpm typecheck && pnpm build`.
     - _Requirements: 11.4, 11.5, 11.7_
@@ -284,8 +291,9 @@
     - 확인: `pnpm test && pnpm typecheck && pnpm build`.
     - _Requirements: 11.4, 11.5, 11.7_
 
-- [ ] 7. 레이아웃 수정 (600–1280 px)
-  - [ ] 7.1 레이아웃 계산 함수
+- [x] 7. 레이아웃 수정 (600–1280 px)
+  - [x] 7.1 레이아웃 계산 함수
+    - (2026-11-29) 실제 위치는 `src/shell/layout.ts`(`clampDockWidth`, `dockWidthForDebugView`, `clampTimelineHeight`, `parseLayout`)와 `layout.test.ts`다. 이름은 설계(`computePanelWidths`, `sanitizeLayout`)와 다르다. 진행 모드는 코드 패널 36%, 탐색 모드는 62%다.
     - `src/panels/layout/layout-model.ts`에 `computePanelWidths({ windowWidth, mapRatio, mode })`와 `sanitizeLayout(previous, windowWidth)`를 만든다. 두 영역은 각각 120 px 이상이고 겹치지 않으며 합이 뷰포트를 넘지 않는다. 진행 모드는 맵이 60% 이상, 탐색 모드는 에디터가 60% 이상이다. 최소 폭 보장이 비율보다 우선한다.
     - 확인: `pnpm test`에 단위 테스트 추가(713, 600, 1280, 2560 px). `pnpm typecheck`.
     - _Requirements: 1.3, 1.4, 1.5, 1.6, 1.9_
@@ -295,19 +303,22 @@
     - **Validates: Requirements 1.3, 1.5, 1.6, 1.9**
     - 확인: `pnpm test`.
 
-  - [ ] 7.3 CSS Grid 레이아웃과 분할선
+  - [x] 7.3 CSS Grid 레이아웃과 분할선
+
+    - (2026-11-29) CSS Grid 대신 코드 패널 폭과 타임라인 높이를 끌어서 바꾸고 `localStorage`에 저장한다(`src/shell/`). 600–1280 px 브라우저 확인은 다시 하지 않았다.
     - `src/panels/layout/workspace-layout.tsx`와 `styles.css`에서 `.dock { width: 480px }`를 없애고 CSS Grid(`minmax`)로 바꾼다. `ResizeObserver`로 창 크기 변화에 다시 계산한다. 분할선 드래그로 크기를 바꾸되 120 px 아래로 못 줄인다. 패널 켜고 끄는 토글을 패널마다 두고(코드, 수첩, 타임라인, 작업 3에서 만든 탐색기; 콘솔은 작업 9에서 더한다) 맵 영역은 항상 보인다. 진행/탐색 모드 전환 함수를 노출한다(단축키는 작업 8).
     - 레이아웃 상태는 스토어가 아니라 이 컴포넌트의 React 상태다. Phaser 설정(`Scale.FIT`)은 바꾸지 않는다.
     - 확인: Chrome 713×915에서 첫 로드 직후 `.cm-editor` 폭 > 0이고 왼쪽 가장자리 + 폭 ≤ 713, Phaser 캔버스 왼쪽 가장자리 ≥ 0. 창 폭을 600, 900, 1280으로 바꿔 에디터와 맵이 나란히 보이고 겹치지 않는다. 분할선 드래그와 패널 토글 동작. 탐색기를 연 상태에서도(600, 713, 900, 1280 px) 에디터와 맵이 각각 120 px 이상이고 겹치지 않는다. 탐색기가 좁은 창에서는 기본으로 접혀 있거나 최소 폭을 지킨다. `pnpm test`, `pnpm build`.
     - _Requirements: 1.1, 1.2, 1.3, 1.5, 1.6, 1.7, 1.8, 1.9_
 
-  - [ ] 7.4 커밋
+  - [x] 7.4 커밋
     - 체크박스를 `[x]`로 바꾸고 `fix(layout): keep editor and map visible in narrow windows`로 커밋한다.
     - 확인: `pnpm test && pnpm typecheck && pnpm build`.
     - _Requirements: 11.4, 11.5_
 
-- [ ] 8. 툴바 명령과 단축키 (O6 디버거·모드 전환 키 확인을 기다린다. 확인 전에는 단축키 하위 작업을 시작하지 않는다)
-  - [ ] 8.1 Step in, Step over, Step out, Continue 액션
+- [x] 8. 툴바 명령과 단축키 (O6는 코드에서 F 키와 콘솔 명령 둘 다로 구현함, 8.4 참고)
+  - [x] 8.1 Step in, Step over, Step out, Continue 액션
+    - (2026-11-29) `src/state/session-actions.ts`의 `stepOverSession`, `stepOutSession`, `continueTo`와 스토어 액션 `stepIn`, `continueRun`. live LLDB 세션이면 같은 명령을 브리지로 보낸다(`src/app.tsx`).
     - 설계 "명령 정의"대로 `src/state/session-actions.ts`에 `stepIn`(`advance` 한 번), `stepOver`(깊이가 늘면 시작 깊이로 돌아올 때까지), `stepOut`, `continue_`를 만든다. Step over, Step out, Continue는 다음 줄이 브레이크포인트이거나 상태가 `running`이 아니면 멈추고, 피호출 함수 안의 브레이크포인트에서도 멈춘다. 시작 위치가 브레이크포인트여도 첫 `advance`는 실행한다. `Run to end`는 브레이크포인트를 무시한다. 되감은 상태에서 호출하면 뒤 기록을 버린다. 스토어 액션 `stepIn`, `stepOver`, `stepOut`, `continue_`를 연결한다. 해석기는 바꾸지 않는다.
     - 확인: `pnpm test`에 단위 테스트 추가(예제에서 `advance` 한 번 뒤 `frames.at(-1).fn === 'fill'`, 호출문에서 Step over 후 깊이 복귀, Step out, 피호출 함수 안 브레이크포인트, 끝난 세션에서 변화 없음). 기존 55개 통과.
     - _Requirements: 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.11, 5.12_
@@ -320,12 +331,16 @@
     - **Validates: Requirements 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.11, 11.9**
     - 확인: `pnpm test`.
 
-  - [ ] 8.3 툴바 버튼
+  - [x] 8.3 툴바 버튼
+
+    - (2026-11-29) 실제 위치는 `src/shell/shell-parts.tsx`다. `canAct` 가드 대신 `run.running`으로 비활성을 정한다.
     - `src/panels/toolbar/toolbar.tsx`에 Run to end, Step, Step in, Step out, Continue, Reset, Resume with edits를 만든다. `canAct(action, snapshot)` 가드 하나를 만들어 버튼의 `disabled`와 단축키가 함께 쓴다. 상태가 `terminated`나 `error`이면 실행 버튼 다섯 개를 비활성으로 한다. Reset은 열린 파일의 지금 텍스트로 새 로그를 시작한다.
     - 확인: `pnpm dev`에서 각 버튼 동작과 끝난 뒤 비활성. `pnpm test`, `pnpm typecheck`.
     - _Requirements: 5.1, 5.10, 5.13, 5.16_
 
-  - [ ] 8.4 단축키
+  - [x] 8.4 단축키
+
+    - (2026-11-29) 커밋 48b4440이 O6를 안 1과 안 2 둘 다로 구현했다. F5 Continue, F10 Step over, F11 Step in, Shift+F11 Step out, F2 Play/Explore 전환(`src/panels/toolbar/shortcuts.ts`, 전역 리스너는 `src/app.tsx`, Debug 모드에서만). 콘솔 명령 `c`/`continue`, `n`/`next`, `s`/`step`, `finish`/`out`, `jump`도 있다. `shortcuts.test.ts`는 단위 테스트이고 속성 테스트(8.5)는 아니다.
     - `src/panels/toolbar/shortcuts.ts`에 `SHORTCUTS` 표(확인된 O6 값)와 순수 함수 `matchShortcut`을 만든다. O6 안 1(F 키)이면 `window`에 `capture: true`로 붙이는 `keydown` 리스너와 `preventDefault`를, 안 2이면 콘솔 입력 칸의 `c`/`n`/`s`/`finish` 명령을 만든다. 글자·기호 키는 `KeyboardEvent.code`로 맞춘다. 에디터 목록 A·B(`EDITOR_SHORTCUTS`)와 겹치지 않아야 하고 `Mod+Enter`, `Mod+Shift+\`는 쓰지 않는다. 같은 `canAct` 가드를 쓴다. 버튼 툴팁에 단축키를 보이고, 모드 전환 키는 작업 7의 레이아웃 함수를 부른다(키는 O6).
     - 확인: Chrome에서 에디터에 포커스가 있어도 각 디버거 키가 동작하고 CodeMirror 기본 keymap이 대신 실행되지 않는다. `F11` 전체 화면이 막히는지(안 1) 확인하고 안 되면 PR 설명에 적는다. 한글 입력 모드에서도 동작. macOS(Cmd)와 Windows·Linux(Ctrl)에서 확인. 끝난 세션에서는 무시된다.
     - _Requirements: 4.27, 5.9, 5.14, 5.15, 5.16_
@@ -335,50 +350,55 @@
     - **Validates: Requirements 5.9, 5.15**
     - 확인: `pnpm test`.
 
-  - [ ] 8.6 커밋
+  - [x] 8.6 커밋
     - 체크박스를 `[x]`로 바꾸고 `feat(toolbar): add step in, step out, continue and debugger keys`로 커밋한다. `[계약]` 제목을 붙인다.
     - 확인: `pnpm test && pnpm typecheck && pnpm build`.
     - _Requirements: 11.4, 11.5, 11.7_
 
-- [ ] 9. 콘솔
-  - [ ] 9.1 콘솔 문구 함수
+- [x] 9. 콘솔
+  - [x] 9.1 콘솔 문구 함수
     - `src/panels/console/format.ts`에 순수 함수 `formatExit(snapshot)`("Program exited with value N"), `formatError(error)`(오류 종류, 줄, 한 문장 설명), `formatLeakWarning(blocks)`("N block(s) were never freed"와 할당 줄)를 만든다. 오류 종류별 포인터 문구(NULL, 범위 밖, 해제 후 사용, 이중 free)는 `interpreter-pointers` 오류가 생긴 뒤에 추가한다(요구사항 6.5, 6.6).
     - 확인: `pnpm test`에 단위 테스트 추가(정상 종료, 0으로 나누기, 누수 두 블록, `running`이면 종료 결과 없음). `pnpm typecheck`.
     - _Requirements: 6.3, 6.4, 6.8, 6.9_
 
-  - [ ] 9.2 콘솔 패널
+  - [x] 9.2 콘솔 패널
+
+    - (2026-11-29) `printf` 출력은 native 브리지 실행에서만 나온다(`Snapshot.stdout`). argv와 stdin 설정을 더했다(커밋 48b4440).
     - `src/panels/console/console.tsx`가 스토어의 `output`(지금은 빈 배열)과 선택 단계의 종료 결과를 보인다. 선택 단계가 `running`이면 종료 결과를 숨긴다. 오류 메시지의 줄 번호를 누르면 `setCursor`로 에디터를 그 줄로 옮긴다. Reset은 출력을 비운다. 레이아웃에 콘솔 토글을 더한다. `printf`와 `scanf` 출력과 입력 칸(O6 안 2의 명령 입력에도 쓸 수 있다)은 해석기가 제공한 뒤 켠다(요구사항 6.1, 6.2, 6.10).
     - 확인: `pnpm dev`에서 `leak.c`를 Run to end하면 종료 값과 누수 경고, 오류 예제에서 오류 문장이 보이고, 줄 번호를 누르면 에디터가 이동한다. 되감으면 종료 결과가 사라진다.
     - _Requirements: 1.1, 5.13, 6.3, 6.4, 6.7, 6.8, 6.9_
 
-  - [ ] 9.3 커밋
+  - [x] 9.3 커밋
     - 체크박스를 `[x]`로 바꾸고 `feat(console): show exit result, errors and leaks`로 커밋한다.
     - 확인: `pnpm test && pnpm typecheck && pnpm build`.
     - _Requirements: 11.4, 11.5_
 
-- [ ] 10. 수첩
-  - [ ] 10.1 힙 장부와 누수 판정
+- [x] 10. 수첩
+  - [x] 10.1 힙 장부와 누수 판정
     - `src/state/heap-ledger.ts`에 `isLeak(block, snapshot)`와 `heapRows(snapshot)`을 만든다. 지금은 프로그램이 끝났고 아직 해제되지 않은 블록만 "leak"이다. 포인터 정보가 생기면(`interpreter-pointers`) 어떤 변수도 가리키지 않는 살아 있는 블록도 같은 함수에서 판정하도록 자리를 둔다.
     - 확인: `pnpm test`에 단위 테스트 추가(`leak.c`, `clean.c`, 실행 중). `pnpm typecheck`.
     - _Requirements: 7.6, 7.8, 7.9_
 
-  - [ ] 10.2 수첩 패널 정리
+  - [x] 10.2 수첩 패널 정리
     - `src/panels/notebook/notebook.tsx`가 선택 단계 기준으로 변수 표(이름, 값), 호출 스택(안쪽이 위, 함수 이름과 현재 줄), 힙 장부(번호, 크기, 할당 줄, live·freed, leak 라벨)를 보인다. 스택 항목 클릭은 그 프레임의 변수를 보이고 `setCursor`를 호출한다. 힙 행 선택이나 호버는 `SelectionTarget { kind: 'heapBlock' }`를 스토어에 기록한다. 타입 열과 가리키는 변수 이름은 해석기가 제공한 뒤 더한다(요구사항 7.2, 7.7).
     - 확인: `pnpm dev`에서 Step과 되감기에 맞춰 세 영역이 바뀌고, 끝난 뒤 `leak.c`에서 leak 라벨이 보인다. 힙 행을 누르면 `store.getState().cursor.selection`에 블록이 들어간다.
     - _Requirements: 7.1, 7.3, 7.4, 7.5, 7.6, 7.9, 7.10_
 
-  - [ ]* 10.3 수첩 단위 테스트
+  - [x]* 10.3 수첩 단위 테스트
+
+    - (2026-11-29) `src/state/heap-ledger.test.ts`.
     - 호출 스택 순서(안쪽이 위)와 힙 행 변환을 확인하는 테스트를 `src/state/`의 순수 함수에 붙인다.
     - _Requirements: 7.4, 7.6_
     - 확인: `pnpm test`.
 
-  - [ ] 10.4 커밋
+  - [x] 10.4 커밋
     - 체크박스를 `[x]`로 바꾸고 `feat(notebook): show variables, stack and heap ledger`로 커밋한다.
     - 확인: `pnpm test && pnpm typecheck && pnpm build`.
     - _Requirements: 11.4, 11.5_
 
 - [ ] 11. 타임라인 이벤트 점
   - [ ] 11.1 이벤트 점 그리기
+    - (2026-11-29) `timeline.tsx`에 call, alloc, free, error, leak 표시와 클릭 이동은 있다. 겹친 점을 쌓는 `dot-layout.ts`는 없어서 열어 둔다. 테이프 재생과 live LLDB 다시 들어가기 버튼이 더해졌다.
     - `src/panels/timeline/dot-layout.ts`에 같은 픽셀 열의 점을 세로로 쌓는 순수 함수를 만든다. `timeline.tsx`가 `buildEvents`로 `call`, `malloc`, `free`, `error` 점을 종류별 색과 툴팁 글자("call", "malloc", "free", "error")로 그린다. 점을 누르면 그 단계를 선택하고, 겹친 점도 각각 고를 수 있다. 막대 끌기는 해석기를 다시 돌리지 않는다. 로그가 바뀌면 다시 계산한다.
     - 확인: `pnpm dev`에서 점 색과 툴팁, 점 클릭 이동, 막대 끌기, `Run 100 rewinds` 동작. `pnpm test`, `pnpm typecheck`.
     - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.5, 8.6_
@@ -393,8 +413,9 @@
     - 확인: `pnpm test && pnpm typecheck && pnpm build`.
     - _Requirements: 11.4, 11.5_
 
-- [ ] 12. 도움말
-  - [ ] 12.1 도움말 화면
+- [x] 12. 도움말
+  - [x] 12.1 도움말 화면
+    - (2026-11-29) `F1`과 `Escape`는 `src/app.tsx`, 목록은 `UNSUPPORTED_FEATURES`, `EDITOR_SHORTCUTS`, `DEBUGGER_SHORTCUTS`를 쓴다. 포커스 복귀는 다시 확인하지 않았다.
     - `src/panels/help/help.tsx`가 `supported-features.ts`에서 읽어 지원 범위, 제한, 미지원 목록과 에디터 단축키 목록 A·B(`EDITOR_SHORTCUTS`)와 O6에서 정한 디버거 키(`SHORTCUTS`)를 보인다. `Ctrl+Alt`를 AltGr로 쓰는 배열에서는 목록 B의 `Mod+Alt` 키가 안 될 수 있다는 안내를 적는다. "Help" 버튼과 `F1`로 열고 `Escape`나 닫기로 닫으며 열기 전 포커스로 돌아간다. 화면 문구는 영어다. 지원 범위·제한 문장은 README `## 언어`와 같은 내용이어야 한다.
     - 확인: `pnpm dev`에서 `F1`로 열림, `Escape`로 닫히고 포커스 복귀. 미지원 목록과 에디터 경고가 같은 항목을 쓴다.
     - _Requirements: 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, 4.33_
@@ -404,13 +425,14 @@
     - **Validates: Requirements 9.5**
     - 확인: `pnpm test`.
 
-  - [ ] 12.3 커밋
+  - [x] 12.3 커밋
     - 체크박스를 `[x]`로 바꾸고 `feat(help): add supported-features help screen`으로 커밋한다.
     - 확인: `pnpm test && pnpm typecheck && pnpm build`.
     - _Requirements: 11.4, 11.5_
 
-- [ ] 13. 게임 연결 지점 완성
-  - [ ] 13.1 읽기 전용 API와 구독
+- [x] 13. 게임 연결 지점 완성
+  - [x] 13.1 읽기 전용 API와 구독
+    - (2026-11-29) `createGameApi(store)`와 `game-api.test.ts`(커밋 48b4440). 속성 테스트(13.2)는 없다.
     - `src/state/game-api.ts`에 `getExecutionLocation`, `getSelection`, `getBreakpoints`, `getOutput`, `subscribe(selector, listener)`(값이 바뀔 때만 호출), `onBreakpointsChanged`(추가·삭제 이벤트), `onRunEvent`(`call`, `return`, `malloc`, `free`, `error`, `exit`)를 만든다. `onRunEvent`는 `timeline-events.ts`와 같은 파생 함수를 쓰고, 새로 늘어난 단계만 증분으로 전달한다. 구독 해제 뒤에는 호출하지 않는다. `react`, `phaser`, `@codemirror/*`, DOM을 import하지 않는다. 작업 5에서 이미 만든 브레이크포인트 상태를 재사용한다.
     - 확인: `pnpm test`에 단위 테스트 추가(구독 해제, 같은 소스·같은 요청의 같은 이벤트 순서). 경계 테스트(작업 1.6) 통과. `pnpm typecheck`.
     - _Requirements: 10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 10.7, 10.8, 10.9_
@@ -423,7 +445,7 @@
     - **Validates: Requirements 8.2, 8.5, 10.1, 10.3, 10.4, 10.5, 10.6, 10.9**
     - 확인: `pnpm test`.
 
-  - [ ] 13.3 커밋
+  - [x] 13.3 커밋
     - 체크박스를 `[x]`로 바꾸고 `feat(state): add read-only game api`로 커밋한다. `[계약]` 제목을 붙인다.
     - 확인: `pnpm test && pnpm typecheck && pnpm build`.
     - _Requirements: 11.4, 11.5, 11.7_
@@ -477,12 +499,16 @@
     - 확인: `pnpm dev`에서 `computeDiagnostics` 결과와 일치.
     - _Requirements: 12.9_
 
-  - [ ] 15.10 파일 하나 열기
+  - [x] 15.10 파일 하나 열기
+
+    - (2026-11-29) PR #11의 Open file과 `<input>` 폴백으로 했다.
     - 로컬 `.c` 파일 하나를 여는 "Open file…"을 만든다. 내려받기는 작업 3.9에서 이미 만들었다.
     - 확인: Chrome과 폴백 브라우저에서 파일 열기 후 편집·실행.
     - _Requirements: 12.10_
 
-  - [ ] 15.11 레이아웃 저장
+  - [x] 15.11 레이아웃 저장
+
+    - (2026-11-29) `src/shell/layout.ts`의 `parseLayout`과 `localStorage`로 했다.
     - 패널 크기와 열림 상태를 저장하고 다음 로드에 복원한다. 복원한 값이 요구사항 1.9를 어기면 기본값으로 바꾼다(`sanitizeLayout`).
     - 확인: 크기 변경 후 새로고침해 복원. 창을 좁게 한 뒤 열어도 두 영역이 보인다.
     - _Requirements: 12.11, 1.9_

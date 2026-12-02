@@ -107,7 +107,15 @@ export function EditorTabs(props: EditorTabsProps & { folderName(origin: string)
             }}
             onDragEnd={() => setDropAt(null)}
           >
-            <span className={`etab-icon ${file.kind}`}>{file.kind === 'h' ? 'H' : 'C'}</span>
+            <span className={`etab-icon ${file.kind}`}>
+              {file.kind === 'h'
+                ? 'H'
+                : file.kind === 'c'
+                  ? 'C'
+                  : /\.md$/i.test(file.name) || /^readme/i.test(file.name)
+                    ? 'M'
+                    : 'T'}
+            </span>
             <span className="etab-name">{file.name}</span>
             {twin && <span className="etab-place">{placeOf(file, folderName)}</span>}
             <button

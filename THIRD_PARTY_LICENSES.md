@@ -26,8 +26,9 @@ is a paid listing with conflicting license information and is excluded.
   The execution resident also uses spell cast, spell exit, table pickup
   and chest-hit clips for local changes, memory and runtime faults.
 - **Universal Animation Library 2.** The compatible Standard GLB supplies
-  lantern idle, carry walk and a pointing gesture for the execution resident. Motion uses the
-  existing game position, collision and route.
+  the lantern idle, carry walk and rail call clips, plus chest open, knockback,
+  overhand throw, yes, no and folded-arms idle for opening value chests,
+  runtime faults, freed blocks, branch results and breakpoint stops.
 - **Universal Base Characters.** The Superhero Female FullBody Godot/UE glTF
   supplies the player mesh, 65-joint rig, and hair, eye and suit textures.
   Its scene file names the eye normal map differently from the shipped PNG.
@@ -68,3 +69,5 @@ Pass pack names after the directory to regenerate only those packs.
 | dungeon | `6acb859d1aefae074f937d1e6f13656a7312b2bdb6d9f1232ebdade8d93d6a1c` |
 | halloween | `a55598dab64af822c5819aa71b326fcba7448e52a6c2bcc13667168b69be1aa4` |
 | kenney | `1a93613f2e5675f3310acf49ec9ef13ae7adeb756ac3b205bfb6cc9311a81062` |
+
+The 2026-11-30 `ual2` rebuild used a local ZIP made from the unpacked upstream folder without its FBX, Blender and PNG files (SHA-256 `a621290e695d2d22384aa33911d04a465cf2d26c9b942c7027e822318fe9847c`). Its `License.txt` is byte-identical to the shipped `licenses/ual2.txt`.

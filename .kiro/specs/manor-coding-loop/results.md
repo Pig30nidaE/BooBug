@@ -43,3 +43,33 @@ Provenance: recorded from base `d0e77e4c3826a4addf74b8c27736e7aa07327505` plus u
 - The checked workbench screenshot is committed below; videos remain session artifacts.
 
 ![Verified coding workbench](workbench.png)
+
+## Integration with main — 2026-12-02
+
+Base: main at 491b853; coding loop and full wardrobe at 81a69bb. The merge kept
+flow rooms, statement hotbar and undo/redo, live LLDB and re-entry, native diagnostics,
+the coding workbench, accepted sources, change navigation, speed, all eleven characters,
+and essential-first loading. C is executed by clang and LLDB only. Interpreter fixtures
+remain for pure snapshot and history tests.
+
+Live starts retain the accepted entry and source/header text, reject obsolete results,
+and keep the old trace on compile failure. A helper or header tab does not own the run.
+The coding workbench applies through the same live start path. The flow map remains based
+on the accepted source during a debug draft. Station edits that would target stale lines
+are refused until the draft is applied or discarded. Playback uses recorded snapshots
+and advances the real debugger at the live tail. The wardrobe and hotbar do not cover
+each other's controls.
+
+Verification: TypeScript and Vite production build passed (152 modules; existing
+large-chunk warning). The final full Node suite passed (356 tests, no failures or skips), including
+the new entry-ownership regression. Real Chrome ran
+`scripts/verify-manor-integration.mjs`: wardrobe apply, live start and step, draft
+discard, native apply, Next change, and program exit value 7, with no page errors.
+
+Use the same method as above with Vite on 127.0.0.1:5193 and run
+`node scripts/verify-manor-integration.mjs`. The earlier interpreter-specific
+coding-loop browser checks describe the historical pre-main implementation.
+
+![Integrated wardrobe](integration-wardrobe.png)
+
+![Integrated coding workbench](integration-workbench.png)

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { createController } from '../session.ts';
 import { functionsOf } from './to-session.ts';
 import { compilerDiagnostics } from './native-run.ts';
-import { nativeSession } from './to-session.ts';
+import { appendLiveSteps, liveNativeSession, nativeSession } from './to-session.ts';
 
 test('functionsOf finds C function definitions, not calls or prototypes', () => {
   const src =
@@ -124,4 +124,17 @@ test('typed float changes receive a visible action and allocations retain their 
   assert.equal(beat?.kind, 'write');
   assert.equal(beat?.changes[0].after, '3.5');
   assert.equal(session.log[0].heap[0].allocFile, 'worker.c');
+});
+
+test('a free in a live step marks the block allocated before it as freed', () => {
+  const frame = (line: number) => ({ fn: 'main', file: 'main.c', line, vars: {} });
+  const start = liveNativeSession('int main() {\n}\n', 'main.c', [
+    { frames: [frame(2)], heap: [{ kind: 'alloc', ptr: '0x1000', size: 16, line: 2 }], output: '' },
+  ], null);
+  assert.equal(start.log.at(-1)?.heap[0].freed, false);
+  const next = appendLiveSteps(start, 'main.c', [
+    { frames: [frame(3)], heap: [{ kind: 'free', ptr: '0x1000', size: 0, line: 3 }], output: '' },
+  ], null);
+  assert.equal(next.log.at(-1)?.heap[0].freed, true);
+  assert.equal(next.log.at(-1)?.heap.length, 1);
 });

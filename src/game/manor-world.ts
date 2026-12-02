@@ -1,10 +1,10 @@
 import { wardrobeFrustum } from './wardrobe-camera.ts';
 import type { WardrobeViewport } from './wardrobe-camera.ts';
 import {
-  ACESFilmicToneMapping, BufferGeometry, Color, DirectionalLight, Float32BufferAttribute,
-  FogExp2, Group, HemisphereLight, MathUtils, OrthographicCamera, PCFShadowMap, PointLight,
-  Points, PointsMaterial, Ray, Scene, Vector3, WebGLRenderer, CylinderGeometry,
-  Mesh, MeshStandardMaterial, Light, RingGeometry, MeshBasicMaterial,
+  ACESFilmicToneMapping, BufferGeometry, Color, CylinderGeometry, DirectionalLight, DoubleSide,
+  Float32BufferAttribute, FogExp2, Group, HemisphereLight, MathUtils, Mesh, MeshBasicMaterial,
+  OrthographicCamera, PCFShadowMap, PointLight, Points, PointsMaterial, Ray, RingGeometry,
+  Scene, Vector3, WebGLRenderer, MeshStandardMaterial, Light,
 } from 'three';
 import type { Object3D } from 'three';
 import type { CharacterPreview, CharacterStyle } from '../state/character-style.ts';
@@ -21,21 +21,25 @@ import type { ManorMapPosition } from './manor-minimap.tsx';
 import { ManorTrap } from './manor-trap.ts';
 import { ManorRoomStage } from './manor-room-stage.ts';
 import { isObjectClick, takeoverPoint } from './manor-takeover.ts';
-import { buildManor, plotPosition } from './manor-architecture.ts';
+import { buildManor, plotPosition, updateBillboard } from './manor-architecture.ts';
 import { ManorEffects } from './manor-effects.ts';
-import { EXECUTION_MOTION } from './manor-execution-motion.ts';
+import { EXECUTION_MOTION, executionPose } from './manor-execution-motion.ts';
 import type { ExecutionPose } from './manor-execution-motion.ts';
 import {
-  contains, CRYPT_DEPTH, floorHeight, graveyardRoute, manorLayout, roomRoute,
-  walkable, wingAt, workbenchRoute, workbenchStand,
+  contains, CRYPT_DEPTH, floorHeight, graveyardRoute, manorLayout,
+  roomToWorld, stationRoute, walkable, wingAt, workbenchRoute, workbenchStand,
 } from './manor-layout.ts';
-import type { Point } from './manor-layout.ts';
+import type { Point, Room } from './manor-layout.ts';
 import { approachSpeed, GAITS, speedBeforeStop, steerFacing } from './manor-locomotion.ts';
 import type { Gait } from './manor-locomotion.ts';
 import { loadManorAssets, prop } from './manor-models.ts';
 import { ManorActor } from './manor-actor.ts';
 import { disposeModels } from './manor-resources.ts';
 import type { ManorAssets, ManorLoadProgress } from './manor-models.ts';
+
+import { ROOM_DOOR, stationForLine, type RoomPlan } from './room-plan.ts';
+import { CODE_SNIPPETS, type CodeMutation, type SnippetId, type WrapSpec } from './code-patch.ts';
+import { frameValues, valueLabel } from '../state/manor-execution.ts';
 
 const KEYS = new Set<string>([
   KEY_CODE.KeyW, KEY_CODE.KeyA, KEY_CODE.KeyS, KEY_CODE.KeyD,
@@ -58,7 +62,9 @@ interface Motor {
 }
 
 type Target =
-  | { kind: 'room'; label: string; name: string }
+  | { kind: 'room'; label: string; name: string; line?: number; code?: string }
+  | { kind: 'call'; label: string; fromRoom: string; targetRoom: string; line: number; returnPos: Point }
+  | { kind: 'exit'; label: string; fromRoom: string; line: number }
   | { kind: 'door'; label: string; name: string }
   | { kind: 'resident'; label: string; name: string }
   | { kind: 'heap'; label: string; block: HeapBlock; status: string };
@@ -81,10 +87,22 @@ export interface ManorHud {
   map: ManorMapPosition;
 }
 
+export interface InspectedStation {
+  readonly room: string;
+  readonly line: number;
+  readonly code: string;
+}
+
 interface Actions {
   hud: (state: ManorHud) => void;
   source: (fn: string, line?: number, file?: string) => void;
+  locate?: (fn: string, line?: number) => void;
   inspect: (text: string) => void;
+  inspectCode?: (info: InspectedStation) => void;
+  selectSnippet?: (snippetId: SnippetId) => void;
+  mutate?: (op: CodeMutation) => void;
+  undo?: () => void;
+  redo?: () => void;
   explore: () => void;
   edit?: (room: string, name?: string, file?: string) => void;
   loading?: (progress: ManorLoadProgress) => void;
@@ -97,6 +115,7 @@ interface SnapshotPresentation {
   active?: boolean;
   onDrawn?: () => void;
   execution?: ExecutionBeat | null;
+  activeLine?: number | null;
 }
 
 export class ManorWorld {
@@ -123,6 +142,8 @@ export class ManorWorld {
   private readonly open = new Set<string>();
   private readonly plots = new Group();
   private readonly relic = new Group();
+  private readonly targetReticle = new Group();
+  private readonly summonReticle = new Group();
   private readonly eventOrigin = new Vector3();
   private readonly plotMotion: { object: Group; release: boolean }[] = [];
   private readonly fog = new FogExp2(MOON, 0.039);
@@ -164,8 +185,14 @@ export class ManorWorld {
   private host: HTMLElement;
   private roomNames: readonly string[] | undefined;
   private purposeKey = '';
+  private planKey = '';
+  private roomPlanKeys = new Map<string, string>();
   private active = false;
   private residentRoom: string | undefined;
+  private residentLine: number | null = null;
+  private activeLine: number | null = null;
+  private lastStackDepth = 0;
+  private portalStack: { room: string; line: number; pos: Point }[] = [];
   private follow = false;
   private zoom = 1;
   private orbitZoom = 1;
@@ -179,9 +206,11 @@ export class ManorWorld {
   private clock = 0;
   private actUntil = 0;
   private destination = '';
+  private walkingToCursor = false;
   private page = 0;
   private hudKey = '';
   private hudSnapshot: Snapshot | undefined;
+  private locatedKey: string | null = null;
   private lastTargetAt = -1;
   private frameRendered: (() => void) | undefined;
 
@@ -210,6 +239,31 @@ export class ManorWorld {
     this.relic.add(prop(assets, 'chest', [0.62, 0.48]));
     this.relic.visible = false;
     this.scene.add(this.relic);
+    // Red targeting ring under the station that Delete / Backspace will remove.
+    const tRing = new Mesh(
+      new RingGeometry(0.42, 0.56, 28),
+      new MeshBasicMaterial({ color: 0xfb7185, side: DoubleSide, transparent: true, opacity: 0.85 }),
+    );
+    tRing.rotation.x = -Math.PI / 2;
+    tRing.position.y = 0.055;
+    this.targetReticle.add(tRing);
+    this.targetReticle.visible = false;
+    this.scene.add(this.targetReticle);
+    // Cyan summoning marker showing where 1-6 hotbar spells will place new code.
+    const sRing = new Mesh(
+      new RingGeometry(0.28, 0.4, 24),
+      new MeshBasicMaterial({ color: 0x2dd4bf, side: DoubleSide, transparent: true, opacity: 0.85 }),
+    );
+    sRing.rotation.x = -Math.PI / 2;
+    sRing.position.y = 0.055;
+    const sBeam = new Mesh(
+      new CylinderGeometry(0.06, 0.2, 0.9, 16, 1, true),
+      new MeshBasicMaterial({ color: 0x2dd4bf, side: DoubleSide, transparent: true, opacity: 0.28, depthWrite: false }),
+    );
+    sBeam.position.y = 0.5;
+    this.summonReticle.add(sRing, sBeam);
+    this.summonReticle.visible = false;
+    this.scene.add(this.summonReticle);
     this.player = new ManorActor(assets, this.scene, false);
     this.resident = new ManorActor(assets, this.scene, true);
     const platform = new Mesh(new CylinderGeometry(1.03, 1.12, 0.06, 48),
@@ -270,21 +324,83 @@ export class ManorWorld {
     }
   }
 
-  setRooms(names: readonly string[], purposes: ReadonlyMap<string, RoomPurpose>): void {
+  setRooms(
+    names: readonly string[],
+    purposes: ReadonlyMap<string, RoomPurpose>,
+    plans?: ReadonlyMap<string, RoomPlan>,
+  ): void {
     const purposeKey = names.map(name => purposes.get(name) ?? 'study').join(',');
-    if (this.roomNames === names && purposeKey === this.purposeKey) return;
+    const nextRoomKeys = new Map<string, string>();
+    const planKey = plans
+      ? names.map(name => {
+          const p = plans.get(name);
+          const k = p ? `${name}:${p.halfWidth}:${p.depth}:${p.stations.map(s => `${s.line}:${s.label}`).join('|')}` : name;
+          nextRoomKeys.set(name, k);
+          return k;
+        }).join(';')
+      : '';
+    if (this.roomNames === names && purposeKey === this.purposeKey && planKey === this.planKey) return;
     this.roomNames = names;
     const sameRooms = this.layout.rooms.length === names.length &&
       names.every(name => this.layout.rooms.some(room => room.name === name));
-    if (sameRooms && purposeKey === this.purposeKey) return;
+    if (sameRooms && purposeKey === this.purposeKey && planKey === this.planKey) return;
+
+    // Fast path: when rooms are unchanged and every edited room still fits inside its existing
+    // shell, rebuild only the modified room interior(s) in-place instead of the entire manor.
+    if (sameRooms && purposeKey === this.purposeKey && this.building && plans) {
+      const fitsAll = this.layout.rooms.every(room => {
+        const nextPlan = plans.get(room.name);
+        if (!nextPlan) return !room.plan;
+        return Boolean(room.plan) && nextPlan.halfWidth <= room.half && nextPlan.depth <= room.depth;
+      });
+      if (fitsAll) {
+        this.planKey = planKey;
+        for (const room of this.layout.rooms) {
+          const prevKey = this.roomPlanKeys.get(room.name);
+          const nextKey = nextRoomKeys.get(room.name);
+          if (prevKey === nextKey) continue;
+          const nextPlan = plans.get(room.name);
+          if (!nextPlan) continue;
+          room.plan = nextPlan;
+          this.building.interiors.get(room.name)?.rebuild(nextPlan, room);
+        }
+        this.roomPlanKeys = nextRoomKeys;
+        const p = this.player.object.position;
+        const cur = this.layout.rooms.find(r => contains(r.bounds, p.x, p.z));
+        if (cur?.plan && !walkable(this.layout, this.open, p.x, p.z)) {
+          const fallback = cur.plan.stations.at(-1)?.stand ?? ROOM_DOOR;
+          const w = roomToWorld(this.layout, cur, fallback);
+          p.set(w.x, floorHeight(this.layout, w.x, w.z), w.z);
+        }
+        this.updateFlowVisuals();
+        return;
+      }
+    }
+
     this.purposeKey = purposeKey;
+    this.planKey = planKey;
+    this.roomPlanKeys = nextRoomKeys;
     this.trap.clear();
-    this.layout = manorLayout(names, this.layout);
+    this.layout = manorLayout(names, this.layout, plans);
     this.clearBuilding();
     this.building = buildManor(this.assets, this.layout, purposes);
     this.scene.add(this.building.root);
-    if (sameRooms) return;
+    if (sameRooms) {
+      // Keep the explorer inside the room if a deletion shrank the room bounds.
+      const p = this.player.object.position;
+      const cur = this.layout.rooms.find(r => Math.abs(p.x - r.x) < r.half + 2 &&
+        p.z >= r.bounds.back - 4 && p.z <= r.bounds.front + 4);
+      if (cur?.plan && !walkable(this.layout, this.open, p.x, p.z)) {
+        const fallback = cur.plan.stations.at(-1)?.stand ?? ROOM_DOOR;
+        const w = roomToWorld(this.layout, cur, fallback);
+        p.set(w.x, floorHeight(this.layout, w.x, w.z), w.z);
+      }
+      return;
+    }
     this.residentRoom = undefined;
+    this.residentLine = null;
+    this.lastStackDepth = 0;
+    this.portalStack = [];
     this.residentRoute = [];
     this.walkRoute = [];
     this.unlocked.clear();
@@ -432,10 +548,91 @@ export class ManorWorld {
     this.pendingSnapshot = undefined;
     this.drawPlots();
     this.roomStage.show(this.snapshot, this.layout, this.execution, this.active);
+    this.updateFlowVisuals();
+  }
+
+  private updateFlowVisuals(): void {
+    if (!this.building) return;
+    const snapshot = this.snapshot;
+    const frame = this.active ? snapshot?.frames.at(-1) : undefined;
+    const room = frame ? this.layout.rooms.find(r => r.name === frame.fn) : undefined;
+    const line = this.activeLine ?? this.execution?.line ?? snapshot?.line ?? frame?.line ?? null;
+    const station = room?.plan && line !== null ? stationForLine(room.plan, line) : undefined;
+
+    for (const bv of this.building.branchVisuals) {
+      const match = this.active && room?.name === bv.room && station?.branchHeader === bv.headerLine;
+      const thenIntensity = match ? (station.branchArm === 'then' ? 1.4 : 0.06) : 0.3;
+      const elseIntensity = match ? (station.branchArm === 'else' ? 1.4 : 0.06) : 0.25;
+      for (const mat of bv.thenMats) mat.emissiveIntensity = thenIntensity;
+      for (const mat of bv.elseMats) mat.emissiveIntensity = elseIntensity;
+    }
+
+    const values = frame ? frameValues(frame) : undefined;
+    for (const badge of this.building.varBadges) {
+      const tag = `${badge.kind === 'decl' ? 'VAR' : badge.kind === 'alloc' ? 'MALLOC' : 'SET'} L${badge.line}`;
+      const accent = badge.kind === 'decl' ? '#38bdf8' : badge.kind === 'alloc' ? '#2dd4bf' : '#94a3b8';
+      if (this.active && room?.name === badge.room && values && Object.hasOwn(values, badge.varName)) {
+        const val = valueLabel(values[badge.varName]);
+        const isCurrent = line === badge.line;
+        updateBillboard(badge.sprite, tag, `${badge.varName} = ${val}`, isCurrent ? '#ffe3a5' : accent, isCurrent);
+      } else {
+        updateBillboard(badge.sprite, tag, badge.baseLabel, accent, false);
+      }
+    }
+
+    const callerFrame = this.active && snapshot && snapshot.frames.length >= 2
+      ? snapshot.frames[snapshot.frames.length - 2]
+      : undefined;
+    const portalTop = this.portalStack.at(-1);
+    for (const rb of this.building.returnBadges) {
+      let exitTag = rb.staticCaller ? `RETURN → ${rb.staticCaller}()` : `RETURN L${rb.line}`;
+      let title = rb.baseLabel;
+      let highlight = false;
+      if (this.active && room?.name === rb.room) {
+        exitTag = callerFrame ? `RETURN → ${callerFrame.fn}()` : `RETURN L${rb.line}`;
+        highlight = line === rb.line;
+        const expr = rb.baseLabel.replace(/^return\b/, '').trim();
+        if (expr && values && Object.hasOwn(values, expr)) {
+          title = `${rb.baseLabel} (${valueLabel(values[expr])})`;
+        } else if (snapshot?.returnValue !== null && snapshot?.returnValue !== undefined && !callerFrame) {
+          title = `return ${snapshot.returnValue}`;
+        }
+      } else if (!this.active && portalTop) {
+        exitTag = `RETURN → ${portalTop.room}()`;
+        highlight = true;
+      }
+      updateBillboard(rb.sprite, exitTag, title, '#f472b6', highlight);
+    }
+  }
+
+  private resolveCallRoom(callee: string) {
+    return this.layout.rooms.find(r => r.name === callee || r.name.endsWith(':' + callee));
+  }
+
+  private findStaticCaller(roomName: string): { room: Room; line: number; pos: Point } | undefined {
+    for (const caller of this.layout.rooms) {
+      for (const st of caller.plan?.stations ?? []) {
+        if ((st.kind !== 'call' && st.kind !== 'return') || !st.callTarget) continue;
+        if (st.callTarget === roomName || roomName.endsWith(':' + st.callTarget)) {
+          return { room: caller, line: st.line, pos: roomToWorld(this.layout, caller, st.stand) };
+        }
+      }
+    }
+    return undefined;
+  }
+
+  private teleportActor(actor: ManorActor, motor: Motor, dest: Point, openRoom?: string): void {
+    const pos = actor.object.position;
+    this.effects.flash(pos.clone(), this.clock);
+    if (openRoom) this.unlocked.add(openRoom);
+    const y = floorHeight(this.layout, dest.x, dest.z);
+    pos.set(dest.x, y, dest.z);
+    motor.speed = 0;
+    this.effects.flash(pos.clone(), this.clock);
   }
 
   showSnapshot(snapshot: Snapshot, {
-    active = true, onDrawn, execution = null,
+    active = true, onDrawn, execution = null, activeLine = null,
   }: SnapshotPresentation = {}): void {
     const last = this.snapshot;
     if (snapshot !== last && (!last || snapshot.step <= last.step))
@@ -443,20 +640,35 @@ export class ManorWorld {
     this.pendingSnapshot = snapshot;
     this.paused = false;
     this.active = active;
+    this.activeLine = activeLine;
     const top = snapshot.frames.at(-1)?.fn ?? last?.frames.at(-1)?.fn ?? this.layout.rooms[0]?.name;
     const room = active ? this.layout.rooms.find(item => item.name === top) : undefined;
     const position = this.resident.object.position;
     if (!active) this.trap.clear();
     else if (!snapshot.error) this.trap.show(null, undefined, position, this.clock);
     this.resident.object.visible = room !== undefined;
-    if (room && room.name !== this.residentRoom) {
+    const line = activeLine ?? execution?.line ?? snapshot.line ?? snapshot.frames.at(-1)?.line ?? null;
+    if (room) {
+      const station = room.plan && line !== null ? stationForLine(room.plan, line) : room.plan?.stations[0];
+      const targetLocal = station?.stand ?? ROOM_DOOR;
       if (this.residentRoom === undefined) {
-        const stand = workbenchStand(room);
+        const stand = room.plan ? roomToWorld(this.layout, room, targetLocal) : workbenchStand(room);
         this.residentRoute = [];
         this.residentMotor.speed = 0;
         position.set(stand.x, 0, stand.z);
-      } else {
-        this.residentRoute = workbenchRoute(this.layout, position, room);
+      } else if (room.name !== this.residentRoom) {
+        const stackChanged = snapshot.frames.length !== this.lastStackDepth;
+        if (room.plan && stackChanged) {
+          const dest = roomToWorld(this.layout, room, targetLocal);
+          this.residentRoute = [];
+          this.teleportActor(this.resident, this.residentMotor, dest, room.name);
+        } else {
+          this.residentRoute = room.plan
+            ? stationRoute(this.layout, position, room, targetLocal)
+            : workbenchRoute(this.layout, position, room);
+        }
+      } else if (room.plan && line !== this.residentLine) {
+        this.residentRoute = stationRoute(this.layout, position, room, targetLocal);
       }
     }
     if (!room) {
@@ -464,6 +676,8 @@ export class ManorWorld {
       this.residentMotor.speed = 0;
     }
     this.residentRoom = room?.name;
+    this.residentLine = line;
+    this.lastStackDepth = snapshot.frames.length;
     if (execution !== this.execution || !execution) this.showExecution(execution);
     if (!last || !execution) this.applyPending();
     if (onDrawn) this.frameRendered = onDrawn;
@@ -502,8 +716,9 @@ export class ManorWorld {
     if (sound) this.actions.sound(sound);
     this.relic.visible = execution.heap.length > 0;
     if (this.relic.visible) this.relic.position.copy(this.eventOrigin);
-    if (style.pose && !this.motion.matches && !this.isInTransit() && this.resident.object.visible) {
-      this.pose = style.pose;
+    const pose = executionPose(execution);
+    if (pose && !this.motion.matches && !this.isInTransit() && this.resident.object.visible) {
+      this.pose = pose;
       this.resident.play(this.pose, ACTION_DURATION);
     }
 
@@ -546,17 +761,26 @@ export class ManorWorld {
     }
   }
 
-  // Route editor navigation without taking focus away from the editor.
-  walkToRoom(name: string): void {
+  // Move explorer directly to the editor cursor's room/line without taking focus away.
+  walkToRoom(name: string, line?: number): void {
     const room = this.layout.rooms.find(item => item.name === name);
     if (!room) return;
     const position = this.player.object.position;
-    if (contains(room.bounds, position.x, position.z)) {
+    if (room.plan) {
+      const station = line !== undefined ? stationForLine(room.plan, line) : room.plan.stations[0];
+      const targetLocal = station?.stand ?? ROOM_DOOR;
+      const targetWorld = roomToWorld(this.layout, room, targetLocal);
       this.cancelWalk();
+      if (Math.hypot(position.x - targetWorld.x, position.z - targetWorld.z) < 0.2) return;
+      this.locatedKey = `${room.name}:${station?.line ?? ''}`;
+      this.teleportActor(this.player, this.explorerMotor, targetWorld, room.name);
       return;
     }
-    this.walkRoute = roomRoute(this.layout, position, room);
-    this.destination = room.name + '()';
+    const targetWorld = workbenchStand(room);
+    this.cancelWalk();
+    if (Math.hypot(position.x - targetWorld.x, position.z - targetWorld.z) < 0.2) return;
+    this.locatedKey = `${room.name}:`;
+    this.teleportActor(this.player, this.explorerMotor, targetWorld, room.name);
   }
 
   goTo(name: string): void {
@@ -576,7 +800,8 @@ export class ManorWorld {
     this.cancelWalk();
     this.explorerMotor.speed = 0;
     const spawn = this.layout.rooms[0];
-    this.player.object.position.set(spawn?.x ?? 0, 0, spawn?.z ?? 0);
+    const spawnPos = spawn?.plan ? roomToWorld(this.layout, spawn, spawn.plan.stations[0]?.stand ?? ROOM_DOOR) : spawn;
+    this.player.object.position.set(spawnPos?.x ?? 0, 0, spawnPos?.z ?? 0);
     this.player.object.rotation.y = Math.PI * 0.16;
     this.followPoint.copy(this.player.object.position);
   }
@@ -584,6 +809,7 @@ export class ManorWorld {
   cancelWalk(): void {
     this.walkRoute.length = 0;
     this.destination = '';
+    this.walkingToCursor = false;
   }
 
   turnCamera(radians: number, elevation = 0): void {
@@ -648,8 +874,9 @@ export class ManorWorld {
   interact = (): void => {
     const target = this.target;
     if (!target) return;
-    this.player.play('interact');
-    this.actUntil = this.manualClock + 0.7;
+    // Opening a grave's chest uses the chest motion; everything else the generic reach.
+    this.player.play(target.kind === 'heap' ? 'openChest' : 'interact');
+    this.actUntil = this.manualClock + (target.kind === 'heap' ? 1.1 : 0.7);
     this.effects.flash(this.player.object.position, this.clock);
     switch (target.kind) {
       case 'door':
@@ -659,15 +886,73 @@ export class ManorWorld {
           this.actions.sound('door-open');
         }
         break;
+      case 'call': {
+        const destRoom = this.layout.rooms.find(r => r.name === target.targetRoom);
+        if (destRoom) {
+          this.portalStack.push({ room: target.fromRoom, line: target.line, pos: target.returnPos });
+          this.cancelWalk();
+          const entryLocal = destRoom.plan?.stations[0]?.stand ?? ROOM_DOOR;
+          const dest = roomToWorld(this.layout, destRoom, entryLocal);
+          this.teleportActor(this.player, this.explorerMotor, dest, destRoom.name);
+          this.followPoint.copy(this.player.object.position);
+          this.actions.sound('door-open');
+          this.updateFlowVisuals();
+          const entryLine = destRoom.plan?.stations[0]?.line;
+          this.locatedKey = `${destRoom.name}:${entryLine ?? ''}`;
+          this.actions.locate?.(destRoom.name, entryLine);
+        } else {
+          this.actions.sound('spark');
+          this.actions.source(target.fromRoom, target.line);
+        }
+        break;
+      }
+      case 'exit': {
+        this.cancelWalk();
+        const popped = this.portalStack.pop();
+        if (popped) {
+          this.teleportActor(this.player, this.explorerMotor, popped.pos, popped.room);
+          this.followPoint.copy(this.player.object.position);
+          this.actions.sound('door-open');
+          this.updateFlowVisuals();
+          this.locatedKey = `${popped.room}:${popped.line}`;
+          this.actions.locate?.(popped.room, popped.line);
+          break;
+        }
+        const staticCaller = this.findStaticCaller(target.fromRoom);
+        if (staticCaller) {
+          this.teleportActor(this.player, this.explorerMotor, staticCaller.pos, staticCaller.room.name);
+          this.followPoint.copy(this.player.object.position);
+          this.actions.sound('door-open');
+          this.updateFlowVisuals();
+          this.locatedKey = `${staticCaller.room.name}:${staticCaller.line}`;
+          this.actions.locate?.(staticCaller.room.name, staticCaller.line);
+          break;
+        }
+        const curRoom = this.layout.rooms.find(r => r.name === target.fromRoom);
+        if (curRoom) {
+          const hallZ = this.layout.wings[curRoom.wing].z;
+          this.teleportActor(this.player, this.explorerMotor, { x: curRoom.x, z: hallZ }, curRoom.name);
+          this.followPoint.copy(this.player.object.position);
+          this.actions.sound('door-open');
+          this.updateFlowVisuals();
+        }
+        break;
+      }
       case 'resident':
+        this.actions.sound('spark');
+        this.actions.inspect(`Execution at ${target.name}()`);
+        break;
       case 'room':
         this.actions.sound('spark');
-        this.editRoom(target.name);
+        if (target.code && target.line !== undefined && this.actions.inspectCode) {
+          this.actions.inspectCode({ room: target.name, line: target.line, code: target.code });
+        } else {
+          this.editRoom(target.name);
+        }
         break;
       case 'heap':
         this.actions.sound('spark');
         this.actions.inspect(target.label + ' · ' + target.status);
-        this.actions.source(target.block.allocFn, target.block.allocLine, target.block.allocFile);
         break;
     }
   };
@@ -701,14 +986,115 @@ export class ManorWorld {
     }
   }
 
+  private nearestEditableStation(): {
+    room: Room;
+    line: number;
+    propWorld: Point;
+    summonWorld: Point;
+  } | null {
+    const p = this.player.object.position;
+    const room = this.layout.rooms.find(r => contains(r.bounds, p.x, p.z));
+    if (!room?.plan) return null;
+    const stations = room.plan.stations;
+    if (stations.length === 0) {
+      const w = roomToWorld(this.layout, room, { x: 0, z: -3.0 });
+      return { room, line: room.plan.startLine, propWorld: w, summonWorld: w };
+    }
+    let best = stations[0];
+    let bestDist = Infinity;
+    for (const st of stations) {
+      const standW = roomToWorld(this.layout, room, st.stand);
+      const propLocal = st.kind === 'return' ? { x: st.stand.x, z: st.stand.z - 0.48 } : st.prop;
+      const propW = roomToWorld(this.layout, room, propLocal);
+      const d = Math.min(Math.hypot(p.x - standW.x, p.z - standW.z), Math.hypot(p.x - propW.x, p.z - propW.z));
+      if (d < bestDist) {
+        bestDist = d;
+        best = st;
+      }
+    }
+    const propLocal = best.kind === 'return' ? { x: best.stand.x, z: best.stand.z - 0.48 } : best.prop;
+    const propWorld = roomToWorld(this.layout, room, propLocal);
+    const summonWorld = roomToWorld(this.layout, room, { x: best.stand.x, z: best.stand.z - 0.72 });
+    return { room, line: best.line, propWorld, summonWorld };
+  }
+
+  attackTarget = (): void => {
+    if (this.follow) return;
+    const p = this.player.object.position;
+    const hit = this.nearestEditableStation();
+    if (!hit || hit.room.plan?.stations.length === 0) return;
+    const fxPos = new Vector3(hit.propWorld.x, 0.4, hit.propWorld.z);
+    this.player.object.rotation.y = Math.atan2(fxPos.x - p.x, fxPos.z - p.z);
+    this.player.play('inscribe', 0.65);
+    this.actUntil = this.clock + 0.65;
+    this.effects.fireBolt(p, fxPos, 0xfb7185, 'collapse', this.clock);
+    this.actions.sound('drop');
+    this.actions.mutate?.({ kind: 'delete', room: hit.room.name, line: hit.line });
+  };
+
+  summonSnippet = (snippetId: SnippetId): void => {
+    if (this.follow) return;
+    const p = this.player.object.position;
+    const hit = this.nearestEditableStation();
+    if (!hit) return;
+    const fxPos = new Vector3(hit.summonWorld.x, 0.3, hit.summonWorld.z);
+    this.player.object.rotation.y = Math.atan2(fxPos.x - p.x, fxPos.z - p.z);
+    this.player.play('inscribe', 0.55);
+    this.actUntil = this.clock + 0.55;
+    this.effects.fireBolt(p, fxPos, 0x2dd4bf, 'rise', this.clock);
+    this.actions.sound('lift');
+    this.actions.mutate?.({ kind: 'insert', room: hit.room.name, afterLine: hit.line, snippetId });
+  };
+
+  summonLines = (lines: readonly string[], wrap?: WrapSpec): void => {
+    if (this.follow || (lines.length === 0 && !wrap)) return;
+    const p = this.player.object.position;
+    const hit = this.nearestEditableStation();
+    if (!hit) return;
+    const fxPos = new Vector3(hit.summonWorld.x, 0.3, hit.summonWorld.z);
+    this.player.object.rotation.y = Math.atan2(fxPos.x - p.x, fxPos.z - p.z);
+    this.player.play('inscribe', 0.55);
+    this.actUntil = this.clock + 0.55;
+    this.effects.fireBolt(p, fxPos, 0x2dd4bf, 'rise', this.clock);
+    this.actions.sound('lift');
+    this.actions.mutate?.({
+      kind: 'insert',
+      room: hit.room.name,
+      afterLine: hit.line,
+      lines,
+      ...(wrap ? { wrap } : {}),
+    });
+  };
+
   private keyDown = (e: KeyboardEvent): void => {
+    // Ctrl/Cmd+Z undoes the last code edit made in the manor; with Shift (or Ctrl+Y) it redoes.
+    if (e.target === this.host && !e.altKey && (e.metaKey || e.ctrlKey) &&
+        (e.code === 'KeyZ' || e.code === 'KeyY')) {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (e.code === 'KeyY' || e.shiftKey) this.actions.redo?.();
+      else this.actions.undo?.();
+      return;
+    }
     if (e.target !== this.host || e.altKey || e.metaKey || e.ctrlKey) return;
     if (this.studio && e.code !== 'KeyQ' && e.code !== 'KeyR') return;
     if (e.code === KEY_CODE.KeyE) {
       e.preventDefault();
       if (!e.repeat) this.interact();
-    } else if (e.code === KEY_CODE.Space) {
+    } else if (e.code === 'Delete' || e.code === 'Backspace') {
+      // Delete (Backspace on a Mac keyboard) removes the targeted statement. Not Space: it is
+      // too easy to press by accident while walking.
       e.preventDefault();
+      if (!e.repeat) this.attackTarget();
+    } else if (/^Digit[1-6]$/.test(e.code)) {
+      const spec = CODE_SNIPPETS[Number(e.code[5]) - 1];
+      if (spec) {
+        e.preventDefault();
+        if (!e.repeat) {
+          if (this.actions.selectSnippet) this.actions.selectSnippet(spec.id);
+          else this.summonSnippet(spec.id);
+        }
+      }
     } else if (e.code === 'KeyQ' || e.code === 'KeyR' || e.code === 'KeyF') {
       e.preventDefault();
       if (e.code === 'KeyF') this.resetCamera();
@@ -837,9 +1223,88 @@ export class ManorWorld {
       const verb = this.unlocked.has(door.name) ? 'Close' : 'Open';
       candidate = { kind: 'door', label: verb + ' ' + door.name + '() door', name: door.name };
     }
-    if (room && Math.hypot(x - room.bench.x, z - room.bench.z) < distance) {
-      candidate = { kind: 'room', label: 'Edit ' + room.name + '() workbench', name: room.name };
-      distance = Math.hypot(x - room.bench.x, z - room.bench.z);
+    if (room?.plan) {
+      let nearestLine: number | undefined;
+      let nearestDist = Infinity;
+      for (const st of room.plan.stations) {
+        const standWorld = roomToWorld(this.layout, room, st.stand);
+        const standGap = Math.hypot(x - standWorld.x, z - standWorld.z);
+        if (standGap < nearestDist) {
+          nearestDist = standGap;
+          nearestLine = st.line;
+        }
+        const pos = st.kind === 'return'
+          ? roomToWorld(this.layout, room, { x: st.stand.x, z: st.stand.z - 0.48 })
+          : roomToWorld(this.layout, room, st.prop);
+        const gap = Math.hypot(x - pos.x, z - pos.z);
+        if (gap >= distance) continue;
+        distance = gap;
+        if (st.kind === 'call' && st.callTarget) {
+          const destRoom = this.resolveCallRoom(st.callTarget);
+          if (destRoom) {
+            candidate = {
+              kind: 'call',
+              label: `Enter ${destRoom.name}() portal · L${st.line}`,
+              fromRoom: room.name,
+              targetRoom: destRoom.name,
+              line: st.line,
+              returnPos: standWorld,
+            };
+            continue;
+          }
+        }
+        if (st.kind === 'return') {
+          if (st.callTarget) {
+            const destRoom = this.resolveCallRoom(st.callTarget);
+            if (destRoom) {
+              candidate = {
+                kind: 'call',
+                label: `${st.label} → Enter ${destRoom.name}() · L${st.line}`,
+                fromRoom: room.name,
+                targetRoom: destRoom.name,
+                line: st.line,
+                returnPos: standWorld,
+              };
+              continue;
+            }
+          }
+          const back = this.portalStack.at(-1);
+          const caller = back?.room ?? this.findStaticCaller(room.name)?.room.name;
+          candidate = {
+            kind: 'exit',
+            label: caller ? `${st.label} → ${caller}() · L${st.line}` : `${st.label} · L${st.line}`,
+            fromRoom: room.name,
+            line: st.line,
+          };
+          continue;
+        }
+        candidate = {
+          kind: 'room',
+          label: `L${st.line} · ${st.label}`,
+          name: room.name,
+          line: st.line,
+          code: st.code,
+        };
+      }
+      const nextLoc = `${room.name}:${nearestLine ?? ''}`;
+      if (this.locatedKey === null) {
+        this.locatedKey = nextLoc;
+      } else if (nextLoc !== this.locatedKey && !this.walkingToCursor) {
+        this.locatedKey = nextLoc;
+        this.actions.locate?.(room.name, nearestLine);
+      }
+    } else if (room) {
+      const nextLoc = `${room.name}:`;
+      if (this.locatedKey === null) {
+        this.locatedKey = nextLoc;
+      } else if (nextLoc !== this.locatedKey && !this.walkingToCursor) {
+        this.locatedKey = nextLoc;
+        this.actions.locate?.(room.name);
+      }
+      if (Math.hypot(x - room.bench.x, z - room.bench.z) < distance) {
+        candidate = { kind: 'room', label: 'Edit ' + room.name + '() workbench', name: room.name };
+        distance = Math.hypot(x - room.bench.x, z - room.bench.z);
+      }
     }
     const resident = this.resident.object.position;
     const near = Math.hypot(resident.x - x, resident.z - z);
@@ -945,7 +1410,10 @@ export class ManorWorld {
         this.player, explorer, explorer.x, explorer.z, 0, Infinity, true, wallDelta,
       );
     }
-    if (!this.walkRoute.length) this.destination = '';
+    if (!this.walkRoute.length) {
+      this.destination = '';
+      this.walkingToCursor = false;
+    }
     let residentSpeed = 0;
     if (!this.trap.occupied) {
       // Fast playback still samples collisions and corners in small simulation steps.
@@ -1068,8 +1536,44 @@ export class ManorWorld {
     this.moon.target.position.copy(this.followPoint);
     this.moon.position.copy(this.followPoint).add(LIGHT_OFFSET);
     const cameraX = this.followPoint.x;
+    const activeRooms = new Set<string>();
+    const playerInRoom = this.layout.rooms.find(r => contains(r.bounds, player.x, player.z))?.name;
+    if (playerInRoom) activeRooms.add(playerInRoom);
+    if (this.resident.object.visible) {
+      const residentInRoom = this.layout.rooms.find(r => contains(r.bounds, resident.x, resident.z))?.name;
+      if (residentInRoom) activeRooms.add(residentInRoom);
+      if (this.residentRoom && this.follow) activeRooms.add(this.residentRoom);
+    }
+    for (const roomName of this.open) activeRooms.add(roomName);
+    let newlyBuilt = false;
+    for (const [name, interior] of this.building.interiors) {
+      const visible = activeRooms.has(name);
+      if (visible && !interior.built) {
+        interior.ensureBuilt();
+        newlyBuilt = true;
+      }
+      interior.group.visible = visible;
+    }
+    if (newlyBuilt) this.updateFlowVisuals();
+    const editHit = !this.follow ? this.nearestEditableStation() : null;
+    if (editHit) {
+      const hasStations = (editHit.room.plan?.stations.length ?? 0) > 0;
+      const pulse = this.motion.matches ? 1 : 0.92 + Math.sin(time * 5) * 0.08;
+      this.targetReticle.visible = hasStations;
+      if (hasStations) {
+        this.targetReticle.position.set(editHit.propWorld.x, 0, editHit.propWorld.z);
+        this.targetReticle.scale.setScalar(pulse);
+      }
+      this.summonReticle.visible = true;
+      this.summonReticle.position.set(editHit.summonWorld.x, 0, editHit.summonWorld.z);
+      this.summonReticle.scale.setScalar(pulse);
+    } else {
+      this.targetReticle.visible = false;
+      this.summonReticle.visible = false;
+    }
     for (const bay of this.building.bays) {
-      bay.group.visible = Math.abs(cameraX - bay.x) < 25 && Math.abs(this.followPoint.z - bay.z) < 25;
+      bay.group.visible = Math.abs(cameraX - bay.x) < 25 + bay.half &&
+        Math.abs(this.followPoint.z - bay.z) < 25 + bay.depth / 2;
     }
     const stageLamps = this.building.lamps;
     for (let i = 0; i < this.lamps.length; i++) {

@@ -7,6 +7,7 @@ import type { EXECUTION_MOTION } from './manor-execution-motion.ts';
 
 type Spell = (typeof EXECUTION_MOTION)[keyof typeof EXECUTION_MOTION];
 const SPELL_TIME = 0.87;
+const BOLT_TIME = 0.24;
 
 export class ManorEffects {
   private readonly root = new Group();
@@ -14,18 +15,26 @@ export class ManorEffects {
   private readonly flames: Sprite[];
   private readonly trail: Sprite[];
   private readonly pulse: Sprite;
+  private readonly bolt: Sprite[];
   private readonly runes = new CanvasTexture(this.paintRunes());
   private readonly circle: Mesh<PlaneGeometry, MeshBasicMaterial>;
   private readonly sparks: Sprite[];
   private readonly origin = new Vector3();
+  private readonly boltFrom = new Vector3();
+  private readonly boltTo = new Vector3();
   private spell: Spell | null = null;
   private spellAt = 0;
   private pulseAt = -1;
+  private boltAt = -1;
+  private boltColor = 0xfb7185;
+  private boltPattern: 'collapse' | 'rise' = 'collapse';
+  private boltImpacted = true;
 
   constructor(scene: Scene, lamps: number) {
     this.flames = Array.from({ length: lamps }, () => this.sprite(0xffa44b));
     this.trail = Array.from({ length: 5 }, () => this.sprite(0xffdc91));
     this.pulse = this.sprite(0x75f1d5);
+    this.bolt = Array.from({ length: 6 }, () => this.sprite(0xfb7185));
     this.circle = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({
       map: this.runes, transparent: true, depthWrite: false,
       blending: AdditiveBlending, side: DoubleSide, toneMapped: false,
@@ -90,6 +99,23 @@ export class ManorEffects {
     this.pulse.position.copy(position);
     this.pulse.position.y += 0.85;
     this.pulseAt = time;
+  }
+
+  fireBolt(
+    from: Vector3,
+    to: Vector3,
+    color: number,
+    pattern: 'collapse' | 'rise',
+    time: number,
+  ): void {
+    this.boltFrom.set(from.x, from.y + 1.05, from.z);
+    this.boltTo.set(to.x, to.y + 0.42, to.z);
+    this.boltAt = time;
+    this.boltColor = color;
+    this.boltPattern = pattern;
+    this.boltImpacted = false;
+    this.pulse.material.color.setHex(color);
+    for (const orb of this.bolt) orb.material.color.setHex(color);
   }
 
   cast(spell: Spell, position: Vector3, time: number): void {
@@ -165,11 +191,44 @@ export class ManorEffects {
     this.pulse.visible = this.pulseAt >= 0 && age < 0.58;
     this.pulse.scale.setScalar(still ? 1.34 : 0.6 + age * 3.5);
     this.pulse.material.opacity = Math.max(0, 0.75 - age * 1.3);
+    this.updateBolt(time, still);
     this.updateExecution(time, still);
   }
 
+  private updateBolt(time: number, still: boolean): void {
+    if (this.boltAt < 0 || this.boltImpacted) {
+      for (const orb of this.bolt) orb.visible = false;
+      return;
+    }
+    const phase = still ? 1 : (time - this.boltAt) / BOLT_TIME;
+    if (phase >= 1) {
+      this.boltImpacted = true;
+      for (const orb of this.bolt) orb.visible = false;
+      const impact = new Vector3(this.boltTo.x, 0.06, this.boltTo.z);
+      this.flash(impact, time);
+      this.cast(
+        { color: this.boltColor, pattern: this.boltPattern, anchor: 'room' } as Spell,
+        impact,
+        time,
+      );
+      return;
+    }
+    for (const [index, orb] of this.bolt.entries()) {
+      const t = Math.max(0, phase - index * 0.085);
+      orb.visible = t > 0;
+      if (!orb.visible) continue;
+      orb.position.copy(this.boltFrom).lerp(this.boltTo, t);
+      orb.position.y += Math.sin(t * Math.PI) * 0.28;
+      const size = index === 0 ? 0.72 : Math.max(0.18, 0.56 - index * 0.08);
+      orb.scale.setScalar(size);
+      orb.material.opacity = index === 0 ? 0.98 : Math.max(0.15, 0.75 - index * 0.13);
+    }
+  }
+
   dispose(): void {
-    for (const sprite of [...this.flames, ...this.trail, ...this.sparks, this.pulse]) sprite.material.dispose();
+    for (const sprite of [...this.flames, ...this.trail, ...this.sparks, ...this.bolt, this.pulse]) {
+      sprite.material.dispose();
+    }
     this.texture.dispose();
     this.runes.dispose();
     this.circle.geometry.dispose();

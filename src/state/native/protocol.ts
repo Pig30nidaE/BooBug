@@ -13,6 +13,8 @@ export interface NativeRunRequest {
   // Other project files (headers and sources) so #include "x.h" resolves.
   readonly files: readonly NativeFile[];
   readonly stdin: string;
+  // Optional CLI arguments (argv[1..]) passed to the compiled C program.
+  readonly args?: readonly string[];
   readonly maxSteps?: number;
 }
 
@@ -81,7 +83,54 @@ export type NativeRunResult =
       readonly ms: number;
     };
 
+// Result of a syntax-only clang check of one file (no link, no run).
+export type NativeCheckResult =
+  | { readonly ok: true; readonly diagnostics: readonly NativeDiagnostic[] }
+  | { readonly ok: false; readonly message: string };
+
 export interface NativeHealth {
   readonly clang: string | null;
   readonly lldbDap: string | null;
 }
+
+// Live interactive LLDB session commands (boobug-game-concept.md §6-1, §6-2, §6-5).
+export type LiveCommand =
+  | { readonly kind: 'step'; readonly mode: 'in' | 'over' | 'out' | 'continue' }
+  | { readonly kind: 'jump'; readonly line: number }
+  | { readonly kind: 'until'; readonly line: number }
+  | { readonly kind: 'return'; readonly value?: string }
+  | { readonly kind: 'expr'; readonly expression: string }
+  | { readonly kind: 'breakpoints'; readonly breakpoints: Readonly<Record<string, readonly number[]>> };
+
+export interface LiveReenterTarget {
+  readonly file: string;
+  readonly line: number;
+  // 1-based arrival count at file:line (used with DAP hitCondition for native-speed re-entry).
+  readonly hitCount: number;
+}
+
+export interface LiveStartRequest {
+  readonly request: NativeRunRequest;
+  // User breakpoints by project-relative file path.
+  readonly breakpoints?: Readonly<Record<string, readonly number[]>>;
+  // Fast native-speed re-entry target via temporary breakpoint + hitCondition (§6-5).
+  readonly target?: LiveReenterTarget;
+  // Fallback step-count fast-forward when `target` is not provided.
+  readonly targetStep?: number;
+}
+
+export interface LiveCommandRequest {
+  readonly sessionId: string;
+  readonly command: LiveCommand;
+}
+
+export type LiveSessionResult =
+  | { readonly ok: false; readonly stage: 'compile'; readonly diagnostics: readonly NativeDiagnostic[]; readonly message: string }
+  | { readonly ok: false; readonly stage: 'bridge' | 'command'; readonly message: string }
+  | {
+      readonly ok: true;
+      readonly sessionId: string;
+      readonly steps: readonly NativeStep[];
+      readonly end: NativeEnd | null;
+      readonly reply?: string;
+    };

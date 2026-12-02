@@ -184,6 +184,8 @@ export interface EditorProps {
   // A request to put the cursor on a line and focus the editor (stack frame or manor click).
   // A new request number moves there again even when the line is the same.
   jumpTo?: { line: number; request: number } | null;
+  // Passive scroll/cursor sync when walking in the 3D manor: moves without stealing focus.
+  followLine?: { line: number; request: number } | null;
   onCursor?: (line: number, selection: SelectionTarget | null) => void;
   onStatus?: (status: EditorStatus) => void;
   onToggleBreakpoint: (line: number) => void;
@@ -364,6 +366,24 @@ export function Editor(props: EditorProps) {
     current.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) });
     current.focus();
   }, [fileId, jumpTo]);
+
+  const followLine = props.followLine ?? null;
+  const lastFollow = useRef<number | null>(null);
+  useEffect(() => {
+    const current = view.current;
+    if (
+      current === null ||
+      followLine === null ||
+      followLine.request === lastFollow.current ||
+      followLine.line < 1 ||
+      followLine.line > current.state.doc.lines
+    ) {
+      return;
+    }
+    lastFollow.current = followLine.request;
+    const anchor = current.state.doc.line(followLine.line).from;
+    current.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) });
+  }, [fileId, followLine]);
 
   return <div className="editor" ref={host} />;
 }
