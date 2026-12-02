@@ -84,7 +84,13 @@ export interface ManorHud {
   map: ManorMapPosition;
   // Where the explorer aims while editing: X deletes the statement at `line` (when `deletable`),
   // and new code goes after it. Null while following execution or outside a room.
-  aim: { room: string; line: number; deletable: boolean } | null;
+  aim: ManorAimTarget | null;
+}
+
+export interface ManorAimTarget {
+  readonly room: string;
+  readonly line: number;
+  readonly deletable: boolean;
 }
 
 export interface InspectedStation {

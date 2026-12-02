@@ -14,7 +14,7 @@ import {
 import type { RewindBench } from './state/bench.ts';
 import { CloseDialog } from './panels/editor/close-dialog.tsx';
 import { ConsolePanel } from './panels/console/console.tsx';
-import { Editor, type EditorStatus } from './panels/editor/editor.tsx';
+import { Editor, type EditorStatus, type ManorAim } from './panels/editor/editor.tsx';
 import { EditorTabs, isTabDrag } from './panels/editor/editor-tabs.tsx';
 import { HelpModal } from './panels/help/help.tsx';
 import {
@@ -35,8 +35,10 @@ import { roomLinks } from './game/map-model.ts';
 import { ManorPlay } from './game/manor-play.tsx';
 import type { ManorPlayHandle } from './game/manor-play.tsx';
 import type { RoomSource } from './game/room-plan.ts';
+import type { ManorAimTarget } from './game/manor-world.ts';
 import {
-  CODE_SNIPPETS, deleteStatementAt, insertSnippetAfter, replaceLineAt, wrapSegmentsAfter,
+  CODE_SNIPPETS, deleteStatementAt, deletionRange, insertionPoint, insertSnippetAfter, replaceLineAt,
+  wrapSegmentsAfter,
   wrapStatementsAfter,
   type CodeMutation,
 } from './game/code-patch.ts';
@@ -362,6 +364,7 @@ interface EditorPaneProps {
   runtimeError?: SourceError | null;
   jumpTo?: { line: number; request: number } | null;
   followLine?: { line: number; request: number } | null;
+  manorAim?: ManorAim | null;
   onRequestClose(id: string | null): void;
 }
 
@@ -371,6 +374,7 @@ type PaneFactory = (props: Omit<EditorPaneProps, 'state' | 'file' | 'onRequestCl
 function EditorPane(props: EditorPaneProps) {
   const { state, file, highlightLine, highlightKind, extra, onRequestClose } = props;
   const { notExecuted = null, changed = null, values = null, runtimeError = null, jumpTo = null, followLine = null } = props;
+  const { manorAim = null } = props;
   const [status, setStatus] = useState<EditorStatus>(() => ({
     line: 1,
     col: 1,
@@ -471,6 +475,7 @@ function EditorPane(props: EditorPaneProps) {
           values={values}
           jumpTo={jumpTo}
           followLine={followLine}
+          manorAim={manorAim}
           onCursor={actions.setCursor}
           onStatus={setStatus}
           onToggleBreakpoint={actions.toggleBreakpoint}
@@ -786,6 +791,23 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
       setFollowEditor((prev) => ({ line: target, request: (prev?.request ?? 0) + 1 }));
     }
   }, []);
+
+  // The manor explorer's aim while editing, shown in the code panel (selected line, what X
+  // deletes, where new code goes).
+  const [aim, setAim] = useState<ManorAimTarget | null>(null);
+  const editorAim = useMemo<ManorAim | null>(() => {
+    if (tracing || aim === null) return null;
+    const sym = symbolByRoom(project, aim.room);
+    if (sym === null || sym.fileId !== file.id) return null;
+    const lines = file.text.split('\n');
+    const remove = aim.deletable ? deletionRange(lines, aim.line) : null;
+    return {
+      line: aim.line,
+      deleteFrom: remove?.startLine ?? null,
+      deleteTo: remove?.endLine ?? null,
+      insertAfter: insertionPoint(lines, aim.line).index,
+    };
+  }, [tracing, aim, project, file.id, file.text]);
 
   const historyRef = useRef<CodeHistory>(EMPTY_HISTORY);
   const [canUndo, setCanUndo] = useState(false);
@@ -1587,6 +1609,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   onSource={onManorSource}
                   onLocate={onManorLocate}
                   onMutateCode={isFlow ? undefined : onManorMutateCode}
+                  onAim={setAim}
                   onUndoCode={canUndo ? onManorUndo : undefined}
                   onRedoCode={canRedo ? onManorRedo : undefined}
                   onInspect={onManorInspect}
@@ -1740,6 +1763,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   runtimeError: isDebugFile ? runtimeError : null,
                   jumpTo,
                   followLine: followEditor,
+                  manorAim: editorAim,
                   extra: (
                     <>
                       {isDebug && session !== null && (

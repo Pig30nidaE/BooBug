@@ -10,7 +10,7 @@ import { ManorMinimap } from './manor-minimap.tsx';
 import type { Layout } from './manor-layout.ts';
 import { manorLayout } from './manor-layout.ts';
 import { ManorWorld } from './manor-world.ts';
-import type { InspectedStation, ManorHud } from './manor-world.ts';
+import type { InspectedStation, ManorAimTarget, ManorHud } from './manor-world.ts';
 import { buildRoomPlan, type RoomPlan, type RoomSource } from './room-plan.ts';
 import { CODE_SNIPPETS, type CodeMutation, type SnippetId } from './code-patch.ts';
 import { ManorRangePicker, type RangeRequest } from './manor-range-picker.tsx';
@@ -58,6 +58,8 @@ interface Props {
   onSource: (fn: string, line?: number, file?: string) => void;
   onLocate?: (fn: string, line?: number) => void;
   onMutateCode?: (op: CodeMutation) => void;
+  // The statement the explorer aims at while editing (null when not aiming).
+  onAim?: (aim: ManorAimTarget | null) => void;
   // Undo / redo of edits made in the manor; undefined when there is nothing to undo / redo.
   onUndoCode?: () => void;
   onRedoCode?: () => void;
@@ -69,7 +71,7 @@ interface Props {
 export function ManorPlay({
   rooms, roomSources = [], purposes, snapshot, activeLine = null, execution, sourcePreview, progress, canAnimate, animating, onToggleAnimation,
   zoom, mode, muted, cursorRoom = null, cursorLine = null, followExecution = false, flow = false, flowStepMs = 900,
-  onDrawn, onSource, onLocate, onMutateCode, onUndoCode, onRedoCode, onInspect: _onInspect, onReady, onFallback,
+  onDrawn, onSource, onLocate, onMutateCode, onAim, onUndoCode, onRedoCode, onInspect: _onInspect, onReady, onFallback,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<ManorWorld | null>(null);
@@ -103,7 +105,6 @@ export function ManorPlay({
   const [cElseIfs, setCElseIfs] = useState<string[]>([]);
   const [cElse, setCElse] = useState(true);
   const [rangeRequest, setRangeRequest] = useState<RangeRequest | null>(null);
-  const [codeCollapsed, setCodeCollapsed] = useState(false);
   const [cLoopKind, setCLoopKind] = useState<'while' | 'for'>('while');
   const [cCallee, setCCallee] = useState('');
   const [cArgs, setCArgs] = useState('');
@@ -376,6 +377,12 @@ export function ManorPlay({
     if (follow) setRangeRequest(null);
   }, [follow]);
 
+  const aimKey = hud.aim && !follow && onMutateCode ? `${hud.aim.room}:${hud.aim.line}:${hud.aim.deletable}` : '';
+  useEffect(() => {
+    onAim?.(aimKey === '' ? null : hud.aim);
+    // hud.aim is read through aimKey so a new object with the same aim does not report again.
+  }, [aimKey, onAim]);
+
   useEffect(() => {
     if (state !== 'ready') return;
     scene.current?.setPresentation(follow, zoom, mode, flow, flowStepMs / 1000);
@@ -463,11 +470,7 @@ export function ManorPlay({
             {!follow && onMutateCode && !rangeRequest && !mapOpen && hud.aim && (() => {
               const aim = hud.aim;
               const source = roomSources.find(src => src.room === aim.room);
-              return source ? <ManorCodeView source={source} line={aim.line} deletable={aim.deletable}
-                collapsed={codeCollapsed} onToggle={() => {
-                  setCodeCollapsed(value => !value);
-                  focusManor();
-                }} /> : null;
+              return source ? <ManorCodeView source={source} line={aim.line} deletable={aim.deletable} /> : null;
             })()}
             {inspectedStation && (
               <form

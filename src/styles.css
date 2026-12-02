@@ -1761,6 +1761,19 @@ button:disabled {
 .cm-not-executed.cm-next-line {
   opacity: 1;
 }
+/* The manor explorer's selected line while editing, what X deletes, where new code goes. */
+.cm-manor-aim {
+  box-shadow: inset 3px 0 0 #e7ca9f;
+}
+.cm-manor-delete {
+  background: rgba(244, 63, 94, 0.14);
+}
+.cm-manor-delete.cm-manor-aim {
+  box-shadow: inset 3px 0 0 #fb7185;
+}
+.cm-manor-insert-after {
+  background-image: linear-gradient(to top, #2dd4bf 2px, transparent 2px);
+}
 .cm-changed-since-run {
   background-color: rgba(245, 158, 11, 0.06);
   box-shadow: inset 2px 0 0 rgba(245, 158, 11, 0.8);
