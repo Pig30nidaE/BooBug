@@ -46,6 +46,8 @@ test('the shell runs typed commands in the project folder', { timeout: 20_000 },
   try {
     await shell.open(80, 24);
     assert.equal(shell.running, true);
+    // Type after the shell has started printing (its prompt), as a person would.
+    await waitFor(shell.hub, /\S/);
     shell.write('echo "boo$((1+1))bug"; pwd\r');
     const text = await waitFor(shell.hub, /boo2bug[\s\S]*\n/);
     assert.ok(text.includes(process.cwd()), text);
