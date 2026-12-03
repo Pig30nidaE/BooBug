@@ -96,10 +96,10 @@ BooBug의 게임 화면을 뺀 작업 도구를 만든다. 코드를 쓰고, 실
 
 1. THE Workspace_UI SHALL list the examples from `examples/interp/` (the current prototype example and the leak example) in an example list.
 2. WHERE the Interpreter provides NULL support (Interpreter_Pointers), THE Workspace_UI SHALL add a NULL example to the example list.
-3. WHEN the user chooses an example, THE Shared_State SHALL open it as a Workspace_File and THE Editor SHALL show its text.
-4. WHEN the user chooses "New file", THE Shared_State SHALL create a Workspace_File whose text is an empty `main` template (`int main() { return 0; }` split over lines, one statement per line) and THE Editor SHALL show it.
-5. WHEN the Editor text changes, THE Shared_State SHALL write the text of that Workspace_File to IndexedDB within 500 ms after the last change.
-6. WHEN the application is loaded again, THE Shared_State SHALL restore each stored Workspace_File text and the open file selection.
+3. WHEN the user chooses an example, THE Shared_State SHALL open it as a Workspace_File and THE Editor SHALL show its text. (project-folder-lock이 대체)
+4. WHEN the user chooses "New file", THE Shared_State SHALL create a Workspace_File whose text is an empty `main` template (`int main() { return 0; }` split over lines, one statement per line) and THE Editor SHALL show it. (project-folder-lock이 대체)
+5. WHEN the Editor text changes, THE Shared_State SHALL write the text of that Workspace_File to IndexedDB within 500 ms after the last change. (project-folder-lock이 대체)
+6. WHEN the application is loaded again, THE Shared_State SHALL restore each stored Workspace_File text and the open file selection. (project-folder-lock이 대체)
 7. IF browser storage rejects a write, THEN THE Workspace_UI SHALL show the notice "Could not save. Download the file to keep your work." and keep the in-memory text.
 8. THE Workspace_UI SHALL NOT overwrite an example's original text; WHEN the user edits an example, THE Shared_State SHALL keep the edit as a separate stored copy.
 
@@ -109,7 +109,7 @@ BooBug의 게임 화면을 뺀 작업 도구를 만든다. 코드를 쓰고, 실
 
 #### Acceptance Criteria
 
-1. THE Explorer SHALL list Workspace_Files as a tree grouped by origin: examples, files the user created, and each opened Folder_Source.
+1. THE Explorer SHALL list Workspace_Files as a tree grouped by origin: examples, files the user created, and each opened Folder_Source. (project-folder-lock이 대체)
 2. THE Workspace_UI SHALL let the user open and close the Explorer like any other Panel (Requirement 1, criterion 1).
 3. WHEN the user selects a `.c` Workspace_File in the Explorer, THE Shared_State SHALL set it as the open file and THE Editor SHALL show its text.
 4. WHEN the user chooses "Open folder…" and the browser provides `showDirectoryPicker` (Chrome, Edge), THE Workspace_UI SHALL request read and write permission, and WHEN permission is granted, THE Explorer SHALL show that folder as a Writable_Folder.
@@ -120,13 +120,13 @@ BooBug의 게임 화면을 뺀 작업 도구를 만든다. 코드를 쓰고, 실
 9. IF a Folder_Source contains more files or bytes than the limit of 500 files or 5 MB in total, THEN THE Explorer SHALL list files up to the limit and show the notice "Showing the first N files; the rest were skipped."
 10. WHEN the user saves a Workspace_File of a Writable_Folder (for example with `Mod+S`, Requirement 4, criterion 30), THE Shared_State SHALL write the text to that file on disk through the folder handle.
 11. IF a Workspace_File belongs to a Read_Only_Folder or write permission was denied, THEN THE Workspace_UI SHALL keep the edit in browser storage and offer a "Download" action that downloads the file text.
-12. WHEN the user creates, renames or deletes a Workspace_File in a Writable_Folder or in the user-created group, THE Shared_State SHALL apply the change to the Explorer and to storage; IF the target is in a Read_Only_Folder or in the examples group, THEN THE Explorer SHALL disable those actions.
+12. WHEN the user creates, renames or deletes a Workspace_File in a Writable_Folder or in the user-created group, THE Shared_State SHALL apply the change to the Explorer and to storage; IF the target is in a Read_Only_Folder or in the examples group, THEN THE Explorer SHALL disable those actions. (project-folder-lock이 대체)
 13. WHEN the user deletes a Workspace_File, THE Workspace_UI SHALL ask for confirmation naming the file before deleting.
 14. THE Shared_State SHALL use the text of the open `.c` file as the only program source for running.
 15. WHEN the open file contains `#include` or other features outside the supported C range, THE Editor SHALL show the unsupported-feature warning of Requirement 4, criterion 3 and THE Workspace_UI SHALL leave the file openable and editable.
 16. WHILE a Workspace_File text differs from its last saved or loaded text, THE Explorer SHALL show an unsaved-changes dot next to that file name.
 17. WHEN the user opens another Workspace_File, THE Shared_State SHALL keep the previous file's edits unchanged and available when the user reopens it.
-18. WHEN the application is loaded again, THE Shared_State SHALL restore the last workspace: stored files, open file, and Folder_Source groups.
+18. WHEN the application is loaded again, THE Shared_State SHALL restore the last workspace: stored files, open file, and Folder_Source groups. (project-folder-lock이 대체)
 19. WHEN the application is loaded again and a stored folder handle exists, THE Workspace_UI SHALL query its permission; IF permission is not granted, THEN THE Explorer SHALL show the folder with a "Grant access" action and not read any file until the user chooses it.
 20. IF the browser keeps no folder handle (fallback upload), THEN THE Explorer SHALL show the folder name with the notice "Open the folder again to restore it." and keep the stored edits.
 21. THE Shared_State SHALL read only files inside the folder the user picked and SHALL reject any path that resolves outside that folder.
@@ -198,7 +198,7 @@ BooBug의 게임 화면을 뺀 작업 도구를 만든다. 코드를 쓰고, 실
 
    `Mod+N` and `Mod+W` are reserved by the browser and a page cannot block them, so the file keys use `Mod+Alt`.
 30. WHEN the user presses `Mod+S` while the Editor has keyboard focus, THE Editor SHALL call `preventDefault` so that the browser "save page" dialog does not open, and THE Shared_State SHALL write the open file to disk if it belongs to a Writable_Folder, and otherwise mark it as saved in workspace storage.
-31. WHEN the user presses `Mod+Alt+B` while the Editor has keyboard focus, THE Shared_State SHALL toggle the Breakpoint on the caret line with the same action as the gutter click of criterion 10. WHEN the user presses `Mod+Alt+N`, `Mod+Alt+W` or `Mod+Alt+O` while the Editor has keyboard focus, THE Shared_State SHALL create a new file (Requirement 2, criterion 4), close the open file, or open the folder chooser (Requirement 3, criterion 4 or 5), respectively.
+31. WHEN the user presses `Mod+Alt+B` while the Editor has keyboard focus, THE Shared_State SHALL toggle the Breakpoint on the caret line with the same action as the gutter click of criterion 10. WHEN the user presses `Mod+Alt+N`, `Mod+Alt+W` or `Mod+Alt+O` while the Editor has keyboard focus, THE Shared_State SHALL create a new file (Requirement 2, criterion 4), close the open file, or open the folder chooser (Requirement 3, criterion 4 or 5), respectively. (project-folder-lock이 대체)
 32. THE Editor SHALL handle the shortcuts of lists A and B only WHILE the Editor has keyboard focus (the caret is in the editor, for example after clicking it); WHILE focus is elsewhere, THE application SHALL NOT handle them and the browser default SHALL happen. Pointer hover alone SHALL NOT activate them, so that keyboard-only users can use them.
 33. THE Help_Screen SHALL list the shortcuts of lists A and B (Requirement 9, criterion 7). With layouts that use Ctrl+Alt as AltGr (some European Windows layouts), the list B keys may not work; Korean and English layouts are supported.
 
@@ -334,7 +334,7 @@ BooBug의 게임 화면을 뺀 작업 도구를 만든다. 코드를 쓰고, 실
 7. WHEN the user chooses "Jump to line" and enters a line number, THE Editor SHALL move the caret to that line.
 8. WHEN the user presses the "previous event" or "next event" button, THE Shared_State SHALL set the Selected_Step to the nearest Run_Event step before or after the Selected_Step.
 9. THE Workspace_UI SHALL provide a problems list showing every error and warning of the open file with line number, and WHEN the user clicks an entry, THE Editor SHALL move to that line.
-10. WHERE a single-file import or a download of the open file is not already covered by Requirement 3, THE Workspace_UI SHALL provide "Open file…" for one local `.c` file and "Download" for the open file.
+10. WHERE a single-file import or a download of the open file is not already covered by Requirement 3, THE Workspace_UI SHALL provide "Open file…" for one local `.c` file and "Download" for the open file. (project-folder-lock이 대체)
 11. WHEN the user changes Panel sizes or open/closed states, THE Workspace_UI SHALL store the layout and restore it on the next load, subject to Requirement 1, criterion 9.
 
 ### Requirement 13: 범위 밖

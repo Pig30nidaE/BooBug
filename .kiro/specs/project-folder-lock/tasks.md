@@ -190,21 +190,21 @@ PR 경계마다 체크포인트(작업 2, 4, 6, 8, 10)에서 `pnpm typecheck`, `
 - [x] 8. 체크포인트: PR 4 확인
   - `pnpm typecheck`, `pnpm test`, `pnpm build`가 통과하는지 확인한다. Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 9. PR 5 `docs/one-project-folder` · `docs: describe the one project folder rule`
-  - [ ] 9.1 README.ko.md를 고친다
+- [x] 9. PR 5 `docs/one-project-folder` · `docs: describe the one project folder rule`
+  - [x] 9.1 README.ko.md를 고친다
     - "Open file…", 파일 끌어 놓기, "My files"(브라우저 전용 파일) 설명을 지운다
     - 사용법에 프로젝트 폴더 하나 규칙을 적는다: Open folder(`Mod+Alt+O`)나 폴더 끌어 놓기로 연 폴더가 프로젝트, 다른 폴더를 열면 바뀜(쓰지 않은 편집이 있으면 확인), 새로 고침 뒤 유지(Grant access), 예제는 읽기 전용, New file(`Mod+Alt+N`)은 프로젝트 폴더 안에만, 셸 터미널은 프로젝트 폴더에서 뜸
     - _Requirements: 8.7_
 
-  - [ ] 9.2 README.md를 같은 내용으로 고친다
+  - [x] 9.2 README.md를 같은 내용으로 고친다
     - 9.1과 같은 항목을 영어로 고친다
     - _Requirements: 8.7_
 
-  - [ ] 9.3 `workspace-tools` 요구사항에 대체 표시를 단다
+  - [x] 9.3 `workspace-tools` 요구사항에 대체 표시를 단다
     - `.kiro/specs/workspace-tools/requirements.md`의 요구사항 2.3–2.6, 3.1, 3.12, 3.18, 4.31, 12.10 옆에 "project-folder-lock이 대체"를 적는다. 본문은 지우지 않는다
     - _Requirements: 8.7_
 
-- [ ] 10. 최종 체크포인트
+- [x] 10. 최종 체크포인트
   - `pnpm typecheck`, `pnpm test`, `pnpm build`가 통과하는지 확인하고, 이 파일에서 끝낸 작업의 상태가 바뀌었는지 본다(K2). Ensure all tests pass, ask the user if questions arise.
 
 ## Notes

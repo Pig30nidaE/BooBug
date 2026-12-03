@@ -204,6 +204,17 @@ Try `examples/native/null-access.c` with the local development server's clang +
 LLDB bridge. This example intentionally crashes. Zero-valued variables and
 `free(NULL)` do not trigger a pit. Reduced motion disables falling and rotation.
 
+### Project folder
+
+The workspace has one project folder.
+
+- A folder opened with **Open folder** (`Mod+Alt+O`) or by dropping it becomes the project. A single file cannot be opened on its own.
+- Opening another folder replaces the project, after a confirmation if there are edits not written to disk. Opening the same folder again re-reads the disk and keeps your edits.
+- The project survives a reload. If access was revoked, press **Grant access**.
+- Examples are read-only and shown only when no folder is open.
+- **New file** (`Mod+Alt+N`) works only inside a writable project folder.
+- The shell terminal starts in the project folder.
+
 - **Step** runs one statement. **Run to end** runs until exit or an error. Both are disabled after the run ends. **Reset** restarts with the code in the editor.
 - The next line to run has a green band; a line with a runtime error has an orange band.
 - With the bridge available, **Start Debug** on a C file starts a live LLDB session. Step in, Step over, Step out, Continue and breakpoints go to LLDB. The console accepts `c`, `n`, `s`, `finish`, `jump`, `until`, `return` and `expr`.

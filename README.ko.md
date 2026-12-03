@@ -154,6 +154,17 @@ pnpm dev                          # http://127.0.0.1:5173/
 | 맵 위 카드 | 인스펙터: 다음 줄, 상태, Variables / Stack / Heap 탭 |
 | 아래 | 실행 타임라인: 시간 막대, 이벤트 표시, 단계별 로그 |
 
+### 프로젝트 폴더
+
+프로젝트 폴더는 하나다.
+
+- **Open folder**(`Mod+Alt+O`)나 폴더 끌어 놓기로 연 폴더가 프로젝트가 된다. 파일 하나를 따로 열 수는 없다.
+- 다른 폴더를 열면 프로젝트가 바뀐다. 디스크에 쓰지 않은 편집이 있으면 먼저 확인한다. 같은 폴더를 다시 열면 디스크를 다시 읽고 편집은 지킨다.
+- 새로 고침 뒤에도 프로젝트가 남는다. 접근 권한이 풀렸으면 **Grant access**를 누른다.
+- 예제는 읽기 전용이고, 열린 폴더가 없을 때만 보인다.
+- **New file**(`Mod+Alt+N`)은 쓸 수 있는 프로젝트 폴더 안에서만 된다.
+- 셸 터미널은 프로젝트 폴더에서 뜬다.
+
 ### 실행
 
 - **Step**은 문장 하나를 실행한다. **Run to end**는 끝나거나 오류가 날 때까지 실행한다. 끝나면 두 버튼이 비활성이 된다.
@@ -245,6 +256,7 @@ pnpm dev                          # http://127.0.0.1:5173/
 
 - `.kiro/specs/codemirror-spike/` (`feat/codemirror-spike` 브랜치) — 비교 실험 spec과 결과(`results.md`)
 - `.kiro/specs/workspace-tools/`, `.kiro/specs/interpreter-pointers/` — 다음 spec (예정)
+- `.kiro/specs/project-folder-lock/` — 작업 공간을 프로젝트 폴더 하나로 고정
 - `.kiro/specs/native-bridge/` — clang + LLDB 브리지 요구사항, 설계, 작업
 - `.kiro/specs/manor-flow/` — 방 안을 코드 흐름(갈림길, 반복 복도)으로 짜는 순수 모듈. 저택 연결은 다음 작업
 - `.kiro/specs/manor-3d/`, `manor-integration/`, `manor-playability/`, `manor-execution/`, `manor-hazards/`, `manor-readability/` — 현재 저택 구현과 검증 기록
