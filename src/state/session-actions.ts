@@ -280,7 +280,6 @@ export function activeDebugSession(state: WorkspaceState): Session | null {
   return state.parked.get(state.debugFileId)?.session ?? null;
 }
 
-
 // Flow mode → edit mode at the current step, remembering it for the next START.
 export function stopFlowState(state: WorkspaceState): WorkspaceState {
   if (state.mode !== 'flow') return state;

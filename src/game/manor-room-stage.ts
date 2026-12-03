@@ -9,7 +9,8 @@ import type { ExecutionBeat } from '../state/manor-execution.ts';
 import type { Layout } from './manor-layout.ts';
 import type { ManorAssets } from './manor-models.ts';
 import { prop } from './manor-models.ts';
-import { heapAppearance, ManorValueSlots, observedCells } from './manor-stage-model.ts';
+import { heapAppearance, ManorStageTargets, observedCells } from './manor-stage-model.ts';
+import type { ManorInspection } from './manor-stage-model.ts';
 import { manorSign } from './manor-architecture.ts';
 
 interface TargetCard {
@@ -20,7 +21,7 @@ interface TargetCard {
   token: Group;
   active: boolean;
   screen: Vector3;
-  selection: { room: string; name: string; file?: string } | null;
+  selection: ManorInspection | null;
   appearance: string;
 }
 
@@ -32,10 +33,12 @@ export class ManorRoomStage {
   private readonly links: Line<BufferGeometry, LineBasicMaterial>[] = [];
   private readonly pulse: Group;
   readonly target = new Vector3();
+  targetLabel = '';
+  overflowLabel = '';
   private age = 0;
   private visible = false;
   private transferLink: number | null = null;
-  private readonly slots = new ManorValueSlots();
+  private readonly slots = new ManorStageTargets();
   private readonly raycaster = new Raycaster();
   private readonly pointer = new Vector2();
   private readonly assets: ManorAssets;
@@ -81,6 +84,8 @@ export class ManorRoomStage {
     this.visible = active && room !== undefined;
     this.root.visible = this.visible;
     this.age = 0;
+    this.targetLabel = '';
+    this.overflowLabel = '';
     if (snapshot.step === 0) this.slots.clear();
     for (const card of this.cards) {
       card.group.visible = false; card.active = false; card.selection = null;
@@ -97,27 +102,31 @@ export class ManorRoomStage {
     if (!room) return;
     this.root.position.set(room.x, 0, layout.wings[room.wing].z);
     this.root.rotation.y = room.side === 1 ? Math.PI : 0;
+    const frameId = frame?.id ?? (frame ? frame.fn + ':' + (snapshot.frames.length - 1) : '');
     const changed = beat?.changes.filter(change =>
-      change.kind === 'value' && change.room === room.name) ?? [];
+      change.kind === 'value' && change.room === room.name && change.frameId === frameId) ?? [];
     const values = frame ? frameValues(frame) : {};
     const identity = frame?.id ?? (frame?.file ?? '') + ':' +
       snapshot.frames.map(item => item.fn).join('>');
-    const { slots: shown, hidden } = this.slots.select(identity, Object.keys(values), 4);
-    const targets = new Set(shown.flatMap(({ name }) =>
-      values[name].target ? [values[name].target.blockId] : []));
-    const blocks = [...snapshot.heap].sort((a, b) => Number(targets.has(b.id)) - Number(targets.has(a.id)) || b.id - a.id).slice(0, 2);
+    const selection = this.slots.select(identity, snapshot.frames.length - 1, values, snapshot.heap, [
+      ...changed, ...(beat?.changes.filter(change => change.kind !== 'value') ?? []),
+    ]);
+    const shown = selection.values;
+    const blocks = selection.blocks;
     const plan = room.plan;
     const currentLine = beat?.line ?? snapshot.line ?? frame?.line ?? null;
-    if (hidden > 0 || snapshot.heap.length > blocks.length) {
-      const text = [hidden ? '+' + hidden + ' values' : '', snapshot.heap.length > blocks.length
-        ? '+' + (snapshot.heap.length - blocks.length) + ' blocks' : ''
+    if (selection.hiddenValues > 0 || selection.hiddenBlocks > 0) {
+      const text = [selection.hiddenValues ? '+' + selection.hiddenValues + ' values' : '',
+        selection.hiddenBlocks ? '+' + selection.hiddenBlocks + ' blocks' : ''
       ].filter(Boolean).join(' · ');
+      this.overflowLabel = text;
       this.overflow = manorSign(text + ' · Details', true);
       this.overflow.position.set(0, 1.75, -8.8);
       this.overflow.scale.set(2.6, 0.65, 1);
       this.root.add(this.overflow);
     }
-    shown.forEach(({ name, slot: i }) => {
+    shown.forEach(({ selection, slot: i }) => {
+      const name = selection.name;
       const value = values[name];
       const card = this.cards[i];
       const matching = plan?.stations.filter(s => s.varName === name) ?? [];
@@ -133,16 +142,17 @@ export class ManorRoomStage {
       }
       const change = changed.find(change => change.name === name || change.name.startsWith(name + '[') || change.name.startsWith(name + '.'));
       card.active = change !== undefined;
-      card.selection = { name, room: room.name, file: frame?.file };
+      card.selection = selection;
       const cells = observedCells(value, 4);
       this.setAppearance(card, cells.unobserved ? 'unknown' : value.kind, cells.cells.length);
       this.paint(card, name + ' : ' + value.type, valueLabel(value),
         cells.unobserved ? 'Not observed · no value inferred'
           : change ? (change.before ?? 'Observed') + ' → ' + change.after
-            : 'Recorded · select to edit', value);
+            : 'Recorded · select to inspect', value);
     });
     const allocStations = plan?.stations.filter(s => s.kind === 'alloc') ?? [];
-    blocks.forEach((block, i) => {
+    blocks.forEach(({ selection, slot: i }) => {
+      const block = snapshot.heap.find(item => item.id === selection.blockId)!;
       const card = this.cards[4 + i];
       const allocSt = allocStations.find(s => s.line === block.allocLine) ?? allocStations[i];
       if (allocSt) {
@@ -151,6 +161,7 @@ export class ManorRoomStage {
         card.group.position.set(i ? 2.65 : -2.65, 0.08, -3.7);
       }
       card.active = beat?.changes.some(change => change.blockId === block.id) ?? false;
+      card.selection = selection;
       const appearance = heapAppearance(block, snapshot.status);
       this.setAppearance(card, appearance);
       this.paint(card, 'Block #' + block.id + ' · ' + block.size + ' B',
@@ -162,11 +173,11 @@ export class ManorRoomStage {
             (block.bytesTruncated || block.bytes.length > 8 ? ' … partial' : '')
           : 'Contents not observed');
     });
-    shown.forEach(({ name, slot: i }) => {
-      const value = values[name];
-      const index = blocks.findIndex(block => block.id === value.target?.blockId);
-      if (index < 0) return;
-      const line = this.links[i], from = this.cards[i].group.position, to = this.cards[4 + index].group.position;
+    shown.forEach(({ selection, slot: i }) => {
+      const value = values[selection.name];
+      const block = blocks.find(item => item.selection.blockId === value.target?.blockId);
+      if (!block) return;
+      const line = this.links[i], from = this.cards[i].group.position, to = this.cards[4 + block.slot].group.position;
       const points = line.geometry.getAttribute('position');
       points.setXYZ(0, from.x, from.y + 0.15, from.z);
       points.setXYZ(1, to.x, to.y + 0.15, to.z);
@@ -180,6 +191,14 @@ export class ManorRoomStage {
     });
     const selected = this.cards.find(card => card.group.visible && card.active);
     if (selected) {
+      const index = this.cards.indexOf(selected);
+      const name = selected.selection?.name;
+      const change = index < 4
+        ? changed.find(item => name !== undefined && (item.name === name ||
+          item.name.startsWith(name + '[') || item.name.startsWith(name + '.')))
+        : beat?.changes.find(item => item.blockId === selected.selection?.blockId);
+      if (change) this.targetLabel = change.name + '  ' +
+        (change.before === undefined ? '' : change.before + ' → ') + change.after;
       this.root.updateMatrixWorld(true);
       this.target.copy(selected.group.position);
       this.root.localToWorld(this.target);
@@ -209,18 +228,18 @@ export class ManorRoomStage {
     }
   }
 
-  pickTarget(camera: Camera, ndcX: number, ndcY: number) {
+  pickTarget(camera: Camera, ndcX: number, ndcY: number): ManorInspection | null {
     if (!this.visible) return null;
     this.pointer.set(ndcX, ndcY);
     this.raycaster.setFromCamera(this.pointer, camera);
     this.root.updateMatrixWorld(true);
     for (const hit of this.raycaster.intersectObjects(
       this.cards.filter(card => card.group.visible && card.selection !== null)
-        .map(card => card.token), true,
+        .flatMap(card => card.label.visible ? [card.token, card.label] : [card.token]), true,
     )) {
       let object: Object3D | null = hit.object;
       while (object && object !== this.root) {
-        const card = this.cards.find(item => item.token === object);
+        const card = this.cards.find(item => item.token === object || item.label === object);
         if (card?.selection) return card.selection;
         object = object.parent;
       }
@@ -260,19 +279,32 @@ export class ManorRoomStage {
     card.group.visible = true;
   }
 
-  update(dt: number, reducedMotion: boolean, camera: Camera): void {
+  update(dt: number, reducedMotion: boolean, camera: Camera, firstPerson: boolean, viewportWidth: number): void {
     if (!this.visible) return;
     this.age += dt;
     this.root.updateMatrixWorld(true);
+    if (this.overflow) {
+      this.overflow.visible = !firstPerson;
+      this.overflow.material.depthTest = firstPerson;
+    }
     const hasActive = this.cards.some(card => card.active);
     for (let i = 0; i < this.cards.length; i++) {
       const card = this.cards[i];
       if (!card.group.visible) continue;
       card.token.position.y = card.active && !reducedMotion && this.age < 0.64
         ? Math.sin(this.age / 0.64 * Math.PI) * 0.12 : 0;
-      card.label.getWorldPosition(card.screen).project(camera);
-      card.label.scale.set(card.active ? 2.1 : 1.8, card.active ? 0.735 : 0.63, 1);
-      card.label.visible = !hasActive || card.active || i >= 4;
+      card.label.getWorldPosition(card.screen).applyMatrix4(camera.matrixWorldInverse);
+      let width = card.active ? 2.1 : 1.8;
+      if (firstPerson && card.screen.z < 0) {
+        const pixels = Math.min(card.active ? 320 : 280, viewportWidth * 0.65);
+        width = Math.min(width, pixels * 2 / viewportWidth * -card.screen.z / camera.projectionMatrix.elements[0]);
+      }
+      card.label.scale.set(width, width * 0.35, 1);
+      card.screen.applyMatrix4(camera.projectionMatrix);
+      card.label.material.depthTest = firstPerson;
+      card.label.visible = card.screen.z >= -1 && card.screen.z <= 1 &&
+        Math.abs(card.screen.x) <= 1 && Math.abs(card.screen.y) <= 1 &&
+        (firstPerson || !hasActive || card.active || i >= 4);
       for (let j = 0; j < i; j++) {
         const prior = this.cards[j];
         if (!prior.group.visible || !prior.label.visible) continue;

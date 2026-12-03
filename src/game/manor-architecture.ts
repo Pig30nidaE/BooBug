@@ -8,6 +8,7 @@ import { curbCells, solidRuns } from './flow-grid.ts';
 import { BAY, CRYPT_DEPTH, type Layout, type Point, type Room } from './manor-layout.ts';
 import { prop } from './manor-models.ts';
 import type { ManorAssets, Model, Size } from './manor-models.ts';
+import { buildFirstPersonInterior } from './manor-interior.ts';
 import type { RoomPlan, RoomStation, StationKind } from './room-plan.ts';
 import { ROOM_PURPOSE_LABELS } from '../state/manor-rooms.ts';
 import type { RoomPurpose } from '../state/manor-rooms.ts';
@@ -578,6 +579,9 @@ export function buildManor(
   assets: ManorAssets, layout: Layout, purposes: ReadonlyMap<string, RoomPurpose>,
 ) {
   const root = new Group();
+  const interior = buildFirstPersonInterior(layout);
+  const firstPersonInterior = interior.root;
+  root.add(firstPersonInterior);
   const bays: ManorBay[] = [];
   const doors: Door[] = [];
   const occluders: Object3D[] = [];
@@ -882,7 +886,10 @@ export function buildManor(
     });
     return { bounds: new Box3().setFromObject(part), materials, opacity: 1 };
   });
-  return { root, bays, doors, cutaways, lamps, signs, hatches, branchVisuals, varBadges, returnBadges, interiors };
+  return {
+    root, bays, doors, cutaways, lamps, signs, hatches, branchVisuals, varBadges,
+    returnBadges, interiors, firstPersonInterior, disposeFirstPersonInterior: interior.dispose,
+  };
 }
 
 export function manorSign(label: string, brass: boolean): Sprite {

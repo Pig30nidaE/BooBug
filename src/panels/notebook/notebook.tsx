@@ -9,7 +9,6 @@ export interface NotebookProps {
   snapshot: Snapshot;
   nextLine: number | null;
   frameLines?: readonly (number | null)[];
-  hover: string | null;
   watch: ManorWatch | null;
   watchValue: number | undefined;
   onWatch: (name: string) => void;
@@ -24,7 +23,7 @@ function statusLabel(s: Snapshot): string {
 }
 
 export function Notebook({
-  snapshot, nextLine, frameLines = [], hover, watch, watchValue, onWatch, onSelectFrame, onSelectHeap, onClose,
+  snapshot, nextLine, frameLines = [], watch, watchValue, onWatch, onSelectFrame, onSelectHeap, onClose,
 }: NotebookProps) {
   const [tab, setTab] = useState<Tab>('variables');
   const [selectedFrame, setSelectedFrame] = useState<number | null>(null);
@@ -179,14 +178,9 @@ export function Notebook({
             {watch.fn}().{watch.name} = {watchValue ?? 'out of scope'}
           </p>
         )}
-        {leaks.length > 0 && hover === null && (
+        {leaks.length > 0 && (
           <div className="hover-note">
-            {leaks.length} block(s) never freed. Hover a pile on the map for details.
-          </div>
-        )}
-        {hover !== null && (
-          <div className="hover-note" data-testid="hover">
-            {hover}
+            {leaks.length} block(s) never freed.
           </div>
         )}
       </div>

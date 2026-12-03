@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
+import { clickViewTool } from './manor-browser-tools.mjs';
 const outputRoot = process.env.BOOBUG_OUTPUT_DIR ?? process.env.KIROCREW_SCRATCH;
 if (!outputRoot) throw new Error('Set BOOBUG_OUTPUT_DIR or KIROCREW_SCRATCH.');
 const output = path.resolve(outputRoot, 'manor-customization');
@@ -20,10 +21,10 @@ const files = async page => page.evaluate(async () => {
 });
 async function open(page) {
   await page.goto(url);
-  await page.getByRole('button', { name: 'Wardrobe', exact: true }).waitFor({ timeout: 45000 });
+  await page.getByRole('button', { name: 'View tools', exact: true }).waitFor({ timeout: 45000 });
   const focus = page.getByRole('button', { name: 'Focus game', exact: true });
   if (await focus.isVisible()) await focus.click();
-  await page.getByRole('button', { name: 'Wardrobe', exact: true }).click();
+  await clickViewTool(page, 'Wardrobe');
   return page.getByRole('dialog', { name: 'Character wardrobe', exact: true });
 }
 try {
@@ -46,7 +47,7 @@ try {
       assert.equal(await page.evaluate(key => localStorage.getItem(key), storageKey), null,
         'Preview does not persist');
       await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
-      await page.getByRole('button', { name: 'Wardrobe', exact: true }).click();
+      await clickViewTool(page, 'Wardrobe');
       assert.equal(await dialog.getByRole('button', { name: /^Lantern keeper$/ })
         .getAttribute('aria-pressed'), 'true');
       await dialog.getByRole('button', { name: /^Plague doctor$/ }).click();
@@ -82,14 +83,14 @@ try {
       await dialog.getByRole('button', { name: 'Outfit', exact: true }).click();
       await dialog.getByRole('button', { name: 'No mask', exact: true }).click();
       await dialog.press('Escape');
-      await page.getByRole('button', { name: 'Wardrobe', exact: true }).click();
+      await clickViewTool(page, 'Wardrobe');
       await dialog.getByRole('button', { name: 'Outfit', exact: true }).click();
       assert.equal(await dialog.getByRole('button', { name: 'Obsidian beak', exact: true })
         .getAttribute('aria-pressed'), 'true', 'Cancel restores the last Apply');
       await page.reload();
-      await page.getByRole('button', { name: 'Wardrobe', exact: true })
+      await page.getByRole('button', { name: 'View tools', exact: true })
         .waitFor({ timeout: 45000 });
-      await page.getByRole('button', { name: 'Wardrobe', exact: true }).click();
+      await clickViewTool(page, 'Wardrobe');
       await dialog.getByRole('button', { name: 'Saved looks', exact: true }).click();
       await dialog.getByText('Midnight rounds', { exact: true }).waitFor();
       assert.deepEqual(await files(page), original, 'Cosmetics never edit source files');
@@ -141,19 +142,18 @@ try {
       await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
       await dialog.getByText(/storage.*unavailable|could not.*save|cannot.*save/i).waitFor();
       await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
-      await small.getByRole('button', { name: 'Wardrobe', exact: true }).click();
+      await clickViewTool(small, 'Wardrobe');
       assert.equal(await dialog.getByRole('button', { name: /^Plague doctor$/ })
         .getAttribute('aria-pressed'), 'true');
       await dialog.press('Escape');
-      await small.waitForFunction(() => document.activeElement ===
-        document.querySelector('.manor-wardrobe-toggle'));
+      await small.getByRole('button', { name: 'Wardrobe', exact: true }).waitFor();
       assert.equal(await small.getByRole('button', { name: 'Wardrobe', exact: true })
         .evaluate(element => document.activeElement === element), true);
       await small.getByRole('button', { name: 'Call map', exact: true }).click();
       await small.getByRole('button', { name: 'Explore manor', exact: true }).click();
-      await small.getByRole('button', { name: 'Wardrobe', exact: true })
+      await small.getByRole('button', { name: 'View tools', exact: true })
         .waitFor({ timeout: 45000 });
-      await small.getByRole('button', { name: 'Wardrobe', exact: true }).click();
+      await clickViewTool(small, 'Wardrobe');
       assert.equal(await dialog.getByRole('button', { name: /^Plague doctor$/ })
         .getAttribute('aria-pressed'), 'true', 'Failed persistence survives view remount');
       await dialog.getByRole('button', { name: /^Lantern keeper$/ }).click();
@@ -167,9 +167,9 @@ try {
       await small.getByRole('alert').filter({ hasText: 'The 3D manor could not open.' }).waitFor();
       await small.screenshot({ path: path.join(output, 'recovery.png') });
       await small.getByRole('button', { name: 'Try again', exact: true }).click();
-      await small.getByRole('button', { name: 'Wardrobe', exact: true })
+      await small.getByRole('button', { name: 'View tools', exact: true })
         .waitFor({ timeout: 45000 });
-      await small.getByRole('button', { name: 'Wardrobe', exact: true }).click();
+      await clickViewTool(small, 'Wardrobe');
       assert.equal(await dialog.getByRole('button', { name: /^Plague doctor$/ })
         .getAttribute('aria-pressed'), 'true', 'Recovery discards an unapplied draft');
       assert.equal(await dialog.getByRole('button', { name: 'Preview rest', exact: true })
@@ -180,7 +180,7 @@ try {
       await manor.getByRole('button', { name: 'Play trace', exact: true }).click();
       await small.waitForFunction(() =>
         Number(document.querySelector('.manor-viewport')?.dataset.shownStep) > 0);
-      await manor.getByRole('button', { name: 'Wardrobe', exact: true }).click();
+      await clickViewTool(manor, 'Wardrobe');
       const step = await small.locator('.manor-viewport').getAttribute('data-shown-step');
       await small.waitForTimeout(300);
       assert.equal(await small.locator('.manor-viewport').getAttribute('data-shown-step'), step);

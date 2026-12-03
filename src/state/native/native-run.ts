@@ -257,12 +257,3 @@ export function applyNativeResult(
   };
 }
 
-// True when the open file should run on the bridge: a C file the TS interpreter rejected,
-// or one whose current run already came from the bridge.
-export function wantsNative(state: WorkspaceState): boolean {
-  if (!state.native.available) return false;
-  const file = state.files.find((f) => f.id === state.openFileId);
-  if (file === undefined || file.kind !== 'c') return false;
-  return state.session?.native === true || (state.session === null && state.sourceError !== null);
-}
-

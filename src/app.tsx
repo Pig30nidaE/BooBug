@@ -58,6 +58,7 @@ import {
 } from './state/manor-cue.ts';
 import { actions, store } from './state/app-store.ts';
 import { describeExecutionBeat } from './state/manor-execution.ts';
+import { debugSourceLines, frameDebugInstruction, nextDebugInstruction } from './state/manor-debug.ts';
 import { manorPresentation, orderProjectRooms, projectRoomPurposes } from './state/manor-rooms.ts';
 import type { ExecutionBeat } from './state/manor-execution.ts';
 import { changedLines, frameLine } from './state/changed-lines.ts';
@@ -561,13 +562,12 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const [lastRewindMs, setLastRewindMs] = useState<number | null>(null);
   const [bench, setBench] = useState<RewindBench | null>(null);
   const [zoomIndex, setZoomIndex] = useState(ZOOM_STEPS.indexOf(1));
-  const [hover, setHover] = useState<string | null>(null);
   // Last step cue. Only the removed 2.5D call map drew it; the debug handlers still set it.
   const [, setCue] = useState<ManorCue | null>(null);
   const [execution, setExecution] = useState<{
     snapshot: Snapshot;
     beat: ExecutionBeat | null;
-    selection: { kind: 'history' } | { kind: 'advance'; steps: number };
+    selection: { kind: 'history' } | { kind: 'advance'; steps: number; animate: boolean };
   } | null>(null);
   const [animating, setAnimating] = useState(false);
   const [playbackRate, setPlaybackRate] = useState<PlaybackRate>(1);
@@ -720,13 +720,17 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const manorMode = tracing ? 'night' : 'day';
   const atBreakpoint = isDebug && !dirty && nextLine !== null && state.breakpoints.has(nextLine);
   const watchValue = watchedValue(current, watch);
+  const consumedJump = useRef<number | undefined>(undefined);
   const jumpTo = useMemo(
     () =>
-      state.cursor.request === undefined
+      state.cursor.request === undefined || state.cursor.request === consumedJump.current
         ? null
         : { line: state.cursor.line, request: state.cursor.request },
-    [state.cursor.line, state.cursor.request],
+    [state.cursor.line, state.cursor.request, layout.code],
   );
+  useEffect(() => {
+    if (layout.code) consumedJump.current = state.cursor.request;
+  }, [layout.code, state.cursor.request]);
 
 
   const onDrawn = useCallback(() => {
@@ -744,18 +748,32 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   frameRef.current = frame;
   const focusPanels = useRef<PanelName[]>([]);
   const [gameFocused, setGameFocused] = useState(false);
-  const focusGame = () => {
+  const focusGame = useCallback(() => {
     const { layout, onToggle } = frameRef.current;
     if (gameFocused) {
       for (const name of focusPanels.current) if (!layout[name]) onToggle(name);
       focusPanels.current = [];
     } else {
-      focusPanels.current = (['code', 'inspector', 'timeline', 'files'] as PanelName[])
+      focusPanels.current = (['code', 'inspector', 'timeline', 'files', 'console'] as PanelName[])
         .filter(name => layout[name]);
       for (const name of focusPanels.current) onToggle(name);
     }
     setGameFocused(!gameFocused);
-  };
+  }, [gameFocused]);
+  const wasDebug = useRef(false);
+  const focusedForDebug = useRef(false);
+  useEffect(() => {
+    const entering = isDebug && !wasDebug.current;
+    const leaving = !isDebug && wasDebug.current;
+    wasDebug.current = isDebug;
+    if (entering && !gameFocused) {
+      focusedForDebug.current = true;
+      focusGame();
+    } else if (leaving && focusedForDebug.current) {
+      focusedForDebug.current = false;
+      if (gameFocused) focusGame();
+    }
+  }, [isDebug, gameFocused, focusGame]);
   const showPanel = useCallback((name: PanelName) => {
     const { layout: now, onToggle } = frameRef.current;
     if (!now[name]) onToggle(name);
@@ -918,6 +936,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
         showPanel('code');
         return;
       }
+      if (path !== undefined) return;
       const sym = symbolByRoom(projectRef.current, fn);
       if (sym !== null) {
         if (sym.fileId !== s.openFileId) actions.openFile(sym.fileId);
@@ -932,13 +951,6 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
         s.session?.program.functions.find((f) => f.name === fn)?.line;
       if (target !== undefined) actions.setCursor(target, null, true);
       showPanel('code');
-    },
-    [showPanel],
-  );
-  const onManorInspect = useCallback(
-    (value: string) => {
-      setHover(value);
-      showPanel('inspector');
     },
     [showPanel],
   );
@@ -961,7 +973,12 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
       ? { ...previous, room: fn, name }
       : { fileId: selected.id, room: fn, name, baseline: accepted });
   }, []);
-  const onManorExplore = useCallback(() => setAnimating(false), []);
+  const onManorExplore = useCallback(() => {
+    setAnimating(false);
+    if (store.getState().mode === 'debug') actions.setDebugView('explore');
+  }, []);
+  const onManorFollow = useCallback(() => actions.setDebugView('play'), []);
+  const onManorPause = useCallback(() => setAnimating(false), []);
   const codingVisible = coding !== null &&
     (coding.fileId === file.id || file.copyOfId === coding.fileId);
   useEffect(() => {
@@ -977,28 +994,42 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const visibleBeat = visibleExecution?.beat ?? null;
   const presented = useMemo(() => manorPresentation(world.project, current, visibleBeat),
     [world.project, current, visibleBeat]);
-  const recordedSource = useMemo(() => session?.source.split('\n'), [session?.source]);
-  const sourcePreview = visibleBeat?.kind === 'line' && visibleBeat.line !== null &&
-    (visibleBeat.file === undefined || visibleBeat.file === session?.log[0]?.file)
-    ? recordedSource?.[visibleBeat.line - 1]?.trim() : undefined;
+  const recordedSources = useMemo(() => debugSourceLines(
+    session?.source ?? '', session?.sourceFiles, session?.log[0]?.file,
+  ), [session?.source, session?.sourceFiles, session?.log[0]?.file]);
+  const sourcePreview = visibleBeat && visibleBeat.line !== null
+    ? recordedSources.get(visibleBeat.file ?? '')?.[visibleBeat.line - 1]?.trim() : undefined;
+  const nextInstruction = useMemo(() => running && !dirty && !compiling && session
+    ? nextDebugInstruction(current, session.program, recordedSources) : null,
+  [running, dirty, compiling, session?.program, current, recordedSources]);
+  const frameSource = useCallback((snapshot: Snapshot, index: number) => session
+    ? frameDebugInstruction(snapshot, session.program, recordedSources, index, session.native === true)
+    : null, [session?.program, session?.native, recordedSources]);
+  const stepBlockedReason = compiling ? 'Preparing the debug trace…'
+    : dirty ? 'Source changed. Use Resume with edits or restart debugging.' : undefined;
 
-  function captureBeat(before: Snapshot, after: Session | null, atBreakpoint = stoppedAtBreakpoint(after)): void {
+  function captureBeat(
+    before: Snapshot, after: Session | null, animate = false,
+    atBreakpoint = stoppedAtBreakpoint(after),
+  ): void {
     if (after === null || after.selected === 0 || after.log[after.selected] === before) return;
     const next = after.log[after.selected];
     const beat = describeExecutionBeat(after.log[after.selected - 1], next, after.program, atBreakpoint);
     setExecution({
       snapshot: next,
       beat,
-      selection: { kind: 'advance', steps: next.step - before.step },
+      selection: { kind: 'advance', steps: next.step - before.step, animate },
     });
   }
 
   function rewindTo(step: number): void {
+    if (!isDebug || dirty || compiling || session === null || step < 0 || step >= session.log.length) return;
+    actions.setDebugView('play');
     setAnimating(false);
     setCue(null);
     rewindStart.current = performance.now();
     actions.select(step);
-    const after = store.getState().session;
+    const after = activeDebugSession(store.getState());
     if (after === null) return;
     const snapshot = after.log[after.selected];
     const before = after.log[after.selected - 1];
@@ -1010,12 +1041,12 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     return after !== null && !dirty && atWorkspaceBreakpoint(store.getState(), after);
   }
 
-  function stepWithCue(runAction: () => void): void {
+  function stepWithCue(runAction: () => void, animate = false): void {
     const before = current;
     runAction();
-    const after = store.getState().session;
+    const after = activeDebugSession(store.getState());
     if (after === null) return;
-    captureBeat(before, after);
+    captureBeat(before, after, animate);
     setCue(
       stoppedAtBreakpoint(after)
         ? { kind: 'breakpoint' }
@@ -1039,12 +1070,12 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     if (!playsTrace) return true;
     if (manorHandle.current === null || manorHandle.current.isPresenting()) return false;
     if (atLiveTail) {
-      if (!liveCommandBusy.current) void runLiveCommand({ kind: 'step', mode: 'in' }, 'play');
+      if (!liveCommandBusy.current) void runLiveCommand({ kind: 'step', mode: 'in' }, 'play', true);
       return true;
     }
     const before = current;
-    stepWithCue(actions.stepIn);
-    const after = store.getState().session;
+    stepWithCue(actions.stepIn, true);
+    const after = activeDebugSession(store.getState());
     if (after === null || after.log[after.selected] === before ||
         stoppedAtBreakpoint(after) || after.log[after.selected].status !== 'running') {
       setAnimating(false);
@@ -1076,7 +1107,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     actions.stepIn();
     const after = store.getState().session;
     if (after === null) return;
-    captureBeat(before, after, false);
+    captureBeat(before, after, true, false);
   });
   useEffect(() => {
     if (!flowPlaying) return;
@@ -1130,6 +1161,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   };
 
   function onStep(): void {
+    if (!running || dirty || compiling) return;
+    actions.setDebugView('play');
     setAnimating(false);
     if (atLiveTail) {
       void runLiveCommand({ kind: 'step', mode: 'over' }, 'step over');
@@ -1139,6 +1172,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   }
 
   function onStepIn(): void {
+    if (!running || dirty || compiling) return;
+    actions.setDebugView('play');
     setAnimating(false);
     if (atLiveTail) {
       void runLiveCommand({ kind: 'step', mode: 'in' }, 'step in');
@@ -1148,6 +1183,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   }
 
   function onNextChange(): void {
+    if (!running || dirty || compiling) return;
+    actions.setDebugView('play');
     setAnimating(false);
     if (atLiveTail) {
       void nextLiveChange();
@@ -1159,6 +1196,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   }
 
   function onStepOut(): void {
+    if (!running || dirty || compiling) return;
+    actions.setDebugView('play');
     setAnimating(false);
     if (atLiveTail) {
       void runLiveCommand({ kind: 'step', mode: 'out' }, 'step out');
@@ -1168,6 +1207,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   }
 
   function onRun(): void {
+    if (!running || dirty || compiling) return;
+    actions.setDebugView('play');
     setAnimating(false);
     if (atLiveTail) {
       void runLiveCommand({ kind: 'step', mode: 'continue' }, 'continue');
@@ -1180,6 +1221,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   }
 
   function onRunToEnd(): void {
+    if (!running || dirty || compiling) return;
+    actions.setDebugView('play');
     setAnimating(false);
     if (atLiveTail) {
       void runLiveCommand({ kind: 'breakpoints', breakpoints: {} }, 'clear breakpoints').then(() =>
@@ -1188,7 +1231,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
       return;
     }
     actions.runToEnd();
-    captureBeat(current, store.getState().session);
+    captureBeat(current, activeDebugSession(store.getState()));
     setCue(null);
   }
 
@@ -1381,7 +1424,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   );
 
   const runLiveCommand = useCallback(
-    async (cmd: LiveCommand, label: string): Promise<Session | null> => {
+    async (cmd: LiveCommand, label: string, animate = false): Promise<Session | null> => {
       if (liveCommandBusy.current || liveRequestBusy.current) return null;
       const initial = store.getState();
       if (hasUnappliedEdits(initial, activeDebugSession(initial))) {
@@ -1409,7 +1452,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
             source.fileId === curSession.entryFileId)?.path ?? projectPath(entry);
           updated = appendLiveSteps({ ...curSession, selected: tail }, recordedPath, res.steps, res.end);
           actions.replaceSession(updated, entry.id);
-          captureBeat(curSession.log[tail], updated);
+          captureBeat(curSession.log[tail], updated, animate);
         }
         if (res.reply) actions.appendConsoleLine(res.reply);
         if (res.end !== null) {
@@ -1483,14 +1526,17 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   // START DEBUG after a flow stop with unchanged code debugs from the stopped step; otherwise
   // it starts over as before.
   const onStartDebugHere = useCallback(() => {
-    const step = reenterStepFor(store.getState());
-    if (step === null) {
+    const s = store.getState();
+    const step = reenterStepFor(s);
+    if (step === null || hasUnappliedEdits(s, s.session)) {
       onStartDebug();
       return;
     }
     actions.appendConsoleLine(`Debugging from step ${step} where the flow stopped.`);
-    void onReenter(step);
-  }, [onStartDebug, onReenter]);
+    // A call and its return can produce two observations of the same source line
+    // without hitting a line breakpoint twice. Replay to the recorded step instead.
+    void startLiveAt({ targetStep: step });
+  }, [onStartDebug, startLiveAt]);
 
   const onConsoleCommand = useCallback(
     (raw: string) => {
@@ -1573,8 +1619,9 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   }, []);
 
   const run: RunControls = {
-    running,
-    canStepBack: session !== null && session.selected > 0,
+    running: running && !dirty && !compiling,
+    sceneTransport: true,
+    canStepBack: !dirty && !compiling && session !== null && session.selected > 0,
     dirty,
     debugView: state.debugView,
     // With breakpoints, RUN stops at the next one (Continue).
@@ -1637,7 +1684,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                 <span className="chip">
                   {!tracing
                     ? `${project.name} · ${rooms.length} room(s)`
-                    : `${current.status === 'terminated' ? 'exit' : `${topFn}()`} · line ${highlightLine ?? '—'}`}
+                    : current.status === 'terminated' ? 'Execution finished'
+                      : `${current.status === 'error' ? 'Stopped' : 'Next'}: ${topFn}() · line ${highlightLine ?? '—'}`}
                 </span>
               </div>
               <div className="group">
@@ -1694,21 +1742,34 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   snapshot={presented.snapshot}
                   activeLine={tracing ? highlightLine : null}
                   execution={presented.beat}
+                  nextInstruction={nextInstruction}
+                  stepBlockedReason={stepBlockedReason}
                   sourcePreview={sourcePreview}
+                  sourceName={state.files.find(item => item.id === state.debugFileId)?.name}
                   progress={tracing && session !== null ? {
+                    canStepBack: isDebug && session.selected > 0 && !dirty && !compiling,
                     atBreakpoint,
                     reviewing: visibleExecution?.selection.kind === 'history',
                     advancedBy: visibleExecution?.selection.kind === 'advance'
                       ? visibleExecution.selection.steps : 0,
                     total: session.native || !running ? session.log.length - 1 : null,
                     nextLine,
-                    onStep: onStepIn,
+                    onStepIn,
+                    onStepOver: onStep,
+                    onStepOut,
+                    onContinue: onRun,
+                    continueLabel: hasBreakpoints ? 'Continue' : 'Run to end',
                     onNextChange,
                     onBack: () => rewindTo(session.selected - 1),
                   } : null}
                   canAnimate={canAnimate}
                   animating={isFlow ? flowPlaying : playsTrace}
-                  onToggleAnimation={() => setAnimating(value => !value)}
+                  animateTransition={visibleExecution?.selection.kind === 'advance' && visibleExecution.selection.animate}
+                  onToggleAnimation={() => {
+                    if (!canAnimate) return;
+                    actions.setDebugView('play');
+                    setAnimating(value => !value);
+                  }}
                   playbackRate={playbackRate}
                   onPlaybackRate={setPlaybackRate}
                   executionMode={liveId ? 'Live LLDB' : session?.native ? 'Recorded C' : 'C · clang'}
@@ -1718,6 +1779,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   cursorRoom={isFlow || isDebug && state.debugView === 'play' ? null : cursorRoom}
                   cursorLine={isFlow || isDebug && state.debugView === 'play' ? null : state.cursor.line}
                   followExecution={isFlow || isDebug && state.debugView === 'play'}
+                  frameSource={frameSource}
+                  firstPerson={isDebug}
                   flow={isFlow}
                   flowStepMs={flowStepMs}
                   onDrawn={onDrawn}
@@ -1726,12 +1789,13 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   onEdit={onManorEdit}
                   onDismissEdit={() => setCoding(null)}
                   onExplore={onManorExplore}
+                  onFollow={onManorFollow}
+                  onPause={onManorPause}
                   onLocate={onManorLocate}
                   onMutateCode={isFlow ? undefined : onManorMutateCode}
                   onAim={setAim}
                   onUndoCode={canUndo ? onManorUndo : undefined}
                   onRedoCode={canRedo ? onManorRedo : undefined}
-                  onInspect={onManorInspect}
                 />
               {codingVisible && coding && <CodingWorkbench
                 key={coding.fileId + ':' + coding.room}
@@ -1817,7 +1881,6 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   snapshot={current}
                   nextLine={nextLine}
                   frameLines={frameLines}
-                  hover={hover}
                   watch={watch}
                   watchValue={watchValue}
                   onWatch={(name) =>

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { clickViewTool, openViewTools } from './manor-browser-tools.mjs';
 const outputRoot = process.env.BOOBUG_OUTPUT_DIR ?? process.env.KIROCREW_SCRATCH;
 if (!outputRoot) throw new Error('Set BOOBUG_OUTPUT_DIR to a writable output directory.');
 const output = path.resolve(outputRoot, 'manor-coding-loop');
@@ -37,7 +38,7 @@ try {
   };
   try {
     await page.goto(process.env.BOOBUG_URL ?? 'http://127.0.0.1:5191/');
-    await manor.getByRole('button', { name: 'Edit room', exact: true }).waitFor({ timeout: 45000 });
+    await manor.getByRole('button', { name: 'View tools', exact: true }).waitFor({ timeout: 45000 });
     await page.evaluate(async source => {
       window.codingTestModule = performance.getEntriesByType('resource')
         .filter(entry => /\/src\/state\/app-store\.ts(?:\?|$)/.test(entry.name)).at(-1).name;
@@ -45,8 +46,7 @@ try {
       await whenRestored;
       actions.createFile(); actions.editOpenFile(source); actions.startDebug();
     }, source);
-    await page.getByRole('button', { name: 'Focus game', exact: true }).click();
-    await manor.getByRole('button', { name: 'Edit room', exact: true }).click();
+    await clickViewTool(manor, 'Edit room');
     await workbench.getByRole('spinbutton', { name: 'input initial value', exact: true }).fill('4');
     assert.match(await workbench.innerText(), /Draft changes/);
     assert.match((await state()).text, /input = 4/);
@@ -80,6 +80,7 @@ try {
     assert.equal((await state()).text, accepted.source);
     await page.screenshot({ path: path.join(output, 'workbench.png') });
     await workbench.getByRole('button', { name: 'Close workbench', exact: true }).click();
+    await openViewTools(manor);
     await manor.getByRole('combobox', { name: 'Playback speed', exact: true }).selectOption('4');
     await manor.getByRole('button', { name: 'Next change', exact: true }).click();
     await settled();
@@ -90,7 +91,7 @@ try {
     assert.equal((await state()).text, accepted.source);
     console.log('PASS invalid source preserves trace; rewind keeps source; speed and next change');
     await page.setViewportSize({ width: 900, height: 720 });
-    await manor.getByRole('button', { name: 'Edit room', exact: true }).click();
+    await clickViewTool(manor, 'Edit room');
     const box = await workbench.boundingBox();
     assert.ok(box.x >= 0 && box.x + box.width <= 900 && box.y + box.height <= 720);
     await page.screenshot({ path: path.join(output, 'narrow.png') });
@@ -112,7 +113,7 @@ try {
       await actions.runNative();
     });
     assert.equal((await state()).recorded, true, 'Real native bridge recorded the C file');
-    await manor.getByRole('button', { name: 'Edit room', exact: true }).click();
+    await clickViewTool(manor, 'Edit room');
     await workbench.getByText('This source needs direct code editing.', { exact: true }).waitFor();
     await editCode('int main(void) {\n  int input = 4;\n  return input;\n}\n');
     await workbench.getByRole('button', { name: 'Apply and run again', exact: true }).click();
@@ -135,6 +136,7 @@ try {
     await page.keyboard.press('w');
     await manor.getByRole('button', { name: 'Play trace', exact: true }).waitFor();
     await page.waitForFunction(() => document.querySelector('.manor-viewport')?.dataset.presentation === 'paused');
+    await clickViewTool(manor, 'Minimap');
     const coordinates = await manor.locator('.minimap-player, .minimap-guide').evaluateAll(elements =>
       elements.map(element => {
         const point = element.getAttribute('transform')?.match(/translate\(([-\d.]+)[ ,]+([-\d.]+)\)/);
@@ -147,12 +149,12 @@ try {
     await page.screenshot({ path: path.join(output, 'takeover.png') });
     console.log('PASS manual takeover pauses trace at the viewed position');
 
-    await manor.getByRole('button', { name: 'Edit room', exact: true }).click();
+    await clickViewTool(manor, 'Edit room');
     await editCode('int broken(');
-    await manor.getByRole('button', { name: 'Floor plan', exact: true }).click();
+    await clickViewTool(manor, 'Floor plan');
     assert.match(await manor.locator('.manor-floor-plan').innerText(), /3 \/ 3 rooms/);
     await manor.getByRole('button', { name: 'Close floor plan', exact: true }).click();
-    await manor.getByRole('button', { name: 'Edit room', exact: true }).click();
+    await clickViewTool(manor, 'Edit room');
     assert.equal(await workbench.getByRole('button', { name: 'Apply changes', exact: true }).isEnabled(), true);
     await workbench.getByRole('button', { name: 'Discard draft', exact: true }).click();
     await workbench.getByRole('button', { name: 'Close workbench', exact: true }).click();
@@ -169,9 +171,9 @@ try {
       actions.select(at);
     }, await readFile('examples/native/readable-memory.c', 'utf8'));
     await settled();
-    await manor.getByRole('button', { name: 'Show execution details', exact: true }).click();
-    await manor.getByText('All recorded values', { exact: true }).click();
-    await manor.getByRole('button', { name: 'Hide execution details', exact: true }).click();
+    await manor.getByRole('button', { name: 'Inspect values', exact: true }).click();
+    assert.match(await manor.getByRole('region', { name: 'Frame values', exact: true }).innerText(), /Recorded members/);
+    await manor.getByRole('button', { name: 'Close execution details', exact: true }).click();
     await page.getByRole('button', { name: 'Code panel · hide', exact: true }).click();
     await page.screenshot({ path: path.join(output, 'native-array.png') });
     console.log('PASS actual native array and allocated memory rendering');
@@ -188,7 +190,7 @@ try {
       await actions.runNative();
       actions.openFile(`folder:${id}/helper.c`);
     });
-    await manor.getByRole('button', { name: 'Edit room', exact: true }).click();
+    await clickViewTool(manor, 'Edit room');
     // Select the helper source explicitly using its existing tab.
     await page.evaluate(async () => {
       const { actions, store } = await import(window.codingTestModule);
@@ -196,10 +198,11 @@ try {
       actions.openFile(helper.id);
     });
     await workbench.getByRole('button', { name: 'Close workbench', exact: true }).click().catch(() => {});
-    await manor.getByRole('button', { name: 'Floor plan', exact: true }).click();
+    await clickViewTool(manor, 'Floor plan');
     await manor.getByRole('button', { name: 'Walk to helper()', exact: true }).click();
-    await page.waitForFunction(() => document.querySelector('.manor-location strong')?.textContent === 'helper()');
-    await manor.getByRole('button', { name: 'Edit room', exact: true }).click();
+    await clickViewTool(manor, 'Minimap');
+    await page.waitForFunction(() => document.querySelector('.minimap-location')?.textContent === 'helper()');
+    await clickViewTool(manor, 'Edit room');
     await editCode('int helper(void) {\n  int value = 4;\n  return value;\n}\n');
     await workbench.getByRole('button', { name: 'Apply and run again', exact: true }).click();
     await workbench.getByText('No draft changes', { exact: true }).waitFor({ timeout: 60000 });
@@ -215,7 +218,7 @@ try {
       actions.createFile();
       actions.editOpenFile('int main() {\n  int value = 99;\n  return value;\n}\n');
     });
-    await manor.getByRole('button', { name: 'Edit room', exact: true }).click();
+    await clickViewTool(manor, 'Edit room');
     assert.match((await state()).text, /int helper\(void\)/);
     await workbench.getByRole('button', { name: 'Close workbench', exact: true }).click();
     console.log('PASS helper edit/apply preserves entry trace and enables playback');
@@ -227,9 +230,9 @@ try {
     await fallback.route('**/assets/manor-3d/halloween/pumpkin_orange_jackolantern.glb', route => route.abort());
     await fallback.route('**/assets/manor-3d/ual2.glb', route => route.abort());
     await fallback.goto(process.env.BOOBUG_URL ?? 'http://127.0.0.1:5191/');
-    await fallback.getByRole('button', { name: 'Edit room', exact: true }).waitFor({ timeout: 45000 });
+    await fallback.getByRole('button', { name: 'View tools', exact: true }).waitFor({ timeout: 45000 });
     await fallback.getByText('2 decorations replaced', { exact: true }).waitFor();
-    await fallback.getByRole('button', { name: 'Edit room', exact: true }).click();
+    await clickViewTool(fallback, 'Edit room');
     await fallback.getByRole('region', { name: 'Coding workbench', exact: true }).waitFor();
     await fallback.getByRole('button', { name: 'Close workbench', exact: true }).click();
     await fallback.evaluate(async source => {
@@ -239,7 +242,9 @@ try {
       await whenRestored;
       actions.createFile(); actions.editOpenFile(source); actions.startDebug();
     }, await readFile('examples/interp/readable-flow.c', 'utf8'));
+    await openViewTools(fallback);
     await fallback.getByRole('combobox', { name: 'Playback speed', exact: true }).selectOption('4');
+    await fallback.getByRole('button', { name: 'View tools', exact: true }).click();
     await fallback.getByRole('button', { name: 'Play trace', exact: true }).click();
     await fallback.getByText('Returned 10', { exact: true }).waitFor({ timeout: 60000 });
     assert.deepEqual(fallbackErrors, []);
@@ -250,7 +255,7 @@ try {
     await retry.getByRole('button', { name: 'Try again', exact: true }).waitFor({ timeout: 45000 });
     await retry.unroute('**/assets/manor-3d/ual1.glb');
     await retry.getByRole('button', { name: 'Try again', exact: true }).click();
-    await retry.getByRole('button', { name: 'Edit room', exact: true }).waitFor({ timeout: 45000 });
+    await retry.getByRole('button', { name: 'View tools', exact: true }).waitFor({ timeout: 45000 });
     await retry.close();
     console.log('PASS decorative failure keeps coding available; essential failure can retry');
     assert.deepEqual(errors, []);

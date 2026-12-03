@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
+import { openViewTools } from './manor-browser-tools.mjs';
 const outputRoot = process.env.BOOBUG_OUTPUT_DIR ?? process.env.KIROCREW_SCRATCH;
 if (!outputRoot) throw new Error('Set BOOBUG_OUTPUT_DIR to a writable output directory.');
 const output = path.resolve(outputRoot, 'manor-coding-loop');
@@ -17,13 +18,13 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   try {
     await page.goto(process.env.BOOBUG_URL ?? 'http://127.0.0.1:5191/');
-    await page.getByRole('button', { name: 'Edit room', exact: true }).waitFor({ timeout: 45000 });
+    await page.getByRole('button', { name: 'View tools', exact: true }).waitFor({ timeout: 45000 });
     const chooser = page.waitForEvent('filechooser');
     await page.getByTitle('Open file…', { exact: true }).click();
     await (await chooser).setFiles(path.resolve('examples/interp/readable-flow.c'));
     await page.getByRole('button', { name: 'START DEBUG', exact: true }).click();
-    await page.getByRole('button', { name: 'Focus game', exact: true }).click();
     const manor = page.getByRole('region', { name: 'Haunted manor', exact: true });
+    await openViewTools(manor);
     await manor.getByRole('combobox', { name: 'Playback speed', exact: true }).selectOption('4');
     await manor.getByRole('button', { name: 'Edit room', exact: true }).click();
     const bench = page.getByRole('region', { name: 'Coding workbench', exact: true });

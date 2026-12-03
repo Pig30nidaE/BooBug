@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { parseProgram } from '../interp/parser.ts';
+import { runLog } from '../interp/interpreter.ts';
+import { describeExecutionBeat } from './manor-execution.ts';
 import {
   presentationPhase, PREPARE_SECONDS, APPLY_SECONDS, PRESENTATION_SECONDS,
-  PLAYBACK_RATES, traceDelta,
+  PLAYBACK_RATES, traceDelta, canAnimateTransition,
 } from './manor-presentation.ts';
 
 test('travel takes precedence, then preparation, application, result and completion', () => {
@@ -33,4 +36,19 @@ test('pause freezes trace time at every speed and large frame gaps stay bounded'
     assert.equal(traceDelta(1, rate, false), 0.065 * rate);
     assert.equal(traceDelta(-1, rate, false), 0);
   }
+});
+
+test('history, interrupted travel and skipped steps never invent continuous execution', () => {
+  const parsed = parseProgram('int main() {\n  int n = 1;\n  n = n + 1;\n  return n;\n}');
+  if (!parsed.ok) assert.fail(parsed.error.message);
+  const log = runLog(parsed.value);
+  const first = describeExecutionBeat(log[0], log[1], parsed.value);
+  const second = describeExecutionBeat(log[1], log[2], parsed.value);
+  assert.equal(canAnimateTransition(log[0], log[1], first, true), true);
+  assert.equal(canAnimateTransition(log[0], log[1], first, false), false);
+  assert.equal(canAnimateTransition(log[2], log[1], first, true), false);
+  assert.equal(canAnimateTransition(log[0], log[2], second, true), false);
+  assert.equal(canAnimateTransition(log[0], log[1], second, true), false);
+  assert.equal(canAnimateTransition(undefined, log[1], first, true), false);
+  assert.equal(canAnimateTransition(log[0], log[1], null, true), false);
 });

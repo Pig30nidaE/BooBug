@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { clickViewTool } from './manor-browser-tools.mjs';
 const { chromium } = await import(process.env.BOOBUG_PLAYWRIGHT ?? 'playwright');
 const root = process.cwd();
 const out = process.env.KIROCREW_SCRATCH;
@@ -30,7 +31,7 @@ const upload = async file => {
 };
 const start = async file => {
   await page.goto(base);
-  await page.getByRole('complementary', { name: 'Live minimap' }).waitFor({ timeout: 45000 });
+  await page.getByRole('button', { name: 'View tools', exact: true }).waitFor({ timeout: 45000 });
   await upload(file);
   await page.getByRole('button', { name: 'START DEBUG', exact: true }).click();
   await manor.getByRole('button', { name: 'Play trace', exact: true }).waitFor({ timeout: 60000 });
@@ -45,43 +46,45 @@ try {
   await manor.getByRole('button', { name: 'Pause trace', exact: true }).click();
   await waitPhase('paused');
   await page.waitForTimeout(120);
+  await clickViewTool(manor, 'Minimap');
   const position = await manor.locator('.minimap-guide').getAttribute('transform');
   await page.waitForTimeout(450);
   assert.equal(await manor.locator('.minimap-guide').getAttribute('transform'), position);
   assert.equal(await manor.locator('.manor-viewport').getAttribute('data-shown-step'), before);
   const heading = await manor.locator('.minimap-view').getAttribute('transform');
-  await manor.getByRole('button', { name: 'Rotate camera left', exact: true }).click();
+  await clickViewTool(manor, 'Rotate camera left');
+  await clickViewTool(manor, 'Minimap');
   await page.waitForTimeout(350);
   assert.notEqual(await manor.locator('.minimap-view').getAttribute('transform'), heading);
-  await manor.getByRole('button', { name: 'Reset manor camera', exact: true }).click();
+  await clickViewTool(manor, 'Reset manor camera');
+  await manor.getByRole('button', { name: 'View tools', exact: true }).click();
   await manor.getByRole('button', { name: 'Play trace', exact: true }).click();
-  await action.getByText('Memory allocated', { exact: true }).waitFor({ timeout: 60000 });
+  await manor.locator('.manor-action[data-event="allocate"]').waitFor({ timeout: 60000 });
   await waitPhase('result');
   await manor.getByRole('button', { name: 'Pause trace', exact: true }).click();
   await waitPhase('paused');
-  assert.match(await action.innerText(), /storage/);
   assert.match(await action.innerText(), /16 B reserved/);
+  await clickViewTool(manor, 'Show execution details');
+  assert.match(await manor.innerText(), /1 live · 16 B/);
+  await manor.getByRole('button', { name: 'Close execution details', exact: true }).click();
   await page.screenshot({ path: path.join(output, 'allocation-final.png') });
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.getByRole('button', { name: 'Restore panels', exact: true }).click();
   await page.waitForTimeout(250);
   const canvas = await manor.boundingBox();
-  for (const selector of ['.manor-action', '.manor-transport', '.manor-hud', '.manor-camera']) {
+  for (const selector of ['.manor-action', '.manor-transport', '.manor-stack', '.manor-tools']) {
     const box = await manor.locator(selector).boundingBox();
     assert.ok(box.x >= canvas.x && box.x + box.width <= canvas.x + canvas.width + 1, selector);
   }
-  const camera = await manor.locator('.manor-camera').boundingBox();
-  const transport = await manor.locator('.manor-transport').boundingBox();
-  assert.ok(camera.y + camera.height <= transport.y, 'camera stays above transport');
   await page.screenshot({ path: path.join(output, 'narrow-final.png') });
   await page.getByRole('button', { name: 'Focus game', exact: true }).click();
   await page.setViewportSize({ width: 1440, height: 900 });
   await manor.getByRole('button', { name: 'Play trace', exact: true }).click();
   await action.getByText('Returned 10', { exact: true }).waitFor({ timeout: 120000 });
   await waitPhase('ready');
-  await manor.getByRole('button', { name: 'Show execution details', exact: true }).click();
+  await clickViewTool(manor, 'Show execution details');
   assert.match(await manor.innerText(), /0 live · 0 B/);
-  await manor.getByRole('button', { name: 'Hide execution details', exact: true }).click();
+  await manor.getByRole('button', { name: 'Close execution details', exact: true }).click();
   await manor.getByRole('button', { name: 'Back one step', exact: true }).click();
   assert.equal(await action.getByText('Returned 10', { exact: true }).count(), 0);
   console.log('PASS interpreter: compound changes, continuous travel, pause, camera, narrow HUD, return and rewind');
@@ -92,14 +95,16 @@ try {
   if (await stop.count()) await stop.click();
   const source = Array.from({ length: 99 }, (_, i) => `int helper_${i}() {\n  return ${i};\n}\n`).join('') + 'int main() {\n  return helper_0();\n}';
   await upload({ name: 'hundred-rooms.c', mimeType: 'text/x-c', buffer: Buffer.from(source) });
-  await manor.getByRole('button', { name: 'Floor plan', exact: true }).click();
+  await clickViewTool(manor, 'Floor plan');
   await manor.getByRole('searchbox', { name: 'Find a function', exact: true }).fill('helper_98');
   await manor.getByRole('button', { name: 'Walk to helper_98()', exact: true }).waitFor();
   assert.match(await manor.locator('.manor-floor-plan').innerText(), /1 \/ 100 rooms/);
   await page.screenshot({ path: path.join(output, 'hundred-rooms.png') });
   await manor.getByRole('button', { name: 'Walk to helper_98()', exact: true }).click();
+  await clickViewTool(manor, 'Minimap');
   await manor.locator('.minimap-route').waitFor();
   await manor.getByRole('region', { name: '3D manor controls' }).press('Escape');
+  await clickViewTool(manor, 'Minimap');
   console.log('PASS 100-room full-name search, local-wing map and cancellable route');
   for (let i = 0; i < 4; i++) {
     await manor.getByRole('button', { name: 'Next wing', exact: true }).click();

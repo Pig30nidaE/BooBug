@@ -36,15 +36,35 @@ Click the manor to give it keyboard focus. Walk with WASD or the arrow keys,
 run with Shift, and use E to interact. A workbench opens its C function in
 the editor. Follow execution tracks the resident as calls enter and return.
 
-Drag to rotate and tilt the camera, or use the camera buttons. Scroll to zoom.
+Drag to rotate and tilt the camera. **View tools** contains the camera buttons,
+minimap, floor plan and wardrobe. Scroll to zoom.
 Q and R turn the camera, and F restores its angle without moving the explorer.
 Open **Floor plan** to see the connected wings and choose a room to walk to.
 Amber marks your room, and teal marks the running function. Esc cancels a route.
 
-In Debug mode, **Play trace** animates each C step and pauses at breakpoints.
-Locals light up the workbench, allocations lift a chest, and releases shrink
-the chest and change the gravestone. Click an execution cue to open its source.
-Try the built-in **manor-asset-tour.c** example to see these events.
+Debug mode enters first person and focuses the scene. **Restore panels** brings
+back the editor and other panels; stopping debug restores the previous layout.
+Use **Step in**, **Step over**, or **Step out** in the scene's debugger dock;
+manual steps apply immediately, even during playback. **Play trace** animates
+calls through doorways. The dock separates the last event and observed changes
+from the next code to execute. Changed values and heap blocks stay in view even
+when they were outside the displayed slots.
+**Pause scene / Resume scene** controls a step's presentation. **Skip animation**
+shows the selected step immediately without executing an additional step.
+The camera status identifies the viewed function and free exploration.
+**Focus execution** returns to the execution view without advancing or playing.
+Expand the call path and select a frame to inspect its accepted source and values,
+including recursive calls, without moving execution. **Inspect values** or clicking
+a value or heap object opens read-only inspection; source editing is a separate
+explicit action. Playback stops at breakpoints; walking manually pauses it and
+switches the global mode to exploration. Additional tools are in **View tools**.
+
+The manor uses original 3D materials, lighting and shadows in both edit and debug
+modes. Editing retains the orbit camera; the wardrobe keeps its 3D preview.
+Labels, source and controls remain readable text. Rewind restores the selected
+state without replaying movement; reduced motion omits travel between recorded
+steps.
+Try **manor-asset-tour.c** or **readable-flow.c** to see calls and memory events.
 
 The garden stairs lead to the heap graveyard. Inspect a grave to find its
 allocation line, size and state. Rewind restores the graves at the selected
