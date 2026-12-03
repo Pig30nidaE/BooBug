@@ -629,6 +629,129 @@ button:disabled {
   color: var(--line-strong);
   justify-content: center;
 }
+.kv .var-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.kv .var-toggle {
+  width: 14px;
+  color: var(--muted);
+}
+.kv .var-more {
+  color: var(--line-strong);
+  font-style: italic;
+}
+.kv .var-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text);
+}
+.kv .var-value > span {
+  color: inherit;
+}
+.kv .var-editing {
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+}
+.kv .var-edit {
+  color: var(--muted);
+}
+.kv .var-editor {
+  width: 12em;
+  font: inherit;
+  color: var(--text);
+  background: var(--lowest);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+.kv .var-editor[aria-busy='true'] {
+  opacity: 0.6;
+}
+.kv .var-error,
+.memory-editor .var-error {
+  margin: 2px 0 0;
+  color: var(--orange);
+  font-size: 10px;
+}
+.kv .heap-bytes {
+  display: block;
+  padding: 2px 0 6px 18px;
+}
+.kv .heap-bytes .heap-input {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 4px 0 0;
+  border-bottom: none;
+}
+.heap-grid {
+  border-collapse: collapse;
+  font-family: var(--mono);
+  font-size: 10px;
+}
+.heap-grid th {
+  padding: 0 6px 0 0;
+  color: var(--muted);
+  font-weight: normal;
+  text-align: right;
+}
+.heap-grid td {
+  padding: 0;
+}
+.kv .heap-grid .heap-byte {
+  display: inline-block;
+  min-width: 2.2ch;
+  padding: 0 2px;
+  border-radius: 3px;
+  color: var(--text);
+  text-align: center;
+}
+.kv .heap-grid button.heap-byte.on {
+  background: var(--line-strong);
+}
+.kv .heap-note {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+}
+.memory-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px;
+  font-size: 10px;
+}
+.memory-editor label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--muted);
+}
+.memory-editor .var-editor {
+  width: 10em;
+  font: inherit;
+  color: var(--text);
+  background: var(--lowest);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+.memory-editor[aria-busy='true'] .var-editor {
+  opacity: 0.6;
+}
+.memory-editor .memory-write {
+  padding: 1px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: var(--text);
+}
+.memory-editor .var-error {
+  flex-basis: 100%;
+}
 .tabs {
   display: flex;
   padding: 2px;

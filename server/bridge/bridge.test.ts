@@ -1,10 +1,24 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import { nativeSession } from '../../src/state/native/to-session.ts';
+import { DapClient } from './dap.ts';
 import { isTrustedRequest } from './plugin.ts';
 import { LiveLldbManager } from './live-session.ts';
-import { checkNative, objectSymbols, parseDiagnostics, pickObjects, runNative, toValue, tools } from './trace.ts';
+import { type DapVariable, fnName } from './observe.ts';
+import {
+  checkNative,
+  compileProject,
+  objectSymbols,
+  parseDiagnostics,
+  pickObjects,
+  runNative,
+  toValue,
+  tools,
+} from './trace.ts';
 
 const req = (headers: Record<string, string>) => ({ headers }) as unknown as IncomingMessage;
 
@@ -40,6 +54,11 @@ test('lldb values become numbers where they are integers', () => {
   assert.equal(toValue('0x10', 'int *').num, 16);
   assert.equal(toValue('1.5', 'double').num, null);
   assert.equal(toValue('{...}', 'struct Room').num, null);
+});
+
+test('lldb frame names lose their signature', () => {
+  assert.equal(fnName({ name: 'main(int, char **)' }), 'main');
+  assert.equal(fnName({ name: 'walk' }), 'walk');
 });
 
 const CODE = `#include <stdio.h>
@@ -192,6 +211,18 @@ test('LiveLldbManager supports targetStep re-entry, expr mutation, and thread ju
     if (!started.ok) return;
     assert.equal(started.steps.length, 2);
 
+    // setValue writes the local and returns one new step on the same line; no reply text.
+    const edited = await mgr.command(started.sessionId, {
+      kind: 'setValue', frame: 0, frames: 1, fn: 'main', path: 'x', value: '7',
+    });
+    assert.ok(edited.ok, JSON.stringify(edited));
+    if (edited.ok) {
+      assert.equal(edited.steps.length, 1);
+      assert.equal(edited.steps[0]?.frames.at(-1)?.line, 3);
+      assert.equal(edited.steps[0]?.frames.at(-1)?.vars.x?.num, 7);
+      assert.equal(edited.reply, undefined);
+    }
+
     // Mutate x = 42 via expr, then jump over `x = 2;` and `x = 99;` directly to `return x;` (line 5).
     const mutated = await mgr.command(started.sessionId, { kind: 'expr', expression: 'x = 42' });
     assert.ok(mutated.ok, JSON.stringify(mutated));
@@ -292,4 +323,86 @@ test('a recorded run reads the stdin given on launch', { timeout: 60_000 }, asyn
   if (!res.ok) return;
   assert.equal(res.steps.map((s) => s.output).join('').replace(/\r\n/g, '\n'), 'r=1 n=21\n');
   assert.equal(res.end.exitCode, 0);
+});
+
+// Task 3.6 of inspector-value-edit: what lldb-dap gives for the Writable_Range of a variable.
+// Result on lldb-2103 (Xcode lldb-dap, LLVM 21): `variables` carries `memoryReference` (the
+// variable's address) without asking for `supportsMemoryReferences`, and no size field, so the
+// size comes from `evaluate "sizeof(<path>)"` in the watch context. If this test starts failing
+// because the response changed, revisit how live-session.ts fills `varSlots`.
+test('lldb-dap variables carry an address, and sizeof gives the byte size', { timeout: 60_000 }, async (t) => {
+  const have = await tools();
+  if (have.clang === null || have.lldbDap === null) {
+    t.skip('clang or lldb-dap is not installed');
+    return;
+  }
+  const text = [
+    'struct Pair { int a; char b; };',
+    'int main(void) {',
+    '  int n = 7;',
+    "  char c = 'q';",
+    '  int *p = &n;',
+    "  struct Pair s = { 3, 'z' };",
+    '  int arr[4] = { 1, 2, 3, 4 };',
+    '  return n + c + *p + s.a + arr[2];',
+    '}',
+    '',
+  ].join('\n');
+  const work = await realpath(await mkdtemp(path.join(tmpdir(), 'boobug-slots-')));
+  const dap = new DapClient(have.lldbDap);
+  try {
+    const built = await compileProject({ main: { path: 'main.c', text }, files: [], stdin: '' }, work);
+    assert.ok(built.ok, JSON.stringify(built));
+    if (!built.ok) return;
+    // Same initialize arguments as the live session.
+    const initialized = dap.waitFor(['initialized']);
+    await dap.request('initialize', {
+      adapterID: 'lldb-dap', clientID: 'boobug', pathFormat: 'path',
+      linesStartAt1: true, columnsStartAt1: true, supportsRunInTerminalRequest: false,
+    });
+    const launch = dap.request('launch', { program: built.binary, cwd: work, stopOnEntry: false });
+    await initialized;
+    await dap.request('setBreakpoints', { source: { path: built.src }, breakpoints: [{ line: 8 }] });
+    const stopped = dap.waitFor(['stopped', 'exited', 'terminated']);
+    await dap.request('configurationDone');
+    await launch;
+    const stop = await stopped;
+    assert.equal(stop.event, 'stopped');
+    const threadId = Number(stop.body.threadId);
+    const { stackFrames } = await dap.request<{ stackFrames: { id: number; line: number }[] }>(
+      'stackTrace', { threadId, levels: 1 },
+    );
+    assert.equal(stackFrames[0]?.line, 8);
+    const frameId = stackFrames[0].id;
+    const { scopes } = await dap.request<{ scopes: { name: string; variablesReference: number }[] }>(
+      'scopes', { frameId },
+    );
+    const locals = scopes.find((s) => s.name === 'Locals');
+    assert.ok(locals !== undefined);
+    const { variables } = await dap.request<{ variables: (DapVariable & Record<string, unknown>)[] }>(
+      'variables', { variablesReference: locals.variablesReference },
+    );
+    const expected: Record<string, number> = { n: 4, c: 1, p: 8, s: 8, arr: 16 };
+    assert.deepEqual(variables.map((v) => v.name).sort(), Object.keys(expected).sort());
+    const evaluate = (expression: string) =>
+      dap.request<{ result: string }>('evaluate', { expression, frameId, context: 'watch' });
+    for (const v of variables) {
+      // The address is there; no field tells the size.
+      assert.match(String(v.memoryReference), /^0x[0-9a-f]+$/i, v.name);
+      assert.deepEqual(Object.keys(v).filter((k) => /size|bytes/i.test(k)), [], v.name);
+      const size = await evaluate(`sizeof(${v.name})`);
+      assert.equal(Number(size.result), expected[v.name], v.name);
+      // `&c` comes back as `0x... "q..."`: only the leading hex is the address.
+      const address = await evaluate(`&${v.name}`);
+      const hex = /^0x[0-9a-f]+/i.exec(address.result)?.[0];
+      assert.ok(hex !== undefined, address.result);
+      assert.equal(BigInt(hex), BigInt(String(v.memoryReference)), v.name);
+    }
+    // A path LLDB cannot size fails, so the bridge leaves it out of varSlots.
+    await assert.rejects(evaluate('sizeof(missing)'));
+  } finally {
+    await dap.request('disconnect', { terminateDebuggee: true }, 2000).catch(() => {});
+    dap.kill();
+    await rm(work, { recursive: true, force: true });
+  }
 });
