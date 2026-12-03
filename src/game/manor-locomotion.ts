@@ -29,10 +29,3 @@ export function steerFacing(current: number, target: number, dt: number) {
   const alignment = Math.max(0, (Math.cos(remaining) - 0.5) * 2);
   return { heading: current + turn, alignment };
 }
-
-export function crossedContact(gait: Gait, before: number, after: number): boolean {
-  if (before === after) return false;
-  return GAITS[gait].contacts.some(contact =>
-    after >= before ? before < contact && contact <= after : before < contact || contact <= after,
-  );
-}

@@ -31,6 +31,8 @@ test('executed C events identify their source and effects, including assignment 
   assert.equal(events[10]?.room, 'helper');
   assert.equal(events[10]?.detail, 'result = 3');
   assert.equal(events[11]?.title, 'Returned 3');
+  assert(events.every(event => event?.changes.every(change =>
+    change.after !== 'No longer observed')));
   assert.equal(describeExecutionBeat(log[2], log[1], parsed.value), null);
   assert.equal(describeExecutionBeat(log[0], log[2], parsed.value), null);
   assert.equal(describeExecutionBeat(log[0], log[1], parsed.value, true)?.breakpoint, true);
@@ -53,6 +55,47 @@ test('native snapshot changes use observed locals, output and heap events', () =
   ]);
   const fault = { ...base, step: 1, status: 'error', error: { line: 5, message: 'Division by zero' } } as const;
   assert.equal(describeExecutionBeat(base, fault, program)?.line, 5);
+});
+
+test('removed native observations report absence without inventing replacement values', () => {
+  const before: Snapshot = {
+    step: 0, status: 'running',
+    frames: [{ id: 'main:1', fn: 'main', vars: { count: 7 }, file: 'main.c',
+      cont: [], pending: null, values: {
+        count: { kind: 'scalar', type: 'int', text: '7' },
+        buffer: { kind: 'aggregate', type: 'int[2]', text: '[2]', children: {
+          '[0]': { kind: 'scalar', type: 'int', text: '3' },
+          '[1]': { kind: 'scalar', type: 'int', text: '9' },
+        } },
+      } }],
+    file: 'main.c', line: 4, stdout: '', heap: [], nextBlockId: 1,
+    returnValue: null, error: null,
+  };
+  const after: Snapshot = { ...before, step: 1, line: 5,
+    frames: [{ ...before.frames[0], vars: {}, values: {
+      buffer: { kind: 'aggregate', type: 'int[2]', text: '[2]', truncated: true, children: {
+        '[0]': { kind: 'scalar', type: 'int', text: '3' },
+      } },
+    } }],
+  };
+  const beat = describeExecutionBeat(before, after, { functions: [] });
+  assert.ok(beat);
+  assert.equal(beat.kind, 'write');
+  assert.equal(beat.title, 'Observed values changed');
+  assert.deepEqual(beat.changes.map(change => [change.name, change.before, change.after]), [
+    ['count', '7', 'No longer observed'],
+    ['buffer[1]', '9', 'No longer observed'],
+  ]);
+  for (const change of beat.changes) {
+    assert.equal(change.frameId, 'main:1');
+    assert.equal(change.room, 'main');
+    assert.equal(change.kind, 'value');
+    assert.equal(change.value, undefined);
+  }
+  const unrelated: Snapshot = { ...after,
+    frames: [{ ...after.frames[0], id: 'main:2', values: {} }],
+  };
+  assert.deepEqual(describeExecutionBeat(before, unrelated, { functions: [] })?.changes, []);
 });
 
 

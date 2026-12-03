@@ -33,6 +33,18 @@ export interface Program {
   functions: FunctionDef[];
 }
 
+export interface SourceLiteral {
+  readonly expression: Extract<Expr, { kind: 'num' }>;
+  readonly from: number;
+  readonly to: number;
+  readonly text: string;
+}
+
+export interface ParsedSource {
+  readonly program: Program;
+  readonly literals: readonly SourceLiteral[];
+}
+
 export interface SourceError {
   readonly file?: string;
   line: number;

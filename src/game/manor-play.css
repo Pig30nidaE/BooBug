@@ -1,3 +1,73 @@
+.manor-map-frame { position: relative; }
+.manor-play .manor-floor-plan { z-index: 7; }
+.workbench:has(.manor-play) { container-type: inline-size; }
+.upper:has(.manor-play) > .dock { max-width: calc(100% - 340px); }
+.manor-stage:has(.coding-workbench) > .inspector { display: none; }
+.manor-map-frame[data-coding='true'] .toasts { display: none; }
+.manor-map-frame[data-coding='true'] .manor-play .manor-action { visibility: hidden; }
+@container (max-width: 620px) {
+  .upper:has(.manor-play) { flex-direction: column; }
+  .upper:has(.manor-play) > .dock { width: 100% !important; max-width: none; flex: 0 0 40%; }
+  .upper:has(.manor-play) > .resize.x { display: none; }
+  .upper:has(.manor-play) > .stage { min-height: 240px; }
+}
+.coding-workbench {
+  position: absolute;
+  z-index: 8;
+  top: 12px;
+  right: 12px;
+  box-sizing: border-box;
+  width: min(340px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  padding: 16px;
+  color: #f4e1bf;
+  background: #242033;
+  border: 1px solid #c3a371;
+  border-radius: 4px;
+  box-shadow: 0 8px 32px #120d19aa;
+  font: 13px/1.45 system-ui, sans-serif;
+}
+.coding-workbench header { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.coding-workbench header span { color: #d0b68d; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+.coding-workbench h2 { margin: 3px 0; font: 24px/1.15 Georgia, serif; overflow-wrap: anywhere; }
+.coding-workbench button {
+  min-height: 32px; padding: 6px 9px; color: #f4e1bf; background: #393146;
+  border: 1px solid #8a7155; border-radius: 3px; cursor: pointer; font: inherit;
+}
+.coding-workbench button:disabled { opacity: .5; cursor: default; }
+.coding-workbench :is(button, input):focus-visible { outline: 2px solid #a6e6d9; outline-offset: 2px; }
+.workbench-intro { margin: 10px 0 14px; color: #d8c8b4; }
+.workbench-tools { display: grid; gap: 10px; }
+.workbench-control { display: grid; grid-template-columns: minmax(0, 1fr) 84px; gap: 6px; padding: 9px; background: #30293d; color: #f4e1bf; border: 1px solid #574758; }
+.workbench-control[data-selected='true'] { border-color: #a6e6d9; }
+.workbench-control label { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.workbench-control label span { font-size: 11px; color: #d0bda6; }
+.workbench-control input { box-sizing: border-box; width: 100%; min-height: 36px; padding: 5px; color: #f4e1bf; background: #1d192a; border: 1px solid #8a7155; font: inherit; }
+.workbench-source { grid-column: 1 / -1; justify-self: start; }
+.workbench-open-code { width: 100%; margin: 12px 0; }
+.workbench-preview { display: grid; gap: 8px; border-top: 1px solid #675368; padding-top: 10px; }
+.workbench-preview small { color: #d0bda6; }
+.workbench-diff { display: grid; gap: 2px; font: 11px/1.5 ui-monospace, monospace; }
+.workbench-diff > span { color: #d0bda6; }
+.workbench-diff :is(del, ins) { display: block; white-space: pre-wrap; overflow-wrap: anywhere; padding: 3px 5px; text-decoration: none; }
+.workbench-diff del { color: #ffd0c8; background: #4c2c36; }
+.workbench-diff del::before { content: '- '; }
+.workbench-diff ins { color: #c6f1dd; background: #243e3b; }
+.workbench-diff ins::before { content: '+ '; }
+.workbench-error { padding: 8px; color: #ffd0c8; background: #4c2c36; border: 1px solid #d89581; }
+.coding-workbench footer p { color: #d0bda6; font-size: 11px; }
+.coding-workbench footer > div { display: flex; justify-content: space-between; gap: 8px; }
+.coding-workbench .workbench-apply { color: #172d2b; background: #a6e6d9; border-color: #a6e6d9; }
+.manor-map-frame[data-coding='true'] :is(.manor-minimap, .manor-inspector) { visibility: hidden; }
+.manor-engine { color: #c3b7a7; font-size: 10px; }
+.manor-speed { display: flex; align-items: center; gap: 5px; color: #e9d8c2; font-size: 11px; }
+.manor-speed select { min-height: 32px; color: #f4e1bf; background: #30293d; border: 1px solid #8a7155; border-radius: 3px; }
+.manor-map-frame[data-coding='true'] .manor-action { max-width: calc(100% - 380px); }
+.manor-map-frame[data-coding='true']:has(.manor-play[data-compact='true']) .manor-action { visibility: hidden; }
+@media (max-width: 700px) {
+  .coding-workbench { top: 8px; right: 8px; width: min(340px, calc(100% - 16px)); max-height: calc(100% - 16px); padding: 12px; }
+}
 .manor-play {
   isolation: isolate;
   container-type: inline-size;
@@ -204,6 +274,17 @@
 }
 .manor-plot-pages { position: absolute; left: 18px; bottom: 60px; font-size: 11px; }
 .manor-loading { position: absolute; inset: 42% 0 auto; text-align: center; }
+.manor-loading[role='alert'] {
+  inset: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  color: #f4e1bf;
+  background: #211d30;
+}
 .manor-camera {
   position: absolute;
   bottom: 60px;
@@ -370,12 +451,14 @@
 
 /* One primary action, one optional detail surface, an unobstructed center. */
 .manor-action {
-  position: absolute; top: 10px; left: 12px; right: 12px; z-index: 3;
+  position: absolute; top: 10px; left: 12px; right: auto; z-index: 3;
+  width: min(470px, calc(100% - 24px));
   display: grid; gap: 5px; padding: 10px 14px;
   background: #171b27f2; color: #f3e5c9; border: 1px solid #697d7b;
   max-height: 30%; overflow: auto; box-sizing: border-box;
 }
 .manor-action-meta { display: flex; gap: 12px; align-items: center; font-size: 11px; color: #9bdfd2; }
+.manor-load-note { position: absolute; bottom: 150px; right: 12px; padding: 5px 8px; color: #f3e5c9; background: #171b27f2; font: 11px system-ui; }
 .manor-action-meta button { margin-left: auto; }
 .manor-action > strong { font: 600 17px/1.2 system-ui, sans-serif; }
 .manor-action > small { color: #d7c3a8; font-size: 11px; }
@@ -609,3 +692,29 @@
 
 /* The in-scene fault already offers the source link and recovery action. */
 .manor-map-frame:has(.manor-action-error) .toast[data-testid='error'] { display: none; }
+
+.manor-play[data-wardrobe='true'] > :is(.manor-heading, .manor-hud, .manor-minimap,
+  .manor-action, .manor-transport, .manor-camera, .manor-load-note,
+  .manor-offer, .manor-wardrobe-toggle) { visibility: hidden; }
+.manor-wardrobe-toggle {
+  position: absolute; top: 12px; right: 12px; z-index: 4;
+}
+.manor-play:has(.manor-action) .manor-wardrobe-toggle { top: 154px; }
+.manor-map-frame:has(.coding-workbench) .manor-wardrobe-toggle { visibility: hidden; }
+.manor-play:has(.manor-floor-plan) .manor-wardrobe-toggle { visibility: hidden; }
+.manor-stage:has(.manor-play[data-wardrobe='true']) > .inspector,
+.manor-map-frame:has(.manor-play[data-wardrobe='true']) .toast { visibility: hidden; }
+
+.manor-map-frame[data-coding='true'] :is(.manor-hotbar, .manor-composer) { visibility: hidden; }
+
+/* Editing and trace controls coexist in Debug Explore; keep each actionable. */
+.manor-play:has(.manor-transport) .manor-hotbar { bottom: 124px; }
+.manor-play:has(.manor-transport) .manor-composer { bottom: 184px; }
+.manor-hotbar { max-width: calc(100% - 16px); flex-wrap: wrap; justify-content: center; }
+.manor-play[data-compact='true']:has(.manor-transport) .manor-hotbar { bottom: 176px; }
+.manor-play[data-compact='true']:has(.manor-transport) .manor-composer { bottom: 250px; }
+.manor-play[data-compact='true']:has(.manor-hotbar) .manor-camera { bottom: 246px; }
+@container (max-width: 580px) {
+  .manor-play:has(.manor-transport) .manor-hotbar { bottom: 176px; }
+  .manor-play:has(.manor-transport) .manor-composer { bottom: 250px; }
+}

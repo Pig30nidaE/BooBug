@@ -47,6 +47,13 @@ is a paid listing with conflicting license information and is excluded.
 
 ## Rebuild the selection
 
+The wardrobe's plague-doctor costume, eight creature/mannequin bodies, vampire details,
+fitted garments and catalog portraits are original BooBug geometry and SVG code.
+They reuse the installed Quaternius skeleton and animation clips credited above.
+No additional downloaded model, image-generation service or paid asset is required.
+Authored sources are `src/game/{character-garments,nature-figures,crafted-figures,
+crafted-shapes,vampire-costume,plague-doctor-costume,character-wardrobe}.ts{,x}`.
+
 Save the six upstream ZIPs as `ual1.zip`, `ual2.zip`, `character.zip`,
 `dungeon.zip`, `halloween.zip` and `kenney.zip` in a local directory. From
 the repository root, run `python3 scripts/prepare-manor-assets.py <directory>`.

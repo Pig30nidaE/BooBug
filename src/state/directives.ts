@@ -1,6 +1,6 @@
 // Real C files have block comments and #include lines that the interpreter does not read.
 // Before parsing, both become blank: /* … */ turns into spaces (newlines kept) and #include /
-// #pragma lines into empty lines, so line numbers stay the same. The text the user sees and
+// #pragma lines into spaces, so line numbers and offsets stay the same. The text the user sees and
 // saves is not changed. Other directives (#define, #if) stay and fail to parse.
 // [ \t] and not \s: with the m flag, \s* would also eat the newlines of blank lines above and
 // shift every later line number.
@@ -48,5 +48,5 @@ export function blankBlockComments(source: string): string {
 }
 
 export function skipDirectives(source: string): string {
-  return blankBlockComments(source).replace(SKIPPED, '');
+  return blankBlockComments(source).replace(SKIPPED, text => ' '.repeat(text.length));
 }

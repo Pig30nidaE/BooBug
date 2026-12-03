@@ -195,6 +195,12 @@ export function describeExecutionBeat(
       add({ kind: 'value', room: frame.fn, frameId: frame.id ?? frame.fn + ':' + depth,
         name, before: old ? valueLabel(old) : undefined, after: valueLabel(value), value });
     }
+    for (const [name, old] of Object.entries(before)) {
+      if (Object.hasOwn(after, name)) continue;
+      // A missing observation does not prove a zero value or that its storage was released.
+      add({ kind: 'value', room: frame.fn, frameId: frame.id ?? frame.fn + ':' + depth,
+        name, before: valueLabel(old), after: 'No longer observed' });
+    }
   }
   if (next.frames.length > 0 && next.frames.length !== previous.frames.length) add({
     kind: next.frames.length > previous.frames.length ? 'call' : 'return',
