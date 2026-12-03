@@ -37,6 +37,7 @@ import { loadManorAssets, prop } from './manor-models.ts';
 import { ManorActor } from './manor-actor.ts';
 import { disposeModels } from './manor-resources.ts';
 import type { ManorAssets, ManorLoadProgress } from './manor-models.ts';
+import { MANOR_MOVE_KEYS } from './manor-keys.ts';
 
 import { ROOM_DOOR, stationForLine, type RoomPlan } from './room-plan.ts';
 import {
@@ -44,11 +45,7 @@ import {
 } from './code-patch.ts';
 import { frameValues, valueLabel } from '../state/manor-execution.ts';
 
-const KEYS = new Set<string>([
-  KEY_CODE.KeyW, KEY_CODE.KeyA, KEY_CODE.KeyS, KEY_CODE.KeyD,
-  KEY_CODE.ArrowUp, KEY_CODE.ArrowDown, KEY_CODE.ArrowLeft, KEY_CODE.ArrowRight,
-  KEY_CODE.ShiftLeft, KEY_CODE.ShiftRight,
-]);
+const KEYS = new Set<string>(MANOR_MOVE_KEYS);
 const PLOTS_PER_PAGE = 12;
 const MOTION = '(prefers-reduced-motion: reduce)';
 const MOON = new Color(0x201e35);

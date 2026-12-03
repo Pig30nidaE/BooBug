@@ -118,7 +118,27 @@ export type LiveCommand =
   | { readonly kind: 'until'; readonly line: number }
   | { readonly kind: 'return'; readonly value?: string }
   | { readonly kind: 'expr'; readonly expression: string }
-  | { readonly kind: 'breakpoints'; readonly breakpoints: Readonly<Record<string, readonly number[]>> };
+  | { readonly kind: 'breakpoints'; readonly breakpoints: Readonly<Record<string, readonly number[]>> }
+  // Change one local of one frame (Inspector value edit). frame counts from the bottom (main = 0);
+  // frames is the stack size the browser saw. path is "name", "name.field" or "name[index]".
+  | {
+      readonly kind: 'setValue';
+      readonly frame: number;
+      readonly frames: number;
+      readonly fn: string;
+      readonly path: string;
+      readonly value: string;
+    }
+  // Overwrite bytes at an address the Inspector showed (heap grid or address editor).
+  // address is "0x…" hex; bytes holds 1–32 values in 0–255. The bridge writes only inside one
+  // Writable_Range from its latest capture and never trusts the browser's address.
+  | { readonly kind: 'writeMemory'; readonly address: string; readonly bytes: readonly number[] };
+
+// A memory range the bridge computed from its latest capture and will allow writes inside (D7, D8).
+export interface WritableRange {
+  readonly address: string;
+  readonly size: number;
+}
 
 export interface LiveReenterTarget {
   readonly file: string;
