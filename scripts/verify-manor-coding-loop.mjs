@@ -44,7 +44,7 @@ try {
         .filter(entry => /\/src\/state\/app-store\.ts(?:\?|$)/.test(entry.name)).at(-1).name;
       const { actions, whenRestored } = await import(window.codingTestModule);
       await whenRestored;
-      actions.addFolder({ name: 'verify-project', access: 'readonly', notice: null,
+      actions.openProject({ name: 'verify-project', access: 'readonly', notice: null,
         entries: [{ path: 'main.c', text: source }] }, null); actions.startDebug();
     }, source);
     await clickViewTool(manor, 'Edit room');
@@ -109,7 +109,7 @@ try {
     await page.evaluate(async () => {
       const { actions } = await import(window.codingTestModule);
       actions.stopDebug();
-      actions.addFolder({ name: 'verify-project', access: 'readonly', notice: null,
+      actions.openProject({ name: 'verify-project', access: 'readonly', notice: null,
         entries: [{ path: 'main.c', text: 'int main(void) {\n  int input = 3;\n  return input;\n}\n' }] }, null);
       await actions.runNative();
     });
@@ -129,7 +129,7 @@ try {
     await workbench.getByRole('button', { name: 'Close workbench', exact: true }).click();
     await page.evaluate(async source => {
       const { actions } = await import(window.codingTestModule);
-      actions.stopDebug(); actions.addFolder({ name: 'verify-project', access: 'readonly', notice: null,
+      actions.stopDebug(); actions.openProject({ name: 'verify-project', access: 'readonly', notice: null,
         entries: [{ path: 'main.c', text: source }] }, null); actions.startDebug();
     }, await readFile('examples/interp/readable-flow.c', 'utf8'));
     await manor.getByRole('button', { name: 'Play trace', exact: true }).click();
@@ -164,7 +164,7 @@ try {
 
     await page.evaluate(async source => {
       const { actions, store } = await import(window.codingTestModule);
-      actions.stopDebug(); actions.addFolder({ name: 'verify-project', access: 'readonly', notice: null,
+      actions.stopDebug(); actions.openProject({ name: 'verify-project', access: 'readonly', notice: null,
         entries: [{ path: 'main.c', text: source }] }, null);
       await actions.runNative();
       const log = store.getState().session.log;
@@ -185,7 +185,7 @@ try {
     await page.evaluate(async () => {
       const { actions } = await import(window.codingTestModule);
       actions.stopDebug();
-      const id = actions.addFolder({ name: 'coding-project', access: 'readonly', notice: null,
+      const id = actions.openProject({ name: 'coding-project', access: 'readonly', notice: null,
         entries: [
           { path: 'main.c', text: 'int helper(void);\nint main(void) {\n  return helper();\n}\n' },
           { path: 'helper.c', text: 'int helper(void) {\n  int value = 2;\n  return value;\n}\n' },
@@ -218,7 +218,7 @@ try {
     assert.equal(await manor.getByRole('button', { name: 'Play trace', exact: true }).isEnabled(), true);
     await page.evaluate(async () => {
       const { actions } = await import(window.codingTestModule);
-      actions.addFolder({ name: 'verify-project', access: 'readonly', notice: null,
+      actions.openProject({ name: 'verify-project', access: 'readonly', notice: null,
         entries: [{ path: 'main.c', text: 'int main() {\n  int value = 99;\n  return value;\n}\n' }] }, null);
     });
     await clickViewTool(manor, 'Edit room');
@@ -243,7 +243,7 @@ try {
         .filter(entry => /\/src\/state\/app-store\.ts(?:\?|$)/.test(entry.name)).at(-1).name;
       const { actions, whenRestored } = await import(url);
       await whenRestored;
-      actions.addFolder({ name: 'verify-project', access: 'readonly', notice: null,
+      actions.openProject({ name: 'verify-project', access: 'readonly', notice: null,
         entries: [{ path: 'main.c', text: source }] }, null); actions.startDebug();
     }, await readFile('examples/interp/readable-flow.c', 'utf8'));
     await openViewTools(fallback);

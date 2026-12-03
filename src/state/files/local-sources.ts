@@ -82,13 +82,28 @@ export function entryFile(files: readonly WorkspaceFile[]): WorkspaceFile | unde
   );
 }
 
-// Adds a folder group with its files and opens its entry file, so the run (and the map)
-// switches to the project instead of staying on the example that was open.
-export function addFolderState(
+// The project folder, or null. state.folders has at most one item.
+export function projectFolder(state: WorkspaceState): FolderSource | null {
+  return state.folders[0] ?? null;
+}
+// Dirty disk-backed files of the current project: what replacing it would lose.
+export function replaceBlockers(state: WorkspaceState): readonly WorkspaceFile[] {
+  const folder = projectFolder(state);
+  if (folder === null) return [];
+  const origin = folderOrigin(folder.id);
+  return state.files.filter((f) => f.origin === origin && f.text !== f.savedText);
+}
+// Makes `folder` the project. The current project (files, tabs, parked runs, folder entry)
+// goes, example tabs close, and debug or flow ends. Then the entry file opens, so the run (and
+// the map) switches to the project. `folder.id` must come from the state before this call,
+// so it never reuses the replaced folder's id.
+export function replaceProjectState(
   state: WorkspaceState,
   ctrl: Controller,
   folder: AddFolder,
 ): WorkspaceState {
+  const old = projectFolder(state);
+  const cleared = old === null ? state : closeFolderState(state, ctrl, old.id);
   const source: FolderSource = {
     id: folder.id,
     name: folder.name,
@@ -108,21 +123,21 @@ export function addFolderState(
         e.path,
       ),
     );
-  // The folder becomes the project: example & scratch tabs close so the tab bar belongs to the project.
-  const scratchIds = new Set(
-    state.files.filter((f) => f.origin === 'example').map((f) => f.id),
+  const exampleIds = new Set(
+    cleared.files.filter((f) => f.origin === 'example').map((f) => f.id),
   );
-  const entry = entryFile(files);
-  const openTabs = entry === undefined ? state.openTabs : state.openTabs.filter((id) => !scratchIds.has(id));
-  const next = {
-    ...state,
-    folders: [...state.folders, source],
-    files: [...state.files, ...files],
-    openTabs,
+  const next: WorkspaceState = {
+    ...cleared,
+    mode: 'edit',
+    debugFileId: null,
+    flowResume: null,
+    folders: [source],
+    files: [...cleared.files, ...files],
+    openTabs: cleared.openTabs.filter((id) => !exampleIds.has(id)),
   };
+  const entry = entryFile(files);
   return entry === undefined ? next : openFileById(next, ctrl, entry.id);
 }
-
 export function updateFolderState(
   state: WorkspaceState,
   id: string,

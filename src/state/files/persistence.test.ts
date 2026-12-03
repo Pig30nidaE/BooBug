@@ -41,7 +41,7 @@ function fakeTimers() {
 
 // Examples are read-only, so edits happen in a project folder file.
 function addProject(actions: ReturnType<typeof createSessionActions>): void {
-  actions.addFolder(
+  actions.openProject(
     {
       name: 'lab',
       access: 'readwrite',

@@ -5,7 +5,13 @@ import { actions, store } from '../state/app-store.ts';
 import { type FileOpResult, resolveNewFilePath } from '../state/files/file-ops.ts';
 import { getHandle } from '../state/files/handles.ts';
 import { isSourcePath, limitEntries } from '../state/files/limit-entries.ts';
-import { classifyDrop, type DropKind, type ScannedEntry } from '../state/files/local-sources.ts';
+import {
+  classifyDrop,
+  type DropKind,
+  projectFolder,
+  replaceBlockers,
+  type ScannedEntry,
+} from '../state/files/local-sources.ts';
 import type { DiskBridge } from '../state/session-actions.ts';
 import type { WorkspaceFile } from '../state/types.ts';
 
@@ -142,9 +148,11 @@ async function openDirectoryHandle(handle: FsDirectoryHandle): Promise<void> {
     if (entry !== undefined) actions.openFile(entry.id);
     return;
   }
+  // Ask before reading, so cancelling never scans a large folder.
+  if (!confirmReplace(handle.name)) return;
   const writable = (await permission(handle, false)) === 'granted';
   const { entries, notice } = await scanDirectory(handle);
-  actions.addFolder(
+  replaceProject(
     {
       name: handle.name,
       access: writable ? 'readwrite' : 'prompt',
@@ -155,12 +163,35 @@ async function openDirectoryHandle(handle: FsDirectoryHandle): Promise<void> {
   );
 }
 
+// The app ends a live LLDB session or a flow through this hook before the project changes.
+export interface ProjectSwitch {
+  leaveRun(): void;
+}
+let projectSwitch: ProjectSwitch | null = null;
+export function connectProjectSwitch(hooks: ProjectSwitch): void {
+  projectSwitch = hooks;
+}
+// Asks to discard unwritten edits of the current project. True when opening may go on.
+function confirmReplace(newName: string): boolean {
+  const state = store.getState();
+  const blockers = replaceBlockers(state);
+  if (blockers.length === 0) return true;
+  const old = projectFolder(state)?.name ?? 'folder';
+  return window.confirm(
+    `Open "${newName}" as the project? ${blockers.length} file(s) in "${old}" have edits not written to disk; they will be lost.`,
+  );
+}
+// Ends the run, then replaces the project. Called after the new folder was read.
+function replaceProject(folder: Parameters<typeof actions.openProject>[0], handle: unknown): void {
+  projectSwitch?.leaveRun();
+  actions.openProject(folder, handle);
+}
+
 async function findOpenFolder(handle: FsDirectoryHandle): Promise<string | null> {
-  for (const folder of store.getState().folders) {
-    const known = getHandle(folder.id) as FsHandle | undefined;
-    if (known?.isSameEntry !== undefined && (await known.isSameEntry(handle))) return folder.id;
-  }
-  return null;
+  const folder = projectFolder(store.getState());
+  if (folder === null) return null;
+  const known = getHandle(folder.id) as FsHandle | undefined;
+  return known?.isSameEntry !== undefined && (await known.isSameEntry(handle)) ? folder.id : null;
 }
 
 // A hidden <input type=file>. Resolves with the chosen files, or [] when cancelled.
@@ -200,7 +231,8 @@ export function openFolder(): Promise<void> {
     if (files.length === 0) return;
     const name = files[0].webkitRelativePath.split('/')[0] || 'folder';
     const { entries, notice } = await scanFileList(files, (f) => f.webkitRelativePath);
-    actions.addFolder(
+    if (!confirmReplace(name)) return;
+    replaceProject(
       { name, access: 'readonly', notice: notice ?? (entries.length === 0 ? NOTHING_FOUND : null), entries },
       null,
     );
@@ -264,7 +296,8 @@ export function openDropped(transfer: DataTransfer): Promise<void> {
         found.map((f) => f.file),
         (f) => found.find((x) => x.file === f)?.path ?? f.name,
       );
-      actions.addFolder(
+      if (!confirmReplace(root.name)) return;
+      replaceProject(
         { name: root.name, access: 'readonly', notice: notice ?? (entries.length === 0 ? NOTHING_FOUND : null), entries },
         null,
       );

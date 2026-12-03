@@ -181,7 +181,7 @@ test('a flow started from another file of a folder opens the entry file', async 
   const runner = { run: async (request: NativeRunRequest) => fakeRun(request) };
   const actions = createSessionActions(store, createController(), null, null, runner);
   actions.setNativeAvailable(true);
-  actions.addFolder({ name: 'demo', access: 'readwrite', notice: null, entries: [
+  actions.openProject({ name: 'demo', access: 'readwrite', notice: null, entries: [
     { path: 'main.c', text: PROGRAM }, { path: 'util.c', text: 'int util(void) {\n  return 1;\n}\n' },
   ] }, null);
   const util = store.getState().files.find((f) => f.path === 'util.c');

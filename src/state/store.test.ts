@@ -14,7 +14,7 @@ function fresh() {
 // Examples are read-only, so tests that edit text open a project folder file first.
 function freshProject() {
   const t = fresh();
-  t.actions.addFolder(
+  t.actions.openProject(
     {
       name: 'lab',
       access: 'readwrite',

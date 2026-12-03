@@ -7,7 +7,11 @@ import { createStore, initialWorkspace } from '../store.ts';
 import type { WorkspaceFile } from '../types.ts';
 import { getHandle, hasHandle } from './handles.ts';
 import { isPathContained, limitEntries, skippedNotice } from './limit-entries.ts';
-import { classifyDrop, RESTORE_FOLDER_NOTICE } from './local-sources.ts';
+import {
+  classifyDrop,
+  projectFolder,
+  replaceBlockers,
+} from './local-sources.ts';
 import { createMemoryPersistence } from './memory-persistence.ts';
 import { restoreWorkspace, startAutosave } from './persistence.ts';
 
@@ -65,9 +69,9 @@ test('limitEntries keeps source/text files, skips binaries, and cuts at the file
   assert.equal(limitEntries([{ path: 'a.h', size: 1 }]).notice, null);
 });
 
-test('addFolder opens the entry file even when the example is open', () => {
+test('openProject opens the entry file even when the example is open', () => {
   const { store, actions } = setup();
-  const id = actions.addFolder(
+  const id = actions.openProject(
     {
       name: 'proj',
       access: 'readwrite',
@@ -84,10 +88,10 @@ test('addFolder opens the entry file even when the example is open', () => {
   assert.equal(state.files.find((f) => f.id === state.openFileId)?.text, MAIN);
 });
 
-test('addFolder lists the files, opens main.c, and makes headers read-only', () => {
+test('openProject lists the files, opens main.c, and makes headers read-only', () => {
   const { store, actions } = setup();
   const handle = { kind: 'directory' };
-  const id = actions.addFolder({ name: 'lab', access: 'readwrite', notice: null, entries: ENTRIES }, handle);
+  const id = actions.openProject({ name: 'lab', access: 'readwrite', notice: null, entries: ENTRIES }, handle);
   const state = store.getState();
   assert.deepEqual(state.folders, [{ id, name: 'lab', access: 'readwrite', notice: null }]);
   const files = state.files.filter((f) => f.origin === `folder:${id}`);
@@ -101,7 +105,7 @@ test('addFolder lists the files, opens main.c, and makes headers read-only', () 
 
 test('saving a folder file writes to disk and clears the dirty state', async () => {
   const { store, actions, written, failWith } = setup();
-  const id = actions.addFolder({ name: 'lab', access: 'readwrite', notice: null, entries: ENTRIES }, {});
+  const id = actions.openProject({ name: 'lab', access: 'readwrite', notice: null, entries: ENTRIES }, {});
   actions.openFile(`folder:${id}/main.c`);
   actions.editOpenFile('int main() {\n  return 1;\n}\n');
   failWith('denied');
@@ -117,7 +121,7 @@ test('saving a folder file writes to disk and clears the dirty state', async () 
 
 test('a file in a folder without a handle downloads on save', async () => {
   const { store, actions, downloaded } = setup();
-  const folder = actions.addFolder(
+  const folder = actions.openProject(
     { name: 'up', access: 'readonly', notice: null, entries: [{ path: 'mine.c', text: MAIN }] },
     null,
   );
@@ -132,7 +136,7 @@ test('a file in a folder without a handle downloads on save', async () => {
 
 test('closeFolder removes its files and tabs; refreshFolder merges a new scan', () => {
   const { store, actions } = setup();
-  const id = actions.addFolder({ name: 'lab', access: 'prompt', notice: null, entries: ENTRIES }, {});
+  const id = actions.openProject({ name: 'lab', access: 'prompt', notice: null, entries: ENTRIES }, {});
   actions.openFile(`folder:${id}/main.c`);
   actions.editOpenFile('int main() {\n  return 5;\n}\n');
   actions.refreshFolder(
@@ -158,38 +162,55 @@ test('closeFolder removes its files and tabs; refreshFolder merges a new scan', 
   assert.deepEqual(state.openTabs, []);
 });
 
-test('folders, tabs and handles survive a reload', async () => {
+test('the project folder, its tabs and its handle survive a reload', async () => {
   const store = createStore(initialWorkspace());
   const persistence = createMemoryPersistence();
   const autosave = startAutosave(store, persistence);
   const actions = createSessionActions(store, createController(), autosave);
   const dirHandle = { kind: 'directory' };
-  const rw = actions.addFolder({ name: 'lab', access: 'readwrite', notice: null, entries: ENTRIES }, dirHandle);
-  const ro = actions.addFolder({ name: 'up', access: 'readonly', notice: null, entries: ENTRIES }, null);
+  const rw = actions.openProject({ name: 'lab', access: 'readwrite', notice: null, entries: ENTRIES }, dirHandle);
   actions.openFile(`folder:${rw}/main.c`);
   actions.editOpenFile('int main() {\n  return 7;\n}\n');
   await autosave.flush();
   autosave.stop();
   const edited = store.getState().files.find((f) => f.id === `folder:${rw}/main.c`);
   assert.notEqual(edited?.savedText, edited?.text); // storage does not mark disk files saved
-
   const next = createStore(initialWorkspace([{ name: 'lantern-sample.c', text: EXAMPLE_SOURCE }]));
   assert.equal(await restoreWorkspace(next, persistence, createController()), true);
   const state = next.getState();
-  assert.deepEqual(
-    state.folders.map((f) => [f.name, f.access, f.notice]),
-    [
-      ['lab', 'prompt', null],
-      ['up', 'readonly', RESTORE_FOLDER_NOTICE],
-    ],
-  );
+  assert.deepEqual(state.folders.map((f) => [f.name, f.access, f.notice]), [['lab', 'prompt', null]]);
   assert.deepEqual(state.openTabs, store.getState().openTabs);
   assert.equal(state.openFileId, `folder:${rw}/main.c`);
   const restored = state.files.find((f) => f.id === `folder:${rw}/main.c`);
   assert.equal(restored?.text, 'int main() {\n  return 7;\n}\n');
   assert.equal(restored?.savedText, MAIN);
-  assert.ok(state.files.some((f) => f.id === `folder:${ro}/main.c` && f.backing === 'download'));
   assert.ok(hasHandle(rw));
+});
+test('opening another folder replaces the project and never reuses its id', () => {
+  const { store, actions } = setup();
+  const first = actions.openProject({ name: 'lab', access: 'readwrite', notice: null, entries: ENTRIES }, {});
+  actions.openFile(`folder:${first}/main.c`);
+  actions.editOpenFile('int main() {\n  return 3;\n}\n');
+  assert.deepEqual(replaceBlockers(store.getState()).map((f) => f.id), [`folder:${first}/main.c`]);
+  const second = actions.openProject(
+    { name: 'up', access: 'readonly', notice: null, entries: [{ path: 'other.c', text: MAIN }] },
+    null,
+  );
+  const state = store.getState();
+  assert.notEqual(second, first);
+  assert.deepEqual(state.folders.map((f) => f.id), [second]);
+  assert.equal(projectFolder(state)?.name, 'up');
+  assert.ok(!state.files.some((f) => f.origin === `folder:${first}`));
+  assert.ok(!state.openTabs.some((id) => id.startsWith(`folder:${first}/`)));
+  assert.equal(state.openFileId, `folder:${second}/other.c`);
+  assert.deepEqual(replaceBlockers(state), []);
+});
+test('replaceBlockers is empty without a project, and ignores examples', () => {
+  const { store, actions } = setup();
+  assert.equal(projectFolder(store.getState()), null);
+  actions.openFile(store.getState().files[0].id);
+  actions.editOpenFile('int main() {\n  return 4;\n}\n');
+  assert.deepEqual(replaceBlockers(store.getState()), []);
 });
 test('classifyDrop opens the first folder and explains what it refused', () => {
   const rejected = 'Drop a folder to open it as the project. Single files cannot be opened.';
