@@ -19,6 +19,9 @@ import type {
 } from '../../src/state/native/protocol.ts';
 import { DapClient } from './dap.ts';
 import { HOOKS_C, HOOKS_H } from './heap-shim.ts';
+import { type DapFrame, type DapVariable, fnName, observeVariable, readLiveMemory } from './observe.ts';
+
+export { toValue } from './observe.ts';
 
 const exec = promisify(execFile);
 export const DEFAULT_MAX_STEPS = 3000;
@@ -85,34 +88,6 @@ export function parseProjectDiagnostics(stderr: string, srcRoot: string): Native
     });
   }
   return out;
-}
-
-// lldb shows ints as "3", chars as "'a'" or "97 'a'", pointers as "0x0000600000c04000".
-export function toValue(value: string, type: string): NativeValue {
-  const text = value;
-  let num: number | null = null;
-  if (/^-?\d+$/.test(value)) num = Number(value);
-  else if (/^0x[0-9a-f]+$/i.test(value)) num = Number.parseInt(value, 16);
-  else {
-    const ch = /^(-?\d+) '/.exec(value) ?? null;
-    if (ch !== null) num = Number(ch[1]);
-    else if (/^'(.|\\.)'$/.test(value)) num = value.length === 3 ? value.charCodeAt(1) : null;
-  }
-  return { text, num: num !== null && Number.isFinite(num) ? num : null, type };
-}
-
-interface DapFrame {
-  id: number;
-  name: string;
-  line: number;
-  source?: { path?: string };
-}
-
-interface DapVariable {
-  name: string;
-  value: string;
-  type?: string;
-  variablesReference?: number;
 }
 
 // A .c file with its own main() is another program (a test, a bonus driver), never linked in.
@@ -427,44 +402,18 @@ async function trace(
         const locals = scopes.find((s) => /local/i.test(s.name));
         if (locals !== undefined && locals.variablesReference > 0) {
           const { variables } = await dap.request<{ variables: DapVariable[] }>('variables', { variablesReference: locals.variablesReference });
-          let budget = 64;
-          const readValue = async (v: DapVariable, depth: number): Promise<NativeValue> => {
-            const value = toValue(v.value, v.type ?? '');
-            // Do not dereference pointers just to decorate the scene.
-            if (!v.variablesReference || /\*/.test(v.type ?? '') && !/\[/.test(v.type ?? '')) return value;
-            if (depth >= 2 || budget <= 0) return { ...value, truncated: true };
-            const result = await dap.request<{ variables: DapVariable[] }>('variables', {
-              variablesReference: v.variablesReference, start: 0, count: Math.min(12, budget),
-            });
-            const children: Record<string, NativeValue> = {};
-            for (const child of result.variables.slice(0, Math.min(12, budget))) {
-              if (budget <= 0) break;
-              budget -= 1;
-              children[child.name] = await readValue(child, depth + 1);
-            }
-            return { ...value, children, truncated: result.variables.length >= 12 || budget <= 0 };
-          };
-          for (const v of variables) vars[v.name] = await readValue(v, 0);
+          const budget = { n: 64 };
+          for (const v of variables) vars[v.name] = await observeVariable(dap, v, 0, budget);
         }
         const file = (f.source?.path ?? '').slice(srcRoot.length + 1);
-        frames.push({ fn: f.name.replace(/\(.*$/, ''), file, line: f.line, vars });
+        frames.push({ fn: fnName(f), file, line: f.line, vars });
       }
       const heap = await newHeapEvents();
       for (const event of heap) {
         if (event.kind === 'alloc') liveMemory.set(event.ptr, event.size);
         else liveMemory.delete(event.ptr);
       }
-      const memory: Record<string, { bytes: number[]; truncated: boolean }> = {};
-      for (const [address, size] of [...liveMemory].slice(-6)) {
-        try {
-          const count = Math.min(size, 32);
-          const read = await dap.request<{ data?: string }>('readMemory', { memoryReference: address, count });
-          if (read.data) {
-            const bytes = [...Buffer.from(read.data, 'base64')];
-            memory[address] = { bytes, truncated: bytes.length < size };
-          }
-        } catch { /* Unsupported/unreadable memory remains unknown; never synthesize bytes. */ }
-      }
+      const memory = await readLiveMemory(dap, liveMemory);
       const text = output.slice(printed);
       printed = output.length;
       return { frames, heap, output: text, memory };

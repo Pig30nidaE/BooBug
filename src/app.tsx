@@ -70,6 +70,10 @@ import {
 } from './state/native/native-run.ts';
 import type { LiveCommand, LiveReenterTarget, WorkingFolder } from './state/native/protocol.ts';
 import {
+  consoleLinesForValue, type EditContext, READ_ONLY_TITLE, type SetValueCommand,
+} from './state/value-edit.ts';
+import { consoleLineForWrite, type WriteMemoryCommand } from './state/mem-edit.ts';
+import {
   buildProjectIndex,
   projectFileByPath,
   symbolAtCursor,
@@ -83,6 +87,8 @@ import type { Snapshot, SourceError } from './interp/types.ts';
 import type { ValueView } from './panels/editor/decorations/value-widgets.ts';
 import { functionRange, notExecutedLines } from './state/executed-lines.ts';
 import { icons } from './shell/icons.tsx';
+import { matchInspectorShortcut } from './shell/inspector-shortcut.ts';
+import { isTextEntryTarget } from './shell/key-target.ts';
 import {
   clampDockWidth,
   clampTimelineHeight,
@@ -145,6 +151,32 @@ export function App() {
         e.preventDefault();
         setHelpOpen((open) => !open);
       }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // I toggles the Inspector through the same path as the rail button (requirement 10).
+  // Refs keep the listener from reading a stale layout or panel set.
+  const available = file === null ? FILES_ONLY : ALL_PANELS;
+  const availableRef = useRef(available);
+  availableRef.current = available;
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+  const toggleRef = useRef(toggle);
+  toggleRef.current = toggle;
+  useEffect(() => {
+    function onKey(e: KeyboardEvent): void {
+      if (e.defaultPrevented) return;
+      const inTextEntry = isTextEntryTarget(e.target);
+      if (!matchInspectorShortcut(e, inTextEntry, availableRef.current.has('inspector'))) return;
+      e.preventDefault();
+      // Move focus to the rail button before the card goes away, so it does not fall to body.
+      const card = document.querySelector('[data-testid="inspector"]');
+      if (layoutRef.current.inspector && card?.contains(document.activeElement)) {
+        document.querySelector<HTMLElement>('.railbar [data-panel="inspector"]')?.focus();
+      }
+      toggleRef.current('inspector');
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -526,6 +558,12 @@ interface WorkbenchProps {
   onResize(change: Partial<Layout>): void;
   pane: PaneFactory;
 }
+
+// Result of one live LLDB command. `session` is null when nothing was appended or the live
+// session changed while the command was in flight.
+type LiveOutcome = { ok: true; session: Session | null } | { ok: false; message: string };
+// An Inspector edit result: the new tail snapshot (null when the session changed meanwhile).
+type EditOutcome = { ok: true; after: Snapshot | null } | { ok: false; message: string };
 
 function idleSnapshot(room: string): Snapshot {
   return {
@@ -1322,6 +1360,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   // Clean up any live interactive LLDB process when leaving the workbench.
   const liveIdRef = useRef<string | null>(null);
   liveIdRef.current = liveId;
+  // The log of the last session written by live LLDB. An ended live run keeps this log.
+  const liveLog = useRef<readonly Snapshot[] | null>(null);
   useEffect(() => () => {
     liveGeneration.current++;
     if (liveIdRef.current !== null) void stopLiveLldb(liveIdRef.current);
@@ -1382,6 +1422,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
           ...cur,
           native: { ...cur.native, status: 'idle', fileId: active.id, message: null, diagnostics: [] },
         }));
+        liveLog.current = nextSession.log;
         actions.replaceSession(nextSession, entry.id);
         return id;
       } catch (error) {
@@ -1428,25 +1469,14 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     [startLiveAt],
   );
 
-  const runLiveCommand = useCallback(
-    async (cmd: LiveCommand, label: string, animate = false): Promise<Session | null> => {
-      if (liveCommandBusy.current || liveRequestBusy.current) return null;
-      const initial = store.getState();
-      if (hasUnappliedEdits(initial, activeDebugSession(initial))) {
-        actions.appendConsoleLine('Apply or discard source edits before continuing LLDB.');
-        return null;
-      }
-      liveCommandBusy.current = true;
-      setLiveBusy(true);
+  // Shared live LLDB path: send one command, drop the result if the session changed, append the
+  // new steps to the tape, and handle process end. Callers own busy flags and failure messages.
+  const sendLive = useCallback(
+    async (sid: string, cmd: LiveCommand, animate: boolean): Promise<LiveOutcome> => {
       try {
-        const sid = await ensureLiveLldb();
-        if (sid === null) return null;
         const res = await sendLiveLldbCommand(sid, cmd);
-        if (liveIdRef.current !== sid) return null;
-        if (!res.ok) {
-          actions.appendConsoleLine(`${label} failed: ${res.message}`);
-          return null;
-        }
+        if (liveIdRef.current !== sid) return { ok: true, session: null };
+        if (!res.ok) return { ok: false, message: res.message };
         const s = store.getState();
         const curSession = activeDebugSession(s);
         const entry = s.files.find(item => item.id === s.debugFileId);
@@ -1456,6 +1486,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
           const recordedPath = curSession.sourceFiles?.find(source =>
             source.fileId === curSession.entryFileId)?.path ?? projectPath(entry);
           updated = appendLiveSteps({ ...curSession, selected: tail }, recordedPath, res.steps, res.end);
+          liveLog.current = updated.log;
           actions.replaceSession(updated, entry.id);
           captureBeat(curSession.log[tail], updated, animate);
         }
@@ -1469,7 +1500,33 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
               : `Process stopped: ${res.end.message ?? 'error'}`,
           );
         }
-        return updated;
+        return { ok: true, session: updated };
+      } catch (error) {
+        return { ok: false, message: error instanceof Error ? error.message : String(error) };
+      }
+    },
+    [],
+  );
+
+  const runLiveCommand = useCallback(
+    async (cmd: LiveCommand, label: string, animate = false): Promise<Session | null> => {
+      if (liveCommandBusy.current || liveRequestBusy.current) return null;
+      const initial = store.getState();
+      if (hasUnappliedEdits(initial, activeDebugSession(initial))) {
+        actions.appendConsoleLine('Apply or discard source edits before continuing LLDB.');
+        return null;
+      }
+      liveCommandBusy.current = true;
+      setLiveBusy(true);
+      try {
+        const sid = await ensureLiveLldb();
+        if (sid === null) return null;
+        const outcome = await sendLive(sid, cmd, animate);
+        if (!outcome.ok) {
+          actions.appendConsoleLine(`${label} failed: ${outcome.message}`);
+          return null;
+        }
+        return outcome.session;
       } catch (error) {
         actions.appendConsoleLine(`${label} failed: ${error instanceof Error ? error.message : String(error)}`);
         return null;
@@ -1478,8 +1535,65 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
         setLiveBusy(false);
       }
     },
-    [ensureLiveLldb],
+    [ensureLiveLldb, sendLive],
   );
+
+  // Inspector edits: send one setValue/writeMemory command to the open live session. Returns
+  // null on success, otherwise the message for the editor. Never opens a session, never touches
+  // the editor text, Session.source or breakpoints; failures are not written to the console.
+  const sendEdit = useCallback(
+    async (cmd: LiveCommand): Promise<EditOutcome> => {
+      if (liveCommandBusy.current || liveRequestBusy.current) {
+        return { ok: false, message: READ_ONLY_TITLE.busy };
+      }
+      const sid = liveIdRef.current;
+      if (sid === null) return { ok: false, message: READ_ONLY_TITLE['no-live'] };
+      liveCommandBusy.current = true;
+      setLiveBusy(true);
+      try {
+        const outcome = await sendLive(sid, cmd, false);
+        if (!outcome.ok) return { ok: false, message: outcome.message };
+        return { ok: true, after: outcome.session?.log.at(-1) ?? null };
+      } finally {
+        liveCommandBusy.current = false;
+        setLiveBusy(false);
+      }
+    },
+    [sendLive],
+  );
+
+  const onSetValue = useCallback(
+    async (command: SetValueCommand): Promise<string | null> => {
+      const result = await sendEdit(command);
+      if (!result.ok) return result.message;
+      if (result.after !== null) {
+        const lines = consoleLinesForValue(command, result.after);
+        for (const line of lines) actions.appendConsoleLine(line);
+      }
+      return null;
+    },
+    [sendEdit],
+  );
+
+  const onWriteMemory = useCallback(
+    async (command: WriteMemoryCommand): Promise<string | null> => {
+      const result = await sendEdit(command);
+      if (!result.ok) return result.message;
+      if (result.after !== null) actions.appendConsoleLine(consoleLineForWrite(command));
+      return null;
+    },
+    [sendEdit],
+  );
+
+  const editContext: EditContext = {
+    live: liveId !== null && isDebug
+      ? 'open'
+      : session !== null && session.log === liveLog.current ? 'ended' : 'none',
+    selected: session?.selected ?? 0,
+    tail: (session?.log.length ?? 1) - 1,
+    tailStatus: session?.log.at(-1)?.status ?? 'terminated',
+    busy: liveBusy,
+  };
 
   async function nextLiveChange(): Promise<void> {
     // Each step must be a real LLDB observation. Bound a continuous request.
@@ -1905,6 +2019,9 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                     showPanel('code');
                   }}
                   onClose={() => frame.onToggle('inspector')}
+                  editContext={editContext}
+                  onSetValue={onSetValue}
+                  onWriteMemory={onWriteMemory}
                 />
               )}
             </div>

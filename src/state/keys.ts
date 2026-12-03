@@ -25,6 +25,7 @@ export const KEY_CODE = {
   KeyB: 'KeyB',
   KeyD: 'KeyD',
   KeyE: 'KeyE',
+  KeyI: 'KeyI',
   KeyN: 'KeyN',
   KeyO: 'KeyO',
   KeyS: 'KeyS',

@@ -13,10 +13,14 @@ import type {
   NativeHeapEvent,
   NativeStep,
   NativeValue,
+  WritableRange,
 } from '../../src/state/native/protocol.ts';
+import { insideOneRange, MAX_WRITE_BYTES, OUTSIDE_ERROR } from '../../src/state/mem-edit.ts';
+import { FRAME_GONE_ERROR } from '../../src/state/value-edit.ts';
 import { DapClient } from './dap.ts';
+import { type DapFrame, type DapVariable, fnName, observeVariable, readLiveMemory } from './observe.ts';
 import { TerminalHub } from './terminal.ts';
-import { compileProject, tools, toValue } from './trace.ts';
+import { compileProject, tools } from './trace.ts';
 
 // A FIFO for the program's stdin. The bridge holds it open read-write, so the program's open
 // for reading does not wait and the program sees end of input only when the bridge closes it.
@@ -29,17 +33,39 @@ async function openStdinPipe(file: string, initial: string): Promise<FileHandle>
   return handle;
 }
 
-interface DapFrame {
-  id: number;
-  name: string;
-  line: number;
-  source?: { path?: string };
-}
+const HEX_PREFIX = /^0x[0-9a-f]+/i;
+const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-interface DapVariable {
-  name: string;
-  value: string;
-  type?: string;
+// Where a variable lives and how many bytes it takes, as chosen in inspector-value-edit 3.6:
+// the address is `memoryReference`, else the leading hex of `&<name>`; the size is always
+// `sizeof(<name>)` in the watch context. Returns null when either one cannot be read, so the
+// variable stays out of the Writable_Range list and writes to it are refused.
+async function variableSlot(
+  dap: DapClient,
+  frameId: number,
+  v: DapVariable,
+): Promise<WritableRange | null> {
+  if (!IDENTIFIER.test(v.name)) return null;
+  const evaluate = async (expression: string): Promise<string | null> => {
+    try {
+      const res = await dap.request<{ result?: string }>('evaluate', {
+        expression,
+        frameId,
+        context: 'watch',
+      });
+      return res.result?.trim() ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const address =
+    HEX_PREFIX.exec(v.memoryReference ?? '')?.[0] ??
+    HEX_PREFIX.exec((await evaluate(`&${v.name}`)) ?? '')?.[0];
+  if (address === undefined) return null;
+  const sizeText = /^\d+/.exec((await evaluate(`sizeof(${v.name})`)) ?? '')?.[0];
+  const size = sizeText === undefined ? 0 : Number(sizeText);
+  if (!Number.isSafeInteger(size) || size <= 0) return null;
+  return { address: address.toLowerCase(), size };
 }
 
 interface ActiveSession {
@@ -55,9 +81,24 @@ interface ActiveSession {
   exitCode: number | null;
   ended: NativeEnd | null;
   lastFrames: DapFrame[];
+  // Live heap blocks (address -> size), kept from the alloc/free events of readHeap.
+  readonly liveMemory: Map<string, number>;
+  // Addresses and byte sizes of the variables seen in the last capture. Server-only: these
+  // bound memory writes and are never sent to the browser.
+  varSlots: WritableRange[];
   breakpointFiles: Set<string>;
   // The write end of the program's stdin, null after end of input.
   stdin: FileHandle | null;
+}
+
+// Where a memory write may go (D8): the variables seen in the last capture and the live heap
+// blocks, each block only as far as the bytes the capture reads (MAX_WRITE_BYTES).
+function writableRanges(s: ActiveSession): WritableRange[] {
+  const ranges = [...s.varSlots];
+  for (const [address, size] of s.liveMemory) {
+    if (size > 0) ranges.push({ address, size: Math.min(size, MAX_WRITE_BYTES) });
+  }
+  return ranges;
 }
 
 const IDLE_MS = 10 * 60_000;
@@ -97,13 +138,18 @@ export class LiveLldbManager {
     if (size <= s.heapOffset) return [];
     const text = (await readFile(s.heapFile, 'utf8')).slice(s.heapOffset);
     s.heapOffset = size;
-    return text
+    const events = text
       .split('\n')
       .filter((r) => r.length > 0)
-      .map((r) => {
+      .map((r): NativeHeapEvent => {
         const [kind, ptr, bytes, line] = r.split(' ');
         return { kind: kind === 'free' ? 'free' : 'alloc', ptr: `0x${ptr}`, size: Number(bytes), line: Number(line) };
       });
+    for (const event of events) {
+      if (event.kind === 'alloc') s.liveMemory.set(event.ptr, event.size);
+      else s.liveMemory.delete(event.ptr);
+    }
+    return events;
   }
 
   private async capture(s: ActiveSession): Promise<NativeStep> {
@@ -115,6 +161,7 @@ export class LiveLldbManager {
     const user = stackFrames.filter(isUser);
     s.lastFrames = user;
     const frames: NativeFrame[] = [];
+    const slots: WritableRange[] = [];
     for (const f of [...user].reverse()) {
       const vars: Record<string, NativeValue> = {};
       const { scopes } = await s.dap.request<{ scopes: { name: string; variablesReference: number }[] }>(
@@ -126,15 +173,23 @@ export class LiveLldbManager {
         const { variables } = await s.dap.request<{ variables: DapVariable[] }>('variables', {
           variablesReference: locals.variablesReference,
         });
-        for (const v of variables) vars[v.name] = toValue(v.value, v.type ?? '');
+        // Same limits as the recorded run (trace.ts): 64 children per frame.
+        const budget = { n: 64 };
+        for (const v of variables) {
+          vars[v.name] = await observeVariable(s.dap, v, 0, budget);
+          const slot = await variableSlot(s.dap, f.id, v);
+          if (slot !== null) slots.push(slot);
+        }
       }
       const file = (f.source?.path ?? '').slice(s.srcRoot.length + 1);
-      frames.push({ fn: f.name.replace(/\(.*$/, ''), file, line: f.line, vars });
+      frames.push({ fn: fnName(f), file, line: f.line, vars });
     }
+    s.varSlots = slots;
     const heap = await this.readHeap(s);
+    const memory = await readLiveMemory(s.dap, s.liveMemory);
     const out = s.output.slice(s.printed);
     s.printed = s.output.length;
-    return { frames, heap, output: out };
+    return { frames, heap, output: out, memory };
   }
 
   private async settleStop(
@@ -225,6 +280,8 @@ export class LiveLldbManager {
       exitCode: null,
       ended: null,
       lastFrames: [],
+      liveMemory: new Map(),
+      varSlots: [],
       breakpointFiles: new Set(),
       stdin,
     };
@@ -438,6 +495,39 @@ export class LiveLldbManager {
           end: null,
           reply: res.result?.trim() || `Returned from function`,
         };
+      }
+
+      if (cmd.kind === 'setValue') {
+        // lastFrames is top-first (user files only) from the last capture; the process has not
+        // moved since. cmd.frame counts from the bottom (main = 0).
+        const user = s.lastFrames;
+        const f = user.length === cmd.frames ? user[user.length - 1 - cmd.frame] : undefined;
+        if (f === undefined || fnName(f) !== cmd.fn) {
+          return { ok: false, stage: 'command', message: FRAME_GONE_ERROR };
+        }
+        // path and value passed parseSetValue in plugin.ts. They go only in a DAP field (12.8).
+        await s.dap.request('evaluate', {
+          expression: `(${cmd.path}) = (${cmd.value})`,
+          frameId: f.id,
+          context: 'watch',
+        });
+        const snap = await this.capture(s);
+        return { ok: true, sessionId: s.id, steps: [snap], end: null };
+      }
+
+      if (cmd.kind === 'writeMemory') {
+        const start = BigInt(cmd.address);
+        if (!insideOneRange(writableRanges(s), start, cmd.bytes.length)) {
+          return { ok: false, stage: 'command', message: OUTSIDE_ERROR };
+        }
+        // The bytes go only in a DAP field (12.8).
+        await s.dap.request('writeMemory', {
+          memoryReference: `0x${start.toString(16)}`,
+          offset: 0,
+          data: Buffer.from(Uint8Array.from(cmd.bytes)).toString('base64'),
+        });
+        const snap = await this.capture(s);
+        return { ok: true, sessionId: s.id, steps: [snap], end: null };
       }
 
       // expr: evaluate expression or mutate variable (e.g., `n = 5`, `free(p)`).
