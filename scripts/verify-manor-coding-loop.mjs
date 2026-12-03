@@ -44,7 +44,8 @@ try {
         .filter(entry => /\/src\/state\/app-store\.ts(?:\?|$)/.test(entry.name)).at(-1).name;
       const { actions, whenRestored } = await import(window.codingTestModule);
       await whenRestored;
-      actions.createFile(); actions.editOpenFile(source); actions.startDebug();
+      actions.addFolder({ name: 'verify-project', access: 'readonly', notice: null,
+        entries: [{ path: 'main.c', text: source }] }, null); actions.startDebug();
     }, source);
     await clickViewTool(manor, 'Edit room');
     await workbench.getByRole('spinbutton', { name: 'input initial value', exact: true }).fill('4');
@@ -108,8 +109,8 @@ try {
     await page.evaluate(async () => {
       const { actions } = await import(window.codingTestModule);
       actions.stopDebug();
-      actions.addLocalFile({ name: 'coding-loop-native.c',
-        text: 'int main(void) {\n  int input = 3;\n  return input;\n}\n' }, null);
+      actions.addFolder({ name: 'verify-project', access: 'readonly', notice: null,
+        entries: [{ path: 'main.c', text: 'int main(void) {\n  int input = 3;\n  return input;\n}\n' }] }, null);
       await actions.runNative();
     });
     assert.equal((await state()).recorded, true, 'Real native bridge recorded the C file');
@@ -128,7 +129,8 @@ try {
     await workbench.getByRole('button', { name: 'Close workbench', exact: true }).click();
     await page.evaluate(async source => {
       const { actions } = await import(window.codingTestModule);
-      actions.stopDebug(); actions.createFile(); actions.editOpenFile(source); actions.startDebug();
+      actions.stopDebug(); actions.addFolder({ name: 'verify-project', access: 'readonly', notice: null,
+        entries: [{ path: 'main.c', text: source }] }, null); actions.startDebug();
     }, await readFile('examples/interp/readable-flow.c', 'utf8'));
     await manor.getByRole('button', { name: 'Play trace', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('.manor-viewport')?.dataset.presentation === 'travel');
@@ -162,7 +164,8 @@ try {
 
     await page.evaluate(async source => {
       const { actions, store } = await import(window.codingTestModule);
-      actions.stopDebug(); actions.addLocalFile({ name: 'readable-memory.c', text: source }, null);
+      actions.stopDebug(); actions.addFolder({ name: 'verify-project', access: 'readonly', notice: null,
+        entries: [{ path: 'main.c', text: source }] }, null);
       await actions.runNative();
       const log = store.getState().session.log;
       const at = log.findIndex(snapshot => snapshot.heap.some(block => !block.freed) &&
@@ -215,8 +218,8 @@ try {
     assert.equal(await manor.getByRole('button', { name: 'Play trace', exact: true }).isEnabled(), true);
     await page.evaluate(async () => {
       const { actions } = await import(window.codingTestModule);
-      actions.createFile();
-      actions.editOpenFile('int main() {\n  int value = 99;\n  return value;\n}\n');
+      actions.addFolder({ name: 'verify-project', access: 'readonly', notice: null,
+        entries: [{ path: 'main.c', text: 'int main() {\n  int value = 99;\n  return value;\n}\n' }] }, null);
     });
     await clickViewTool(manor, 'Edit room');
     assert.match((await state()).text, /int helper\(void\)/);
@@ -240,7 +243,8 @@ try {
         .filter(entry => /\/src\/state\/app-store\.ts(?:\?|$)/.test(entry.name)).at(-1).name;
       const { actions, whenRestored } = await import(url);
       await whenRestored;
-      actions.createFile(); actions.editOpenFile(source); actions.startDebug();
+      actions.addFolder({ name: 'verify-project', access: 'readonly', notice: null,
+        entries: [{ path: 'main.c', text: source }] }, null); actions.startDebug();
     }, await readFile('examples/interp/readable-flow.c', 'utf8'));
     await openViewTools(fallback);
     await fallback.getByRole('combobox', { name: 'Playback speed', exact: true }).selectOption('4');
