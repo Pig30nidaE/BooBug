@@ -1,6 +1,6 @@
 // Real browser/server verification. Uses an existing Playwright installation.
 import assert from 'node:assert/strict';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { clickViewTool } from './manor-browser-tools.mjs';
 const { chromium } = await import(process.env.BOOBUG_PLAYWRIGHT ?? 'playwright');
@@ -11,7 +11,7 @@ const output = path.join(out, 'manor-readability');
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-await context.addInitScript(() => { window.showOpenFilePicker = undefined; });
+await context.addInitScript(() => { window.showDirectoryPicker = undefined; });
 const page = await context.newPage();
 const errors = [];
 page.on('pageerror', error => errors.push(error.message));
@@ -25,9 +25,13 @@ const waitPhase = value => page.waitForFunction(value =>
 const upload = async file => {
   const files = page.getByRole('button', { name: 'Files · show', exact: true });
   if (await files.count()) await files.click();
+  // Only folders open as a project: upload a folder holding just this file.
+  const project = path.join(output, `project-${path.basename(file, '.c')}`);
+  await mkdir(project, { recursive: true });
+  await copyFile(file, path.join(project, path.basename(file)));
   const chooser = page.waitForEvent('filechooser');
-  await page.getByTitle('Open file…', { exact: true }).click();
-  await (await chooser).setFiles(file);
+  await page.getByTitle('Open folder… (Mod+Alt+O)', { exact: true }).click();
+  await (await chooser).setFiles(project);
 };
 const start = async file => {
   await page.goto(base);

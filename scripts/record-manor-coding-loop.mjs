@@ -1,6 +1,6 @@
 // Record a real UI edit/apply/play flow with the repository's C example.
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { copyFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { openViewTools } from './manor-browser-tools.mjs';
 const outputRoot = process.env.BOOBUG_OUTPUT_DIR ?? process.env.KIROCREW_SCRATCH;
@@ -12,16 +12,21 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 },
     recordVideo: { dir: output, size: { width: 1280, height: 800 } } });
-  await context.addInitScript(() => { window.showOpenFilePicker = undefined; });
+  await context.addInitScript(() => { window.showDirectoryPicker = undefined; });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   try {
     await page.goto(process.env.BOOBUG_URL ?? 'http://127.0.0.1:5191/');
     await page.getByRole('button', { name: 'View tools', exact: true }).waitFor({ timeout: 45000 });
+    // Only folders open as a project: upload a folder holding just this example.
+    const project = path.join(output, 'project');
+    await mkdir(project, { recursive: true });
+    await copyFile(path.resolve('examples/interp/readable-flow.c'),
+      path.join(project, 'readable-flow.c'));
     const chooser = page.waitForEvent('filechooser');
-    await page.getByTitle('Open file…', { exact: true }).click();
-    await (await chooser).setFiles(path.resolve('examples/interp/readable-flow.c'));
+    await page.getByTitle('Open folder… (Mod+Alt+O)', { exact: true }).click();
+    await (await chooser).setFiles(project);
     await page.getByRole('button', { name: 'START DEBUG', exact: true }).click();
     const manor = page.getByRole('region', { name: 'Haunted manor', exact: true });
     await openViewTools(manor);
