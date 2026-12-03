@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { CHARACTERS } from '../src/state/character-style.ts';
+import { clickViewTool } from './manor-browser-tools.mjs';
 
 const captions = [
   ['랜턴지기', '빛나는 랜턴과 뾰족한 모자'],
@@ -73,10 +74,10 @@ page.on('pageerror', error => errors.push(error.message));
 let duration = 0;
 try {
   await page.goto(process.env.BOOBUG_URL ?? 'http://127.0.0.1:5192/');
-  await page.getByRole('button', { name: 'Wardrobe', exact: true }).waitFor({ timeout: 45000 });
+  await page.getByRole('button', { name: 'View tools', exact: true }).waitFor({ timeout: 45000 });
   const focus = page.getByRole('button', { name: 'Focus game', exact: true });
   if (await focus.isVisible()) await focus.click();
-  await page.getByRole('button', { name: 'Wardrobe', exact: true }).click();
+  await clickViewTool(page, 'Wardrobe');
   const dialog = page.getByRole('dialog', { name: 'Character wardrobe', exact: true });
   await page.evaluate(() => {
     let ancestor = document.querySelector('.manor-play')?.parentElement;

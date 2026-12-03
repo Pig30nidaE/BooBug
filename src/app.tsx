@@ -43,6 +43,7 @@ import {
 } from './state/manor-cue.ts';
 import { actions, store } from './state/app-store.ts';
 import { describeExecutionBeat } from './state/manor-execution.ts';
+import { debugSourceLines, frameDebugInstruction, nextDebugInstruction } from './state/manor-debug.ts';
 import { manorPresentation, orderProjectRooms, projectRoomPurposes } from './state/manor-rooms.ts';
 import type { ExecutionBeat } from './state/manor-execution.ts';
 import { changedLines, frameLine } from './state/changed-lines.ts';
@@ -525,7 +526,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const [execution, setExecution] = useState<{
     snapshot: Snapshot;
     beat: ExecutionBeat | null;
-    selection: { kind: 'history' } | { kind: 'advance'; steps: number };
+    selection: { kind: 'history' } | { kind: 'advance'; steps: number; animate: boolean };
   } | null>(null);
   const [animating, setAnimating] = useState(false);
   const [playbackRate, setPlaybackRate] = useState<PlaybackRate>(1);
@@ -653,13 +654,17 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const statement = session === null || session.native ? undefined : peekNextStmt(current, session.program);
   const route = statement?.kind === 'if' ? 'choice' : statement?.kind === 'while' ? 'loop' : null;
   const patchState = shownError !== null ? 'rejected' : dirty ? 'proposed' : null;
+  const consumedJump = useRef<number | undefined>(undefined);
   const jumpTo = useMemo(
     () =>
-      state.cursor.request === undefined
+      state.cursor.request === undefined || state.cursor.request === consumedJump.current
         ? null
         : { line: state.cursor.line, request: state.cursor.request },
-    [state.cursor.line, state.cursor.request],
+    [state.cursor.line, state.cursor.request, layout.code],
   );
+  useEffect(() => {
+    if (layout.code) consumedJump.current = state.cursor.request;
+  }, [layout.code, state.cursor.request]);
 
   // An edit drops the last cue: the map shows the proposed patch instead.
   useEffect(() => setCue(null), [editorText]);
@@ -682,18 +687,32 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   frameRef.current = frame;
   const focusPanels = useRef<PanelName[]>([]);
   const [gameFocused, setGameFocused] = useState(false);
-  const focusGame = () => {
+  const focusGame = useCallback(() => {
     const { layout, onToggle } = frameRef.current;
     if (gameFocused) {
       for (const name of focusPanels.current) if (!layout[name]) onToggle(name);
       focusPanels.current = [];
     } else {
-      focusPanels.current = (['code', 'inspector', 'timeline', 'files'] as PanelName[])
+      focusPanels.current = (['code', 'inspector', 'timeline', 'files', 'console'] as PanelName[])
         .filter(name => layout[name]);
       for (const name of focusPanels.current) onToggle(name);
     }
     setGameFocused(!gameFocused);
-  };
+  }, [gameFocused]);
+  const wasDebug = useRef(false);
+  const focusedForDebug = useRef(false);
+  useEffect(() => {
+    const entering = isDebug && !wasDebug.current;
+    const leaving = !isDebug && wasDebug.current;
+    wasDebug.current = isDebug;
+    if (entering && view === 'manor' && !gameFocused) {
+      focusedForDebug.current = true;
+      focusGame();
+    } else if (leaving && focusedForDebug.current) {
+      focusedForDebug.current = false;
+      if (gameFocused) focusGame();
+    }
+  }, [isDebug, view, gameFocused, focusGame]);
   const showPanel = useCallback((name: PanelName) => {
     const { layout: now, onToggle } = frameRef.current;
     if (!now[name]) onToggle(name);
@@ -724,6 +743,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
         showPanel('code');
         return;
       }
+      if (path !== undefined) return;
       const sym = symbolByRoom(projectRef.current, fn);
       if (sym !== null) {
         if (sym.fileId !== s.openFileId) actions.openFile(sym.fileId);
@@ -738,13 +758,6 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
         s.session?.program.functions.find((f) => f.name === fn)?.line;
       if (target !== undefined) actions.setCursor(target, null, true);
       showPanel('code');
-    },
-    [showPanel],
-  );
-  const onManorInspect = useCallback(
-    (value: string) => {
-      setHover(value);
-      showPanel('inspector');
     },
     [showPanel],
   );
@@ -767,7 +780,12 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
       ? { ...previous, room: fn, name }
       : { fileId: selected.id, room: fn, name, baseline: accepted });
   }, []);
-  const onManorExplore = useCallback(() => setAnimating(false), []);
+  const onManorExplore = useCallback(() => {
+    setAnimating(false);
+    actions.setDebugView('explore');
+  }, []);
+  const onManorFollow = useCallback(() => actions.setDebugView('play'), []);
+  const onManorPause = useCallback(() => setAnimating(false), []);
   const codingVisible = coding !== null &&
     (coding.fileId === file.id || file.copyOfId === coding.fileId);
   useEffect(() => {
@@ -782,23 +800,34 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const visibleBeat = visibleExecution?.beat ?? null;
   const presented = useMemo(() => manorPresentation(world.project, current, visibleBeat),
     [world.project, current, visibleBeat]);
-  const recordedSource = useMemo(() => session?.source.split('\n'), [session?.source]);
-  const sourcePreview = visibleBeat?.kind === 'line' && visibleBeat.line !== null &&
-    (visibleBeat.file === undefined || visibleBeat.file === session?.log[0]?.file)
-    ? recordedSource?.[visibleBeat.line - 1]?.trim() : undefined;
+  const recordedSources = useMemo(() => debugSourceLines(
+    session?.source ?? '', session?.sourceFiles, session?.log[0]?.file,
+  ), [session?.source, session?.sourceFiles, session?.log[0]?.file]);
+  const sourcePreview = visibleBeat && visibleBeat.line !== null
+    ? recordedSources.get(visibleBeat.file ?? '')?.[visibleBeat.line - 1]?.trim() : undefined;
+  const nextInstruction = useMemo(() => running && !dirty && !compiling && session
+    ? nextDebugInstruction(current, session.program, recordedSources) : null,
+  [running, dirty, compiling, session?.program, current, recordedSources]);
+  const frameSource = useCallback((snapshot: Snapshot, index: number) => session
+    ? frameDebugInstruction(snapshot, session.program, recordedSources, index, session.native === true)
+    : null, [session?.program, session?.native, recordedSources]);
+  const stepBlockedReason = compiling ? 'Preparing the debug trace…'
+    : dirty ? 'Source changed. Use Resume with edits or restart debugging.' : undefined;
 
-  function captureBeat(before: Snapshot, after: Session | null): void {
+  function captureBeat(before: Snapshot, after: Session | null, animate = false): void {
     if (after === null || after.selected === 0 || after.log[after.selected] === before) return;
     const next = after.log[after.selected];
     const beat = describeExecutionBeat(after.log[after.selected - 1], next, after.program, stoppedAtBreakpoint(after));
     setExecution({
       snapshot: next,
       beat,
-      selection: { kind: 'advance', steps: next.step - before.step },
+      selection: { kind: 'advance', steps: next.step - before.step, animate },
     });
   }
 
   function rewindTo(step: number): void {
+    if (!isDebug || dirty || compiling || session === null || step < 0 || step >= session.log.length) return;
+    actions.setDebugView('play');
     setAnimating(false);
     setCue(null);
     rewindStart.current = performance.now();
@@ -815,12 +844,12 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     return after !== null && !dirty && atWorkspaceBreakpoint(store.getState(), after);
   }
 
-  function stepWithCue(runAction: () => void): void {
+  function stepWithCue(runAction: () => void, animate = false): void {
     const before = current;
     runAction();
     const after = store.getState().session;
     if (after === null) return;
-    captureBeat(before, after);
+    captureBeat(before, after, animate);
     setCue(
       stoppedAtBreakpoint(after)
         ? { kind: 'breakpoint' }
@@ -832,7 +861,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     if (!playsTrace) return true;
     if (manorHandle.current === null || manorHandle.current.isPresenting()) return false;
     const before = current;
-    stepWithCue(actions.stepIn);
+    stepWithCue(actions.stepIn, true);
     const after = store.getState().session;
     if (after === null || after.log[after.selected] === before ||
         stoppedAtBreakpoint(after) || after.log[after.selected].status !== 'running') {
@@ -855,16 +884,22 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   }, [canAnimate]);
 
   function onStep(): void {
+    if (!running || dirty || compiling) return;
+    actions.setDebugView('play');
     setAnimating(false);
     stepWithCue(actions.stepOver);
   }
 
   function onStepIn(): void {
+    if (!running || dirty || compiling) return;
+    actions.setDebugView('play');
     setAnimating(false);
     stepWithCue(actions.stepIn);
   }
 
   function onNextChange(): void {
+    if (!running || dirty || compiling) return;
+    actions.setDebugView('play');
     setAnimating(false);
     const before = current;
     actions.nextChange();
@@ -872,11 +907,15 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   }
 
   function onStepOut(): void {
+    if (!running || dirty || compiling) return;
+    actions.setDebugView('play');
     setAnimating(false);
     stepWithCue(actions.stepOut);
   }
 
   function onRun(): void {
+    if (!running || dirty || compiling) return;
+    actions.setDebugView('play');
     setAnimating(false);
     if (hasBreakpoints) actions.continueRun();
     else actions.runToEnd();
@@ -885,6 +924,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   }
 
   function onRunToEnd(): void {
+    if (!running || dirty || compiling) return;
+    actions.setDebugView('play');
     setAnimating(false);
     actions.runToEnd();
     captureBeat(current, store.getState().session);
@@ -930,8 +971,9 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   }
 
   const run: RunControls = {
-    running,
-    canStepBack: session !== null && session.selected > 0,
+    running: running && !dirty && !compiling,
+    sceneTransport: view === 'manor',
+    canStepBack: !dirty && !compiling && session !== null && session.selected > 0,
     dirty,
     debugView: state.debugView,
     // With breakpoints, RUN stops at the next one (Continue).
@@ -988,7 +1030,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                 <span className="chip">
                   {!isDebug
                     ? `${project.name} · ${rooms.length} room(s)`
-                    : `${current.status === 'terminated' ? 'exit' : `${topFn}()`} · line ${highlightLine ?? '—'}`}
+                    : current.status === 'terminated' ? 'Execution finished'
+                      : `${current.status === 'error' ? 'Stopped' : 'Next'}: ${topFn}() · line ${highlightLine ?? '—'}`}
                 </span>
               </div>
               <div className="group">
@@ -1073,21 +1116,34 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   purposes={world.purposes}
                   snapshot={presented.snapshot}
                   execution={presented.beat}
+                  nextInstruction={nextInstruction}
+                  stepBlockedReason={stepBlockedReason}
                   sourcePreview={sourcePreview}
+                  sourceName={state.files.find(item => item.id === state.debugFileId)?.name}
                   progress={isDebug && session !== null ? {
+                    canStepBack: session.selected > 0 && !dirty && !compiling,
                     atBreakpoint,
                     reviewing: visibleExecution?.selection.kind === 'history',
                     advancedBy: visibleExecution?.selection.kind === 'advance'
                       ? visibleExecution.selection.steps : 0,
                     total: session.native || !running ? session.log.length - 1 : null,
                     nextLine,
-                    onStep: onStepIn,
+                    onStepIn,
+                    onStepOver: onStep,
+                    onStepOut,
+                    onContinue: onRun,
+                    continueLabel: hasBreakpoints ? 'Continue' : 'Run to end',
                     onNextChange,
                     onBack: () => rewindTo(session.selected - 1),
                   } : null}
                   canAnimate={canAnimate}
                   animating={playsTrace}
-                  onToggleAnimation={() => setAnimating(value => !value)}
+                  animateTransition={visibleExecution?.selection.kind === 'advance' && visibleExecution.selection.animate}
+                  onToggleAnimation={() => {
+                    if (!canAnimate) return;
+                    actions.setDebugView('play');
+                    setAnimating(value => !value);
+                  }}
                   playbackRate={playbackRate}
                   onPlaybackRate={setPlaybackRate}
                   executionMode={session?.native ? 'Recorded C' : 'C interpreter'}
@@ -1096,13 +1152,16 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   zoom={ZOOM_STEPS[zoomIndex]}
                   cursorRoom={isDebug && state.debugView === 'play' ? null : cursorRoom}
                   followExecution={isDebug && state.debugView === 'play'}
+                  frameSource={frameSource}
+                  firstPerson={isDebug}
                   onDrawn={onDrawn}
                   onReady={onManorReady}
                   onSource={onManorSource}
                   onEdit={onManorEdit}
                   onDismissEdit={() => setCoding(null)}
                   onExplore={onManorExplore}
-                  onInspect={onManorInspect}
+                  onFollow={onManorFollow}
+                  onPause={onManorPause}
                   onFallback={() => setView('map')}
                 />
               ) : (

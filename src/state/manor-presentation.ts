@@ -1,3 +1,6 @@
+import type { Snapshot } from '../interp/types.ts';
+import type { ExecutionBeat } from './manor-execution.ts';
+
 export const PREPARE_SECONDS = 0.22;
 export const APPLY_SECONDS = 0.64;
 export const RESULT_SECONDS = 0.46;
@@ -5,6 +8,13 @@ export const PRESENTATION_SECONDS = PREPARE_SECONDS + APPLY_SECONDS + RESULT_SEC
 export type PresentationPhase = 'travel' | 'prepare' | 'apply' | 'result' | 'ready';
 export const PLAYBACK_RATES = [0.5, 1, 2, 4] as const;
 export type PlaybackRate = (typeof PLAYBACK_RATES)[number];
+
+// History seeks and skipped observations are state selection, not continuous execution.
+export function canAnimateTransition(previous: Snapshot | undefined, next: Snapshot,
+  beat: ExecutionBeat | null, requested: boolean): boolean {
+  return requested && previous?.status === 'running' &&
+    next.step === previous.step + 1 && beat?.step === next.step;
+}
 
 // Only trace time changes speed. Camera and manual movement use wall-clock time.
 export function traceDelta(wallDelta: number, rate: PlaybackRate, paused: boolean): number {

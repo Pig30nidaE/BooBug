@@ -41,6 +41,7 @@ export function useLayout() {
 
 export interface RunControls {
   running: boolean;
+  sceneTransport: boolean;
   canStepBack: boolean;
   // The editor text differs from the source of the run.
   dirty: boolean;
@@ -114,6 +115,7 @@ export function TopBar({ mode, fileName, canDebug, onStartDebug, onOpenHelp, run
         </div>
       ) : (
         <div className="deck">
+          {!run?.sceneTransport && <>
           <button
             type="button"
             className="btn-run"
@@ -132,7 +134,7 @@ export function TopBar({ mode, fileName, canDebug, onStartDebug, onOpenHelp, run
             title="Step over (run next statement, treating function calls as one step)"
           >
             {icons.step}
-            <span>STEP</span>
+            <span>STEP OVER</span>
           </button>
           <button
             type="button"
@@ -175,6 +177,7 @@ export function TopBar({ mode, fileName, canDebug, onStartDebug, onOpenHelp, run
           >
             {icons.back}
           </button>
+          </>}
           <button
             type="button"
             className="btn-icon purple"

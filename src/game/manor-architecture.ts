@@ -3,16 +3,8 @@ import type { Material, Object3D } from 'three';
 import { BAY, CRYPT_DEPTH, type Layout, type Point, type Room } from './manor-layout.ts';
 import { prop } from './manor-models.ts';
 import type { ManorAssets, Model, Size } from './manor-models.ts';
-import { ROOM_PURPOSE_LABELS } from '../state/manor-rooms.ts';
+import { buildFirstPersonInterior } from './manor-interior.ts';
 import type { RoomPurpose } from '../state/manor-rooms.ts';
-
-const WORK_AREAS: Record<RoomPurpose, readonly [string, string, string]> = {
-  entry: ['INPUT', 'RESULT', 'VARIABLES & CALLS'],
-  memory: ['SIZE', 'RETURN', 'ALLOCATE STORAGE'],
-  control: ['CONDITION', 'RETURN', 'COMPARE & CHANGE'],
-  output: ['VALUE', 'RETURN', 'WRITE OUTPUT'],
-  study: ['INPUT', 'RETURN', 'EDIT FUNCTION'],
-};
 
 export interface Door {
   room: Room;
@@ -29,6 +21,9 @@ export function buildManor(
   assets: ManorAssets, layout: Layout, purposes: ReadonlyMap<string, RoomPurpose>,
 ) {
   const root = new Group();
+  const interior = buildFirstPersonInterior(layout);
+  const firstPersonInterior = interior.root;
+  root.add(firstPersonInterior);
   const bays: { x: number; z: number; group: Group }[] = [];
   const doors: Door[] = [];
   const occluders: Object3D[] = [];
@@ -77,10 +72,6 @@ export function buildManor(
       const group = new Group();
       root.add(group);
       bays.push({ x, z: wing.z, group });
-      const marker = manorSign(wing.index === 0 ? (x === east ? 'GARDEN ↓' : 'ENTRY WING') : 'WING ' + (wing.index + 1), true);
-      marker.position.set(x, 2.28, wing.z);
-      group.add(marker);
-      signs.push(marker);
       place(group, 'standingLight', x + (x === east ? 1.55 : -1.55), 0, wing.z - 1.48, [0.38, 1.5]);
       lamps.push(new Vector3(x + (x === east ? 1.55 : -1.55), 1.37, wing.z - 1.48));
       if (wing.index === 0) continue;
@@ -141,26 +132,10 @@ export function buildManor(
     roomSign.scale.set(2.5, 0.625, 1);
     group.add(roomSign);
     signs.push(roomSign);
-    const [inputArea, returnArea, workArea] = WORK_AREAS[purpose];
-    for (const [label, sx, sz] of [
-      [inputArea, -2.6, -2.7], [returnArea, 2.6, -2.7], [workArea, 0, -8.9]
-    ] as const) {
-      const marker = manorSign(label, true);
-      marker.position.set(sx, 0.24, sz);
-      marker.scale.set(sz < -8 ? 2.6 : 1.6, sz < -8 ? 0.65 : 0.4, 1);
-      group.add(marker);
-      signs.push(marker);
-      place(group, 'medallion', sx, 0.006, sz, [0.9, 0.02, 0.9]);
-    }
     place(group, purpose === 'memory' ? 'kitchen' : 'desk', x, 0, -7.5, [2.4, 1.07, 1.04]);
     place(group, 'shelf', x - 3.23, 0, -7.2, [1.75, 1.85, 0.52], -Math.PI / 2);
     place(group, 'chair', x + 3.32, 0, -8.45, [0.65], -0.65);
     place(group, purpose === 'control' ? 'banner' : 'blueBanner', 2.7, 0.95, -9.53, [0.98, 1.6]);
-    const plaque = manorSign(ROOM_PURPOSE_LABELS[purpose], true);
-    plaque.position.set(0, 2.3, -9.32);
-    plaque.scale.set(3.3, 0.825, 1);
-    group.add(plaque);
-    signs.push(plaque);
     if (purpose === 'memory') {
       // A storage bay behind the bench; the door-to-bench aisle stays clear.
       place(group, 'lowWall', -2.75, 0, -8.9, [1.65, 0.72, 0.25]);
@@ -245,7 +220,10 @@ export function buildManor(
     });
     return { bounds: new Box3().setFromObject(part), materials, opacity: 1 };
   });
-  return { root, bays, doors, cutaways, lamps, signs, hatches };
+  return {
+    root, bays, doors, cutaways, lamps, signs, hatches, firstPersonInterior,
+    disposeFirstPersonInterior: interior.dispose,
+  };
 }
 
 export function manorSign(label: string, brass: boolean): Sprite {

@@ -60,11 +60,6 @@
 .coding-workbench footer > div { display: flex; justify-content: space-between; gap: 8px; }
 .coding-workbench .workbench-apply { color: #172d2b; background: #a6e6d9; border-color: #a6e6d9; }
 .manor-map-frame[data-coding='true'] :is(.manor-minimap, .manor-inspector) { visibility: hidden; }
-.manor-engine { color: #c3b7a7; font-size: 10px; }
-.manor-speed { display: flex; align-items: center; gap: 5px; color: #e9d8c2; font-size: 11px; }
-.manor-speed select { min-height: 32px; color: #f4e1bf; background: #30293d; border: 1px solid #8a7155; border-radius: 3px; }
-.manor-map-frame[data-coding='true'] .manor-action { max-width: calc(100% - 380px); }
-.manor-map-frame[data-coding='true']:has(.manor-play[data-compact='true']) .manor-action { visibility: hidden; }
 @media (max-width: 700px) {
   .coding-workbench { top: 8px; right: 8px; width: min(340px, calc(100% - 16px)); max-height: calc(100% - 16px); padding: 12px; }
 }
@@ -77,6 +72,13 @@
 }
 .manor-viewport { position: absolute; inset: 0; touch-action: none; cursor: grab; }
 .manor-viewport:active { cursor: grabbing; }
+.manor-world-marker {
+  position: absolute; transform: translate(-50%, -100%); pointer-events: none;
+  color: #b3f6d8; background: #10251ef2; border: 1px solid #72ab95;
+  padding: 5px 10px; font: 600 14px/1.35 ui-monospace, monospace;
+  max-width: 68%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.manor-world-marker[hidden] { display: none; }
 .manor-viewport canvas {
   display: block;
   width: 100%;
@@ -108,422 +110,160 @@
 .shell[data-view='manor'] .btn-run { box-shadow: none; }
 .shell[data-view='manor'] .btn-run:disabled { background: var(--container); color: var(--muted); }
 .shell[data-view='manor'] .file-pill, .shell[data-view='manor'] .deck { border-radius: 3px; }
-.manor-viewport:focus-visible { outline: 1px solid #c59c63; outline-offset: -3px; }
-.manor-heading {
-  position: absolute;
-  top: 22px;
-  left: 23px;
-  right: 23px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  justify-items: start;
-  gap: 10px;
-  pointer-events: none;
-}
-.manor-stage:has(.manor-play) > .inspector {
-  width: min(320px, 43%);
-}
-.manor-stage:has(.manor-play) > .inspector :is(.tabs, .kv div) {
-  flex-wrap: wrap;
-  overflow-wrap: anywhere;
-}
-.manor-stage:has(> .inspector) .manor-heading {
-  right: min(342px, calc(43% + 22px));
-}
-.manor-location {
-  display: grid;
-  gap: 6px;
-  line-height: 1;
-  text-shadow: 0 2px 14px #171223, 0 1px 3px #171223;
-}
-.manor-kicker { color: #eac99f; font: 650 10px/1 system-ui; letter-spacing: 0.16em; text-transform: uppercase; }
-.manor-location strong {
-  font: 400 clamp(21px, 2.4vw, 38px)/1.08 Georgia, serif;
-  overflow-wrap: anywhere;
-}
-.manor-journal {
-  box-sizing: border-box;
-  display: grid;
-  gap: 7px;
-  width: min(324px, 100%);
-  padding: 10px 12px;
-  color: #f4e1bf;
-  background: #1d192a;
-  border: 1px solid #8a7155;
-  box-shadow: 0 3px 16px #120d19ae;
-  font-size: 12px;
-  pointer-events: auto;
-}
-.manor-journal-step, .manor-journal-heap, .manor-journal-controls {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  column-gap: 6px;
-  row-gap: 5px;
-}
-.manor-journal-step { border-bottom: 1px solid #615040; padding-bottom: 6px; }
-.manor-journal-step strong { font: 650 12px/1.3 ui-monospace, monospace; }
-.manor-journal-step span, .manor-journal-travel { color: #a6e6d9; }
-.manor-journal-stack, .manor-journal-output { overflow-wrap: anywhere; }
-.manor-journal-stack, .manor-journal-next, .manor-journal-skip { color: #e9d8c2; }
-.manor-journal-stack span, .manor-journal-heap span, .manor-journal-output span {
-  color: #c7af94;
-  margin-right: 3px;
-}
-.manor-journal-output { display: grid; gap: 3px; }
-.manor-journal-output code {
-  display: block;
-  color: #a6e6d9;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  overflow: hidden;
-}
-.manor-journal-controls { justify-content: start; }
-.manor-execution {
-  --event-ink: #e9c781;
-  display: grid;
-  gap: 5px;
-  padding: 6px 8px;
-  background: #2a2335;
-  border-left: 3px solid var(--event-ink);
-}
-.manor-execution[data-event='allocate'],
-.manor-execution[data-event='call'] { --event-ink: #88e7ce; }
-.manor-execution[data-event='release'],
-.manor-execution[data-event='output'] { --event-ink: #b7ccff; }
-.manor-execution[data-event='branch'],
-.manor-execution[data-event='loop'] { --event-ink: #ddbbff; }
-.manor-execution[data-event='fault'] { --event-ink: #ff9c86; }
-.manor-play button.manor-execution-place {
-  justify-self: start;
-  min-height: 24px;
-  padding: 3px 0;
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--event-ink);
-  text-align: left;
-  font: 550 11px/1.2 ui-monospace, monospace;
-  overflow-wrap: anywhere;
-}
-.manor-play button.manor-execution-place:hover { text-decoration: underline; }
-.manor-execution-copy { display: grid; gap: 3px; }
-.manor-execution-copy strong { font: 500 17px/1.1 Georgia, serif; overflow-wrap: anywhere; }
-.manor-execution-detail {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  color: #e9d8c2;
-}
-.manor-hud {
-  position: absolute;
-  left: 18px;
-  right: 18px;
-  bottom: 16px;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px 14px;
-  pointer-events: none;
-}
-.manor-hud-controls, #manor-controls, .manor-plot-pages {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px;
-  border: 1px solid #967a5a70;
-  background: #181625ef;
-  pointer-events: auto;
-}
-#manor-controls { padding: 8px 10px; font-size: 11px; color: #e9dcc7; }
-.manor-play kbd {
-  display: inline-block;
-  padding: 2px 4px;
-  margin-inline: 1px;
-  border: 1px solid #94775a;
-  color: #ffe3af;
-  font: 10px/1.15 ui-monospace, monospace;
-  white-space: nowrap;
-}
+.manor-viewport:focus-visible { outline: 2px solid #8ee4ef; outline-offset: -3px; }
 .manor-play button, .manor-play select {
-  min-height: 28px;
-  border: 1px solid #78644d;
-  border-radius: 2px;
-  color: #f5e0bc;
-  background: #242033;
-  padding-inline: 8px;
-  font: 600 11px/1.2 system-ui, sans-serif;
+  min-height: 32px; padding: 5px 8px; border: 1px solid #526270; border-radius: 3px;
+  color: #e2ebed; background: #202e38; font: 600 12px/1.2 system-ui, sans-serif;
 }
 .manor-play button:hover, .manor-play select:hover,
-.manor-play button[aria-pressed="true"] { border-color: #d6ac6b; background: #43364a; }
-.manor-play button:focus-visible, .manor-play select:focus-visible { outline: 2px solid #ffe3af; }
-.manor-play button:disabled { opacity: 0.45; }
-.manor-play .manor-offer {
-  position: absolute;
-  bottom: 106px;
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: calc(100% - 36px);
-  padding: 8px 13px;
-  background: #201928f7;
-  border-color: #d6ac6b;
-  box-shadow: 0 4px 22px #09070ac0;
-}
-.manor-plot-pages { position: absolute; left: 18px; bottom: 60px; font-size: 11px; }
+.manor-play button[aria-pressed='true'] { background: #344b58; border-color: #83c6d1; }
+.manor-play :is(button, select, input):focus-visible { outline: 2px solid #8ee4ef; outline-offset: 2px; }
+.manor-play button:disabled { opacity: .45; }
+.manor-play kbd { padding: 2px 4px; border: 1px solid #657984; color: #dcebed; font: 10px ui-monospace, monospace; }
 .manor-loading { position: absolute; inset: 42% 0 auto; text-align: center; }
 .manor-loading[role='alert'] {
-  inset: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-content: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 24px;
-  color: #f4e1bf;
-  background: #211d30;
+  inset: 0; display: flex; flex-wrap: wrap; align-content: center; justify-content: center;
+  gap: 12px; padding: 24px; color: #e2ebed; background: #18232c;
 }
-.manor-camera {
-  position: absolute;
-  bottom: 60px;
-  right: 18px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
+.manor-load-note { position: absolute; right: 12px; bottom: 120px; color: #d5e5e8; background: #18232cf2; font-size: 11px; }
+.manor-stack { position: absolute; z-index: 4; top: 10px; left: 10px; width: min(430px, calc(100% - 230px)); }
+.manor-view-status { padding: 5px 8px; color: #b7cbd0; background: #182630ed; font-size: 11px; }
+.manor-view-status strong { display: block; color: #e2ebed; }
+.manor-view-status span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.manor-play .manor-stack-toggle { display: flex; width: 100%; align-items: center; gap: 8px; text-align: left; background: #182630ed; }
+.manor-call-path { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #f1c783; font: 12px/1.3 ui-monospace, monospace; }
+.manor-stack-list, .manor-tools-panel, .manor-journal, .manor-floor-plan, .manor-minimap {
+  box-sizing: border-box; color: #e2ebed; background: #182630f5; border: 1px solid #50636e;
+  box-shadow: 0 5px 20px #09111799; font-size: 12px;
 }
-.manor-camera button { font: 16px/1 system-ui, sans-serif; min-width: 30px; }
-.manor-floor-plan {
-  position: absolute;
-  z-index: 1;
-  left: 18px;
-  bottom: 61px;
-  width: min(345px, calc(100% - 36px));
-  max-height: calc(100% - 125px);
-  overflow: auto;
-  padding: 12px;
-  display: grid;
-  gap: 8px;
-  background: #211c2cf5;
-  border: 1px solid #a1805d;
-  box-shadow: 0 8px 26px #110d18b3;
+.manor-stack-list { max-height: min(50vh, 320px); overflow: auto; padding: 10px; }
+.manor-stack-list header, .manor-tools-panel header, .manor-plan-header, .manor-journal-step {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
 }
-.manor-plan-header { display: flex; justify-content: space-between; align-items: center; }
-.manor-plan-header strong { font: 20px Georgia, serif; }
-.manor-floor-plan p { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; font-size: 11px; }
-.manor-floor-plan p span::before {
-  content: '';
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 5px;
-  background: #ebc77c;
+.manor-stack-list ol { display: grid; gap: 2px; list-style: none; margin: 8px 0 0; padding: 0; }
+.manor-stack-list li { display: flex; align-items: center; gap: 8px; padding: 4px 5px; border-left: 2px solid #5d7078; overflow-wrap: anywhere; }
+.manor-stack-list li[data-current='true'] { border-color: #f1c783; background: #3c3d34; }
+.manor-stack-list li > button { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; }
+.manor-stack-list li > button > span:nth-child(2) { display: grid; min-width: 0; }
+.manor-stack-list small, .manor-stack-depth { color: #aabdc3; font-size: 10px; }
+.manor-stack-list em { margin-left: auto; color: #f1c783; font-size: 10px; font-style: normal; }
+.manor-stack-list p { margin: 8px 0 0; }
+.manor-tools { position: absolute; z-index: 5; top: 10px; right: 10px; display: flex; gap: 6px; }
+.manor-tools-panel { position: absolute; top: calc(100% + 6px); right: 0; width: min(240px, calc(100cqw - 20px));
+  max-height: min(70vh, 480px); overflow: auto; display: grid; gap: 5px; padding: 8px; }
+.manor-tools-panel > button { text-align: left; }
+.manor-speed { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.manor-camera { display: flex; flex-wrap: wrap; gap: 4px; }
+.manor-camera button { min-width: 30px; font-size: 15px; }
+#manor-controls { color: #bdcdd1; line-height: 1.8; }
+.manor-action {
+  --event-ink: #85dce6; position: absolute; z-index: 3; left: 10px; right: 10px; bottom: 10px;
+  box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center; gap: 5px 12px; padding: 8px 10px; color: #e2ebed;
+  background: #182630f5; border-left: 3px solid var(--event-ink); font: 12px/1.35 system-ui, sans-serif;
 }
-.manor-floor-plan p span + span::before { background: #8adacf; }
+.manor-action[data-event='call'] { --event-ink: #f1c783; }
+.manor-action[data-event='fault'] { --event-ink: #ff9a88; }
+.manor-action-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; color: #b7cbd0; }
+.manor-action-meta > span:first-child { color: var(--event-ink); font-weight: 700; overflow-wrap: anywhere; }
+.manor-engine, .manor-next-hint { color: #b7cbd0; }
+.manor-action-content { display: grid; gap: 4px; min-width: 0; }
+.manor-code-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.manor-code-row > span:first-child, .manor-change-strip > span:first-child { flex: none; color: #b7cbd0; font: 11px/1.3 system-ui, sans-serif; }
+.manor-play .manor-action-source { flex: 0 1 auto; padding: 0; min-height: 20px; max-width: 45%; overflow: hidden; text-overflow: ellipsis; border: 0; background: transparent; color: #a5e3eb; text-align: left; white-space: nowrap; }
+.manor-source-line { flex: 1; min-width: 0; color: #d1dfe2; font: 12px/1.3 ui-monospace, monospace; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.manor-change-strip { display: flex; align-items: center; gap: 10px; min-width: 0; font: 12px/1.3 ui-monospace, monospace; }
+.manor-change-strip > span:not(:first-child) { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.manor-change-strip button { flex: none; }
+.manor-change-strip b { color: #85dce6; }
+.manor-transport { grid-column: 2; grid-row: 2; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 420px; }
+.manor-play .manor-next-step { color: #182630; background: #85dce6; border-color: #85dce6; font-weight: 700; }
+.manor-play .manor-next-step:hover:not(:disabled) { color: #182630; background: #b5eff4; }
+.manor-action-error { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; color: #ffb6a8; }
+.manor-action-error span { flex: 1 1 200px; }
+.manor-map-frame:has(.manor-action-error) .toast[data-testid='error'] { display: none; }
+.manor-heading { position: absolute; z-index: 4; top: 88px; bottom: calc(var(--manor-dock-height, 120px) + 20px); left: 10px; display: flex; flex-direction: column; align-items: flex-start; pointer-events: none; }
+.manor-heading > * { pointer-events: auto; }
+.manor-location { color: #e2ebed; font-size: 11px; }
+.manor-route { display: flex; gap: 8px; align-items: center; max-width: 100%; }
+.manor-route span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.manor-journal { box-sizing: border-box; display: grid; flex: 0 1 auto; gap: 8px; width: min(380px, calc(100cqw - 20px)); min-height: 0; max-height: 100%; overflow: auto; overscroll-behavior: contain; padding: 10px; }
+.manor-journal-output { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.manor-change-list { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.manor-change-list li { display: grid; gap: 4px; padding-top: 7px; border-top: 1px solid #50636e; overflow-wrap: anywhere; }
+.manor-change-list li strong { color: #85dce6; }
+.manor-change-list li small { color: #aabdc3; }
+.manor-frame-picker { display: grid; gap: 4px; }
+.manor-frame-picker select { min-width: 0; width: 100%; }
+.manor-inspected-source, .manor-inspection-values > div, .manor-inspection-heap > div { display: grid; gap: 5px; overflow-wrap: anywhere; }
+.manor-inspection-values > div, .manor-inspection-heap > div { border-top: 1px solid #50636e; padding: 8px 4px; }
+.manor-journal [data-inspected='true'] { border-left: 3px solid #85dce6; background: #243b44; padding-left: 8px; }
+.manor-journal small { color: #b7cbd0; }
+.manor-journal pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, monospace; }
+.manor-journal h3 { margin: 6px 0; font-size: 13px; }
+.manor-journal dl { margin: 5px 0; }
+.manor-journal dd { margin: 2px 0 8px 12px; }
+.manor-journal summary { cursor: pointer; color: #85dce6; }
+.manor-play .manor-values-toggle { justify-self: start; color: #a5e3eb; }
+.manor-floor-plan { position: absolute; z-index: 7; top: 48px; left: 10px; width: min(345px, calc(100% - 20px));
+  max-height: calc(100% - 60px); overflow: auto; display: grid; gap: 8px; padding: 10px; }
+.manor-floor-plan p { display: flex; gap: 10px; margin: 0; }
+.manor-floor-plan p span::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 5px; background: #f1c783; }
+.manor-floor-plan p span + span::before { background: #85dce6; }
+.manor-search { display: grid; gap: 5px; }
+.manor-search input { min-width: 0; padding: 8px; color: #e2ebed; background: #15232d; border: 1px solid #607780; }
 .manor-wings { display: grid; gap: 6px; }
-.manor-wing {
-  display: grid;
-  grid-template-columns: repeat(var(--rooms-per-side), minmax(0, 1fr));
-  grid-template-rows: auto minmax(26px, auto) 7px minmax(26px, auto);
-  gap: 3px;
-  border-inline: 2px solid #72585a;
-  padding: 4px;
-}
-.manor-wing[data-current='true'] { border-inline-color: #e1b573; }
-.manor-wing-title { grid-column: 1 / -1; font-size: 11px; color: #edc992; }
-.manor-hall { grid-row: 3; grid-column: 1 / -1; background: #72585a; }
-.manor-wing button {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.manor-wing button[aria-current] { box-shadow: inset 0 -3px #ebc77c; }
-.manor-wing button[data-running='true'] { border-color: #8adacf; color: #a6efe4; }
-.manor-play .manor-route {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 100%;
-  background: #211828ed;
-  pointer-events: auto;
-}
-.manor-route span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.manor-minimap {
-  position: absolute;
-  right: 18px;
-  bottom: 108px;
-  width: clamp(146px, 21cqw, 215px);
-  padding: 8px;
-  box-sizing: border-box;
-  background: #191725f0;
-  color: #ead8b7;
-  border: 1px solid #8a7155;
-  box-shadow: 0 3px 14px #100b1799;
-}
+.manor-wing { display: grid; grid-template-columns: repeat(var(--rooms-per-side), minmax(0, 1fr));
+  grid-template-rows: auto minmax(26px, auto) 7px minmax(26px, auto); gap: 3px; border-inline: 2px solid #50636e; padding: 4px; }
+.manor-wing[data-current='true'] { border-inline-color: #f1c783; }
+.manor-wing-title { grid-column: 1 / -1; color: #cbdadd; }
+.manor-hall { grid-row: 3; grid-column: 1 / -1; background: #50636e; }
+.manor-wing button { min-width: 0; overflow: hidden; white-space: normal; overflow-wrap: anywhere; }
+.manor-wing button[aria-current] { box-shadow: inset 0 -3px #f1c783; }
+.manor-wing button[data-running='true'] { border-color: #85dce6; color: #a5e3eb; }
+.manor-minimap { position: absolute; z-index: 4; top: 48px; right: 10px; width: min(215px, 48%); max-height: calc(100% - 60px); overflow: auto; padding: 8px; }
 .manor-minimap header { display: flex; align-items: center; justify-content: space-between; gap: 5px; }
-.manor-minimap header strong { font: 600 11px system-ui; }
-.manor-minimap header span { margin-left: 7px; color: #baac95; }
-.manor-minimap svg { display: block; width: 100%; height: clamp(130px, 23cqw, 210px); margin-top: 5px; }
-.manor-minimap small { display: block; font-size: 9px; color: #bdac96; margin-top: 4px; }
-.minimap-passage { fill: #514257; stroke: #9b8296; stroke-width: 0.16; }
+.manor-minimap header span { margin-left: 7px; color: #aabdc3; }
+.manor-minimap svg { display: block; width: 100%; height: clamp(100px, 23cqw, 210px); margin-top: 5px; }
+.manor-minimap small { display: block; font-size: 9px; color: #aabdc3; margin-top: 4px; }
+.minimap-level { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-top: 6px; font-size: 10px; }
+.manor-minimap .minimap-location { font-size: 12px; overflow-wrap: anywhere; color: #85dce6; }
+.minimap-passage { fill: #514257; stroke: #9b8296; stroke-width: .16; }
 .minimap-room { cursor: pointer; }
-.minimap-room rect { fill: #322c40; stroke: #987f63; stroke-width: 0.25; }
+.minimap-room rect { fill: #322c40; stroke: #987f63; stroke-width: .25; }
 .minimap-room[data-running='true'] rect { fill: #264e4e; stroke: #8aebd5; }
-.minimap-room:hover rect, .minimap-room:focus-visible rect { stroke: #ffe0a2; stroke-width: 0.55; }
+.minimap-room:hover rect, .minimap-room:focus-visible rect { stroke: #ffe0a2; stroke-width: .55; }
 .minimap-room text { fill: #f4dfbf; font: 1.25px ui-monospace, monospace; text-anchor: middle; pointer-events: none; }
-.minimap-door { stroke: #edc589; stroke-width: 0.5; }
-.minimap-route { stroke: #f1cd86; stroke-width: 0.35; stroke-dasharray: 0.7 0.45; fill: none; pointer-events: none; }
-.minimap-player { fill: #ffe0a2; stroke: #211b2a; stroke-width: 0.22; pointer-events: none; }
-.minimap-guide { fill: #8aebd5; stroke: #122e34; stroke-width: 0.2; pointer-events: none; }
-.minimap-view { fill: none; stroke: #fff0ce; stroke-width: 0.3; pointer-events: none; }
+.minimap-door { stroke: #edc589; stroke-width: .5; }
+.minimap-route { stroke: #f1cd86; stroke-width: .35; stroke-dasharray: .7 .45; fill: none; pointer-events: none; }
+.minimap-player { fill: #ffe0a2; stroke: #211b2a; stroke-width: .22; pointer-events: none; }
+.minimap-guide { fill: #8aebd5; stroke: #122e34; stroke-width: .2; pointer-events: none; }
+.minimap-view { fill: none; stroke: #fff0ce; stroke-width: .3; pointer-events: none; }
 .minimap-hazard { pointer-events: none; }
-.minimap-hazard circle { fill: #7b2c2a; stroke: #ff9a80; stroke-width: 0.3; }
+.minimap-hazard circle { fill: #7b2c2a; stroke: #ff9a80; stroke-width: .3; }
 .minimap-hazard text { fill: #fff2db; text-anchor: middle; font: bold 1.7px system-ui; }
 .minimap-legend { display: flex; gap: 7px; flex-wrap: wrap; font-size: 9px; }
 .minimap-legend span:first-child { color: #ffe0a2; }
 .minimap-legend span:nth-child(2) { color: #8aebd5; }
 .minimap-legend span:last-child { color: #ff9a80; }
-.manor-fault {
-  pointer-events: auto;
-  width: min(324px, 100%);
-  box-sizing: border-box;
-  display: grid;
-  gap: 6px;
-  padding: 10px 12px;
-  border: 1px solid #ee9679;
-  background: #301e2a;
-  color: #ffe5d1;
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-.manor-fault > strong { font: 600 17px Georgia, serif; }
-.manor-fault div { display: flex; flex-wrap: wrap; gap: 5px; }
-.manor-fault small { color: #e3bfae; }
-.manor-play[data-compact='true'] .manor-heading {
-  top: auto;
-  bottom: 147px;
-  left: 8px;
-  right: 8px;
-  z-index: 2;
-}
-.manor-play[data-compact='true'] .manor-location,
-.manor-play[data-compact='true'] .manor-route { display: none; }
-.manor-play[data-compact='true'] .manor-journal {
-  width: 100%;
-  max-height: 255px;
-  overflow: auto;
-}
-.manor-play[data-compact='true'] .manor-journal-step { border-bottom: 0; padding-bottom: 0; }
-.manor-play[data-compact='true'] .manor-minimap {
-  bottom: 196px;
-  z-index: 1;
-}
-.manor-play[data-compact='true'] .manor-minimap:has([aria-expanded='true']) {
-  top: 12px;
-  bottom: auto;
-}
-.manor-play[data-compact='true'] .manor-camera { bottom: 109px; }
-.manor-play[data-compact='true'] .manor-offer { bottom: 248px; }
-.manor-play[data-compact='true']:has(.manor-journal[data-expanded='true']) .manor-offer { display: none; }
-/* On a narrow stage, show one chosen detail surface at a time. Closing it
-   restores the inspector without changing the user's panel preference. */
-.manor-stage:has(.manor-play[data-compact='true'] :is(
-  .manor-journal[data-expanded='true'], .manor-minimap[data-collapsed='false']
-)) > .inspector { visibility: hidden; }
-@container (max-width: 580px) {
-  .manor-minimap { right: 8px; bottom: 140px; width: 150px; }
-  .manor-minimap svg { height: 128px; }
-  .manor-hud { left: 8px; right: 8px; bottom: 8px; }
-  .manor-play .manor-offer { bottom: 135px; }
-  .manor-plot-pages { left: 8px; bottom: 96px; }
-  .manor-floor-plan { left: 8px; bottom: 92px; }
-  .manor-camera { bottom: 96px; right: 8px; }
-  .manor-heading { top: 12px; left: 8px; right: 8px; gap: 7px; }
-  .manor-journal { width: min(294px, 100%); padding: 7px 8px; gap: 5px; }
-}
-@container (max-width: 390px) {
-  .manor-minimap { width: 128px; bottom: 145px; padding: 5px; }
-  .manor-minimap svg { height: 100px; }
-  .manor-minimap small, .minimap-legend { display: none; }
-}
-
-/* One primary action, one optional detail surface, an unobstructed center. */
-.manor-action {
-  position: absolute; top: 10px; left: 12px; right: auto; z-index: 3;
-  width: min(470px, calc(100% - 24px));
-  display: grid; gap: 5px; padding: 10px 14px;
-  background: #171b27f2; color: #f3e5c9; border: 1px solid #697d7b;
-  max-height: 30%; overflow: auto; box-sizing: border-box;
-}
-.manor-action-meta { display: flex; gap: 12px; align-items: center; font-size: 11px; color: #9bdfd2; }
-.manor-load-note { position: absolute; bottom: 150px; right: 12px; padding: 5px 8px; color: #f3e5c9; background: #171b27f2; font: 11px system-ui; }
-.manor-action-meta button { margin-left: auto; }
-.manor-action > strong { font: 600 17px/1.2 system-ui, sans-serif; }
-.manor-action > small { color: #d7c3a8; font-size: 11px; }
-.manor-play .manor-action-source { justify-self: start; padding: 0; border: 0; min-height: 18px;
-  background: transparent; color: #cfbddf; font: 12px ui-monospace, monospace; }
-.manor-change-strip { display: flex; flex-wrap: wrap; gap: 5px 16px; font: 12px/1.5 ui-monospace, monospace; }
-.manor-change-strip > span { max-width: 100%; overflow-wrap: anywhere; color: #e7d6b8; }
-.manor-change-strip b { color: #9aebd7; font-weight: 600; }
-.manor-action-error { display: flex; flex-wrap: wrap; gap: 6px; color: #ffbc9f; font-size: 12px; }
-.manor-action-error > strong { width: 100%; }
-.manor-action-error > span { width: 100%; }
-.manor-play:has(.manor-action) .manor-location { display: none; }
-.manor-play:has(.manor-action) .manor-heading {
-  top: 165px; bottom: auto; left: 12px; right: 12px; z-index: 4;
-}
-.manor-journal { max-height: 310px; overflow: auto; width: min(420px, 100%); }
-.manor-change-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.manor-change-list li { display: grid; gap: 4px; border-top: 1px solid #51485e; padding-top: 7px; overflow-wrap: anywhere; }
-.manor-change-list li strong { color: #9aebd7; }
-.manor-change-list li small { color: #b6afc0; }
-.manor-transport {
-  position: absolute; bottom: 63px; left: 12px; z-index: 3;
-  display: flex; flex-wrap: wrap; gap: 4px; padding: 5px;
-  background: #171b27f2; color: #f3e5c9; border: 1px solid #697d7b;
-}
-.minimap-level { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-top: 6px; font-size: 10px; }
-.manor-minimap .minimap-location { font-size: 12px; overflow-wrap: anywhere; color: #a6ebd9; }
-.manor-search { display: grid; gap: 5px; font-size: 12px; }
-.manor-search input { min-width: 0; padding: 8px; background: #171b27; color: #f3e5c9; border: 1px solid #697d7b; }
-.manor-wing button { white-space: normal; overflow-wrap: anywhere; min-height: 32px; }
-.manor-stage:has(.manor-action) > .inspector { top: 175px; }
-.manor-stage:has(.manor-play[data-details='true']) > .inspector { visibility: hidden; }
-.manor-play[data-compact='true'] .manor-action { left: 6px; right: 6px; padding: 7px 8px; max-height: 31%; }
-.manor-play[data-compact='true'] .manor-action > strong { font-size: 14px; }
-.manor-play[data-compact='true'] .manor-action-meta { gap: 5px; font-size: 10px; }
-.manor-play[data-compact='true'] .manor-change-strip { font-size: 11px; }
-.manor-play[data-compact='true'] .manor-transport { bottom: 91px; left: 6px; right: 6px; }
-.manor-play[data-compact='true'] .manor-camera { bottom: 171px; }
-.manor-play[data-compact='true'] .manor-minimap { bottom: 210px; right: 6px; }
-.manor-play[data-compact='true'] .manor-minimap:has([aria-expanded='true']) { top: 160px; bottom: auto; }
-.manor-play[data-compact='true'] #manor-controls { display: none; }
-.manor-play[data-compact='true'] .manor-hud { bottom: 8px; }
-.manor-play[data-compact='true'] .manor-journal { max-height: calc(100cqh - 315px); }
-.manor-stage:has(.manor-play[data-compact='true']) > .inspector { visibility: hidden; }
-@container (max-width: 580px) {
-  .manor-transport { bottom: 91px; left: 8px; }
-  .manor-camera { bottom: 133px; }
-  .manor-minimap { bottom: 174px; }
-}
-
-.manor-call-path { color: #c8bada; font: 11px/1.3 ui-monospace, monospace; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.manor-inspection { white-space: pre-wrap; overflow-wrap: anywhere; }
-.manor-play[data-compact='true'] .manor-action-meta > span:first-child { max-width: 110px; }
-
-/* The in-scene fault already offers the source link and recovery action. */
-.manor-map-frame:has(.manor-action-error) .toast[data-testid='error'] { display: none; }
-
-.manor-play[data-wardrobe='true'] > :is(.manor-heading, .manor-hud, .manor-minimap,
-  .manor-action, .manor-transport, .manor-camera, .manor-load-note,
-  .manor-offer, .manor-wardrobe-toggle) { visibility: hidden; }
-.manor-wardrobe-toggle {
-  position: absolute; top: 12px; right: 12px; z-index: 4;
-}
-.manor-play:has(.manor-action) .manor-wardrobe-toggle { top: 154px; }
-.manor-map-frame:has(.coding-workbench) .manor-wardrobe-toggle { visibility: hidden; }
-.manor-play:has(.manor-floor-plan) .manor-wardrobe-toggle { visibility: hidden; }
+.manor-play .manor-offer { position: absolute; bottom: calc(var(--manor-dock-height, 100px) + 20px); left: 50%; transform: translateX(-50%);
+  max-width: calc(100% - 20px); padding: 8px; background: #182630ed; }
+.manor-plot-pages { position: absolute; left: 10px; bottom: calc(var(--manor-dock-height, 100px) + 20px); display: flex; align-items: center; gap: 5px; background: #182630ed; }
+.manor-play[data-wardrobe='true'] > :is(.manor-heading, .manor-tools, .manor-minimap, .manor-action,
+  .manor-load-note, .manor-offer, .manor-stack, .manor-plot-pages) { visibility: hidden; }
 .manor-stage:has(.manor-play[data-wardrobe='true']) > .inspector,
 .manor-map-frame:has(.manor-play[data-wardrobe='true']) .toast { visibility: hidden; }
+.manor-stage:has(.manor-play[data-details='true']) > .inspector,
+.manor-stage:has(.manor-play[data-compact='true']) > .inspector { visibility: hidden; }
+@container (max-width: 600px) {
+  .manor-stack { width: min(430px, calc(100% - 145px)); }
+  .manor-tools { flex-direction: column; align-items: stretch; max-width: 125px; }
+  .manor-minimap { top: 88px; max-height: calc(100% - 100px); }
+  .manor-action { left: 6px; right: 6px; bottom: 6px; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 6px 8px; }
+  .manor-action-meta { gap: 3px 7px; font-size: 10px; }
+  .manor-transport { grid-column: 1; grid-row: auto; justify-content: flex-start; max-width: none; }
+  .manor-transport button { padding: 5px 6px; font-size: 11px; }
+  .manor-code-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 5px; }
+  .manor-play .manor-action-source { max-width: 100%; }
+  .manor-code-row .manor-source-line { grid-column: 1 / -1; }
+}

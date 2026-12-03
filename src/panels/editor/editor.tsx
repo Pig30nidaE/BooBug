@@ -201,6 +201,7 @@ export function Editor(props: EditorProps) {
   const { notExecuted, changedLines = null, breakpoints, values, onChange } = props;
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
+  const lastJump = useRef<number | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   // Latest callbacks, read by the keymap built once.
@@ -274,6 +275,8 @@ export function Editor(props: EditorProps) {
     return () => {
       created.destroy();
       view.current = null;
+      // A recreated view has not consumed the navigation request (including StrictMode remounts).
+      lastJump.current = null;
     };
     // The editor owns its text after the first render, so text is read once here.
   }, []);
@@ -347,7 +350,6 @@ export function Editor(props: EditorProps) {
   }, [fileId, highlightLine, highlightKind]);
 
   const jumpTo = props.jumpTo ?? null;
-  const lastJump = useRef<number | null>(null);
   useEffect(() => {
     const current = view.current;
     if (

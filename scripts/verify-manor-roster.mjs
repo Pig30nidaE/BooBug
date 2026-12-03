@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { CHARACTERS, CHARACTER_SKINS } from '../src/state/character-style.ts';
+import { clickViewTool } from './manor-browser-tools.mjs';
 
 const outputRoot = process.env.BOOBUG_OUTPUT_DIR ?? process.env.KIROCREW_SCRATCH;
 if (!outputRoot) throw new Error('Set BOOBUG_OUTPUT_DIR or KIROCREW_SCRATCH.');
@@ -16,10 +17,10 @@ const key = 'boobug.character-style.v2';
 const report = [];
 async function open(page) {
   await page.goto(url);
-  await page.getByRole('button', { name: 'Wardrobe', exact: true }).waitFor({ timeout: 45000 });
+  await page.getByRole('button', { name: 'View tools', exact: true }).waitFor({ timeout: 45000 });
   const focus = page.getByRole('button', { name: 'Focus game', exact: true });
   if (await focus.isVisible()) await focus.click();
-  await page.getByRole('button', { name: 'Wardrobe', exact: true }).click();
+  await clickViewTool(page, 'Wardrobe');
   return page.getByRole('dialog', { name: 'Character wardrobe', exact: true });
 }
 try {
@@ -49,7 +50,7 @@ try {
         await page.keyboard.up('Shift');
         await page.keyboard.up(direction);
         await page.waitForTimeout(150);
-        await page.getByRole('button', { name: 'Wardrobe', exact: true }).click();
+        await clickViewTool(page, 'Wardrobe');
         continue;
       }
       await dialog.getByRole('button', { name: 'Preview walk', exact: true }).click();
@@ -108,7 +109,7 @@ try {
       await page.waitForTimeout(250);
       await page.keyboard.up('Shift');
       await page.keyboard.up('KeyW');
-      await page.getByRole('button', { name: 'Wardrobe', exact: true }).click();
+      await clickViewTool(page, 'Wardrobe');
       report.push(character.id + ': body, skins, fitted coats, Apply, actual keyboard movement');
     }
     if (!recording) {
@@ -135,8 +136,8 @@ try {
       await page.screenshot({ path: path.join(output, 'game-scale.png') });
       await dialog.press('Escape');
       await page.reload();
-      await page.getByRole('button', { name: 'Wardrobe', exact: true }).waitFor({ timeout: 45000 });
-      await page.getByRole('button', { name: 'Wardrobe', exact: true }).click();
+      await page.getByRole('button', { name: 'View tools', exact: true }).waitFor({ timeout: 45000 });
+      await clickViewTool(page, 'Wardrobe');
       assert.equal(await dialog.getByRole('button', { name: 'Bigfoot', exact: true })
         .getAttribute('aria-pressed'), 'true');
       assert.equal(await dialog.getByRole('button', { name: 'Favorite Bigfoot', exact: true })

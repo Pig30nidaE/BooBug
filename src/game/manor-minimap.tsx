@@ -11,7 +11,6 @@ export interface ManorMapPosition {
 }
 
 interface Props {
-  compact: boolean;
   layout: Layout;
   position: ManorMapPosition;
   following: boolean;
@@ -19,12 +18,12 @@ interface Props {
   fault: string | null;
   onRoom: (name: string) => void;
   onGraveyard: () => void;
+  onClose: () => void;
 }
 
 export function ManorMinimap({
-  compact, layout, position, following, activeRoom, fault, onRoom, onGraveyard,
+  layout, position, following, activeRoom, fault, onRoom, onGraveyard, onClose,
 }: Props) {
-  const [collapsed, setCollapsed] = useState(compact);
   const [selectedWing, setSelectedWing] = useState<number | null>(null);
   const left = layout.west - 3;
   const width = layout.east - left + 6;
@@ -38,13 +37,11 @@ export function ManorMinimap({
     Math.abs(room.z - focus.z) < 4)?.name;
   const route = [focus, ...position.route].map(point => point.x + ',' + point.z).join(' ');
   return (
-    <aside className="manor-minimap" aria-label="Live minimap" data-collapsed={collapsed}>
+    <aside className="manor-minimap" aria-label="Live minimap">
       <header>
         <strong>Minimap <span>N ↑</span></strong>
-        <button type="button" aria-expanded={!collapsed} aria-controls="manor-minimap-map"
-          onClick={() => setCollapsed(value => !value)}>{collapsed ? 'Show' : 'Hide'}</button>
+        <button autoFocus type="button" aria-label="Close minimap" onClick={onClose}>Close</button>
       </header>
-      {!collapsed && <>
         <div className="minimap-level">
           <button type="button" aria-label="Previous wing" disabled={wing === 0}
             onClick={() => setSelectedWing(wing - 1)}>←</button>
@@ -98,7 +95,6 @@ export function ManorMinimap({
         <div className="minimap-legend"><span>● You</span><span>◆ Execution</span><span>! Fault</span></div>
         <small className="minimap-location">{here ? here + '()' : inCrypt ? 'Heap garden' : 'Corridor'}</small>
         <small>Room numbers · full names in Floor plan</small>
-      </>}
     </aside>
   );
 }
