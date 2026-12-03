@@ -166,3 +166,22 @@ test('a failed load sets a notice and reports false', async () => {
   }
   assert.ok(store.getState().notice?.startsWith('Saved files could not be loaded'));
 });
+test('stored files from outside a folder do not come back', async () => {
+  const persistence = createMemoryPersistence();
+  const stored = (id: string, origin: string) => ({
+    id,
+    name: 'a.c',
+    origin,
+    kind: 'c',
+    text: EDITED,
+    savedText: EDITED,
+  });
+  await persistence.saveFile(stored('local:1', 'local') as unknown as WorkspaceFile);
+  await persistence.saveFile(stored('user:1', 'user') as unknown as WorkspaceFile);
+  const store = createStore(initialWorkspace(EXAMPLES));
+  await restoreWorkspace(store, persistence, createController());
+  const { files, folders, openTabs } = store.getState();
+  assert.deepEqual(files.filter((f) => f.origin !== 'example'), []);
+  assert.deepEqual(folders, []);
+  assert.deepEqual(openTabs.filter((id) => id.startsWith('local:') || id.startsWith('user:')), []);
+});

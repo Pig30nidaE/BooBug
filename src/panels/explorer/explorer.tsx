@@ -12,7 +12,6 @@ interface ExplorerProps {
   openTabs: readonly string[];
   onOpen(id: string): void;
   onClose(): void;
-  onOpenFiles(): void;
   onOpenFolder(): void;
   onCreateInFolder?(folderId: string, name: string): Promise<FileOpResult>;
   onDeleteInFolder?(folderId: string, relPath: string): Promise<FileOpResult>;
@@ -28,7 +27,6 @@ export function Explorer({
   openTabs,
   onOpen,
   onClose,
-  onOpenFiles,
   onOpenFolder,
   onCreateInFolder,
   onDeleteInFolder,
@@ -46,9 +44,6 @@ export function Explorer({
       <div className="dock-head">
         <span className="pixel explorer-title">Files</span>
         <span className="ex-tools">
-          <button type="button" className="btn-icon" title="Open file…" onClick={onOpenFiles}>
-            ⇪
-          </button>
           <button
             type="button"
             className="btn-icon"
@@ -72,9 +67,6 @@ export function Explorer({
             <div className="ex-project-cta-actions">
               <button type="button" className="btn-chip green" onClick={onOpenFolder}>
                 Open folder…
-              </button>
-              <button type="button" className="btn-chip" onClick={onOpenFiles}>
-                Open file…
               </button>
             </div>
           </div>

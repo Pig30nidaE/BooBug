@@ -4,8 +4,8 @@
 import { actions, store } from '../state/app-store.ts';
 import { type FileOpResult, resolveNewFilePath } from '../state/files/file-ops.ts';
 import { getHandle } from '../state/files/handles.ts';
-import { isSourcePath, limitEntries, MAX_FOLDER_BYTES } from '../state/files/limit-entries.ts';
-import type { ScannedEntry } from '../state/files/local-sources.ts';
+import { isSourcePath, limitEntries } from '../state/files/limit-entries.ts';
+import { classifyDrop, type DropKind, type ScannedEntry } from '../state/files/local-sources.ts';
 import type { DiskBridge } from '../state/session-actions.ts';
 import type { WorkspaceFile } from '../state/types.ts';
 
@@ -35,10 +35,6 @@ interface FsDirectoryHandle extends FsHandle {
 }
 interface PickerWindow {
   showDirectoryPicker?(options?: { mode?: 'read' | 'readwrite' }): Promise<FsDirectoryHandle>;
-  showOpenFilePicker?(options?: {
-    multiple?: boolean;
-    types?: { description: string; accept: Record<string, string[]> }[];
-  }): Promise<FsFileHandle[]>;
 }
 interface DropItem extends DataTransferItem {
   getAsFileSystemHandle?(): Promise<FsHandle | null>;
@@ -49,7 +45,6 @@ const READWRITE: PermissionOptions = { mode: 'readwrite' };
 const SKIPPED_DIRS = new Set(['node_modules', 'build', 'dist', 'target']);
 // Directory entries visited at most, so a huge folder cannot hang the scan.
 const MAX_VISITED = 20_000;
-const ONLY_SOURCES = 'Only C source/header (.c, .h) and text/doc files (README, .md, .txt, Makefile, etc.) can be opened.';
 const NOTHING_FOUND =
   'No readable source or text files were found in that folder (hidden folders and node_modules, build, dist, target are skipped).';
 
@@ -168,35 +163,6 @@ async function findOpenFolder(handle: FsDirectoryHandle): Promise<string | null>
   return null;
 }
 
-async function openFileHandle(handle: FsFileHandle): Promise<void> {
-  if (!isSourcePath(handle.name)) {
-    actions.setNotice(ONLY_SOURCES);
-    return;
-  }
-  for (const file of store.getState().files) {
-    if (file.origin !== 'local') continue;
-    const known = getHandle(file.id) as FsHandle | undefined;
-    if (known?.isSameEntry !== undefined && (await known.isSameEntry(handle))) {
-      actions.openFile(file.id);
-      return;
-    }
-  }
-  const file = await handle.getFile();
-  if (file.size > MAX_FOLDER_BYTES) {
-    actions.setNotice(`${handle.name} is larger than 5 MB.`);
-    return;
-  }
-  actions.addLocalFile({ name: handle.name, text: await file.text() }, handle);
-}
-
-async function openPlainFiles(files: readonly File[]): Promise<void> {
-  const sources = files.filter((f) => isSourcePath(f.name) && f.size <= MAX_FOLDER_BYTES);
-  if (sources.length < files.length) actions.setNotice(ONLY_SOURCES);
-  for (const file of sources) {
-    actions.addLocalFile({ name: file.name, text: await file.text() }, null);
-  }
-}
-
 // A hidden <input type=file>. Resolves with the chosen files, or [] when cancelled.
 function chooseWithInput(setup: (input: HTMLInputElement) => void): Promise<File[]> {
   return new Promise((resolve) => {
@@ -241,32 +207,6 @@ export function openFolder(): Promise<void> {
   });
 }
 
-// "Open file…": C sources and readable project text files through showOpenFilePicker (writable), else plain upload.
-export function openFiles(): Promise<void> {
-  return guard(async () => {
-    if (picker.showOpenFilePicker !== undefined) {
-      const handles = await picker.showOpenFilePicker({
-        multiple: true,
-        types: [
-          {
-            description: 'C source & project text files',
-            accept: {
-              'text/plain': ['.c', '.h', '.md', '.txt', '.json', '.yml', '.yaml', '.toml', '.mk', '.sh'],
-            },
-          },
-        ],
-      });
-      for (const handle of handles) await openFileHandle(handle);
-      return;
-    }
-    await openPlainFiles(
-      await chooseWithInput((input) => {
-        input.accept = '.c,.h,.md,.txt,.json,.yml,.yaml,.toml,.mk,.sh';
-      }),
-    );
-  });
-}
-
 // Fallback for a dropped folder without handles: walk the old FileSystemEntry API.
 function entryFiles(root: FileSystemDirectoryEntry): Promise<{ file: File; path: string }[]> {
   const out: { file: File; path: string }[] = [];
@@ -294,8 +234,8 @@ function entryFiles(root: FileSystemDirectoryEntry): Promise<{ file: File; path:
   return walk(root, `${root.name}/`).then(() => out);
 }
 
-// Opens what was dropped: folders become folder groups, files open in tabs. Handles (and so
-// writing back) are used where the browser gives them (Chrome, Edge).
+// Opens what was dropped: the first folder becomes the project, files are refused. Handles (and
+// so writing back) are used where the browser gives them (Chrome, Edge).
 export function openDropped(transfer: DataTransfer): Promise<void> {
   // Items are only readable during the drop event, so everything is requested before any await.
   const items = [...transfer.items].filter((i) => i.kind === 'file') as DropItem[];
@@ -305,28 +245,32 @@ export function openDropped(transfer: DataTransfer): Promise<void> {
     file: item.getAsFile(),
   }));
   return guard(async () => {
-    const plain: File[] = [];
-    for (const p of pending) {
-      const handle = await p.handle.catch(() => null);
-      if (handle?.kind === 'directory') await openDirectoryHandle(handle as FsDirectoryHandle);
-      else if (handle?.kind === 'file') await openFileHandle(handle as FsFileHandle);
-      else if (p.entry?.isDirectory) {
-        const root = p.entry as FileSystemDirectoryEntry;
-        const found = await entryFiles(root);
-        const { entries, notice } = await scanFileList(
-          found.map((f) => f.file),
-          (f) => found.find((x) => x.file === f)?.path ?? f.name,
-        );
-        actions.addFolder(
-          { name: root.name, access: 'readonly', notice: notice ?? (entries.length === 0 ? NOTHING_FOUND : null), entries },
-          null,
-        );
-      } else if (p.file !== null) plain.push(p.file);
+    const handles = await Promise.all(pending.map((p) => p.handle.catch(() => null)));
+    const kinds: DropKind[] = pending.map((p, i) =>
+      handles[i]?.kind === 'directory' || p.entry?.isDirectory ? 'directory' : 'file',
+    );
+    const names = pending.map((p, i) => handles[i]?.name ?? p.entry?.name ?? p.file?.name ?? '');
+    const plan = classifyDrop(kinds, names);
+    if (plan.notice !== null) actions.setNotice(plan.notice);
+    if (plan.open === null) return;
+    const handle = handles[plan.open];
+    const entry = pending[plan.open].entry;
+    if (handle?.kind === 'directory') {
+      await openDirectoryHandle(handle as FsDirectoryHandle);
+    } else if (entry?.isDirectory) {
+      const root = entry as FileSystemDirectoryEntry;
+      const found = await entryFiles(root);
+      const { entries, notice } = await scanFileList(
+        found.map((f) => f.file),
+        (f) => found.find((x) => x.file === f)?.path ?? f.name,
+      );
+      actions.addFolder(
+        { name: root.name, access: 'readonly', notice: notice ?? (entries.length === 0 ? NOTHING_FOUND : null), entries },
+        null,
+      );
     }
-    if (plain.length > 0) await openPlainFiles(plain);
   });
 }
-
 // Asks again for access to a stored folder (ask=true needs a user gesture) and, when granted,
 // re-reads it. Without a gesture (ask=false) a folder that is not granted stays 'prompt'.
 export async function reconnectFolder(folderId: string, ask: boolean): Promise<void> {
@@ -355,7 +299,6 @@ export async function reconnectFolders(): Promise<void> {
 // ---------- writing ----------
 
 async function fileHandleFor(file: WorkspaceFile): Promise<FsFileHandle | null> {
-  if (file.origin === 'local') return (getHandle(file.id) as FsFileHandle | undefined) ?? null;
   if (!file.origin.startsWith('folder:') || file.path === undefined) return null;
   const root = getHandle(file.origin.slice('folder:'.length)) as FsDirectoryHandle | undefined;
   if (root === undefined) return null;

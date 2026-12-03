@@ -23,7 +23,6 @@ import {
   deleteFileInFolder,
   downloadText,
   openDropped,
-  openFiles,
   openFolder,
   reconnectFolder,
 } from './platform/local-files.ts';
@@ -255,7 +254,7 @@ export function App() {
         <div className="drop-overlay">
           <div className="drop-card">
             <span className="pixel">Drop to open</span>
-            <span>.c and .h files, or a folder</span>
+            <span>Drop a folder to open it as the project</span>
           </div>
         </div>
       )}
@@ -353,15 +352,12 @@ function EmptyWorkspace({ state, frame }: { state: WorkspaceState; frame: FrameP
         <div className="empty-ghost">👻</div>
         <div className="empty-title">No file is open</div>
         <div className="empty-actions">
-          <button type="button" className="btn-chip" onClick={() => void openFiles()}>
-            Open file…
-          </button>
           <button type="button" className="btn-chip" onClick={() => void openFolder()}>
             Open folder…
           </button>
         </div>
         <div className="empty-hint">
-          Pick a file in Files, or drop .c and .h files or a folder anywhere.
+          Open a folder in Files, or drop a folder anywhere.
         </div>
         <StorageNotice notice={state.notice} />
       </div>
@@ -378,7 +374,6 @@ function FilesPanel({ state, onClose }: { state: WorkspaceState; onClose: () => 
       openTabs={state.openTabs}
       onOpen={actions.openFile}
       onClose={onClose}
-      onOpenFiles={() => void openFiles()}
       onOpenFolder={() => void openFolder()}
       onCreateInFolder={createFileInFolder}
       onDeleteInFolder={deleteFileInFolder}
