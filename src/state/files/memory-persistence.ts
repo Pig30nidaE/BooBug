@@ -11,6 +11,8 @@ export interface MemoryPersistence extends Persistence {
   // While true every write fails like a full disk.
   failWrites: boolean;
   readonly files: Map<string, WorkspaceFile>;
+  // Records of older versions (origin 'user' or 'local'), keyed by file id.
+  readonly legacy: Map<string, unknown>;
   openFileId: string | null;
   readonly folders: Map<string, unknown>;
   openTabs: readonly string[] | undefined;
@@ -20,9 +22,11 @@ export interface MemoryPersistence extends Persistence {
 export function createMemoryPersistence(): MemoryPersistence {
   const files = new Map<string, WorkspaceFile>();
   const folders = new Map<string, unknown>();
+  const legacy = new Map<string, unknown>();
   const self: MemoryPersistence = {
     failWrites: false,
     files,
+    legacy,
     folders,
     openFileId: null,
     openTabs: undefined,
@@ -34,6 +38,7 @@ export function createMemoryPersistence(): MemoryPersistence {
         openTabs: self.openTabs,
         folderSources: self.folderSources,
         folders: [...folders].map(([id, handle]) => ({ id, handle })),
+        legacyFileIds: [...legacy.keys()],
       };
     },
     async saveFile(file): Promise<PersistResult> {
@@ -44,6 +49,7 @@ export function createMemoryPersistence(): MemoryPersistence {
     async deleteFile(id): Promise<PersistResult> {
       if (self.failWrites) return { ok: false, reason: 'QuotaExceededError' };
       files.delete(id);
+      legacy.delete(id);
       return { ok: true };
     },
     async saveOpenFileId(id): Promise<PersistResult> {

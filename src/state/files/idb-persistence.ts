@@ -8,6 +8,7 @@ import {
   type LoadedWorkspace,
   type PersistResult,
   type Persistence,
+  legacyFileId,
   parseFolderSources,
   parseStoredFile,
   type StoredFolder,
@@ -94,9 +95,15 @@ export function createIdbPersistence(): Persistence | null {
       return transact([FILES, FOLDERS, META], 'readonly', async (tx) => {
         const records = await request(tx.objectStore(FILES).getAll() as IDBRequest<unknown[]>);
         const files: WorkspaceFile[] = [];
+        const legacyFileIds: string[] = [];
         for (const record of records) {
           const file = parseStoredFile(record);
-          if (file !== null) files.push(file);
+          if (file !== null) {
+            files.push(file);
+            continue;
+          }
+          const legacyId = legacyFileId(record);
+          if (legacyId !== null) legacyFileIds.push(legacyId);
         }
         const open = await request(tx.objectStore(META).get(OPEN_FILE_KEY) as IDBRequest<unknown>);
         const tabs = await request(tx.objectStore(META).get(OPEN_TABS_KEY) as IDBRequest<unknown>);
@@ -118,6 +125,7 @@ export function createIdbPersistence(): Persistence | null {
           openTabs,
           folderSources: parseFolderSources(sources),
           folders,
+          legacyFileIds,
         };
       });
     },

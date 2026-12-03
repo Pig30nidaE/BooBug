@@ -36,6 +36,8 @@ export interface LoadedWorkspace {
   readonly openTabs?: readonly string[];
   readonly folderSources?: readonly StoredFolderSource[];
   readonly folders: readonly StoredFolder[];
+  // Ids of stored records with origin 'user' or 'local' (older versions). Not loaded.
+  readonly legacyFileIds?: readonly string[];
 }
 
 export interface Persistence {
@@ -81,6 +83,13 @@ export function parseStoredFile(value: unknown): WorkspaceFile | null {
   return { ...file, backing: r.backing === 'handle' ? 'handle' : 'download' };
 }
 
+// A stored record of an older version (origin 'user' or 'local'). Returns its id, else null.
+export function legacyFileId(value: unknown): string | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const r = value as Record<string, unknown>;
+  if (typeof r.id !== 'string') return null;
+  return r.origin === 'user' || r.origin === 'local' ? r.id : null;
+}
 function parseFolderSource(value: unknown): StoredFolderSource | null {
   if (typeof value !== 'object' || value === null) return null;
   const r = value as Record<string, unknown>;
@@ -94,6 +103,65 @@ export function parseFolderSources(value: unknown): StoredFolderSource[] {
   return value.map(parseFolderSource).filter((f): f is StoredFolderSource => f !== null);
 }
 
+export interface RestorePlan {
+  // At most one folder source, project files only.
+  readonly kept: LoadedWorkspace;
+  readonly dropFileIds: readonly string[];
+  readonly dropHandleIds: readonly string[];
+  // kept.folderSources or kept.openTabs differ from what is stored.
+  readonly rewriteLayout: boolean;
+}
+// Picks the one project folder from what an older version stored and lists the rest to delete.
+// The folder of the open file wins, else the last stored folder.
+export function planRestore(loaded: LoadedWorkspace): RestorePlan {
+  const sources = loaded.folderSources ?? [];
+  const openFolder = sources.find(
+    (f) => loaded.openFileId?.startsWith(`${folderOrigin(f.id)}/`) === true,
+  );
+  const folder = openFolder ?? sources[sources.length - 1];
+  const origin = folder === undefined ? null : folderOrigin(folder.id);
+  const files = loaded.files.filter((f) => f.origin === origin);
+  const keptIds = new Set(files.map((f) => f.id));
+  const dropFileIds = [
+    ...(loaded.legacyFileIds ?? []),
+    ...loaded.files.filter((f) => !keptIds.has(f.id)).map((f) => f.id),
+  ];
+  const tabs = loaded.openTabs?.filter((id) => keptIds.has(id));
+  const openFileId =
+    loaded.openFileId !== null && keptIds.has(loaded.openFileId) ? loaded.openFileId : null;
+  const folderSources = folder === undefined ? [] : [folder];
+  const rewriteLayout =
+    folderSources.length !== sources.length ||
+    openFileId !== loaded.openFileId ||
+    (tabs?.length ?? 0) !== (loaded.openTabs?.length ?? 0);
+  return {
+    kept: {
+      files,
+      openFileId,
+      openTabs: tabs,
+      folderSources,
+      folders: loaded.folders.filter((h) => h.id === folder?.id),
+    },
+    dropFileIds,
+    dropHandleIds: loaded.folders.filter((h) => h.id !== folder?.id).map((h) => h.id),
+    rewriteLayout,
+  };
+}
+// Deletes what planRestore dropped. A failure only warns; the next start plans the same again.
+export async function purgeStale(persistence: Persistence, plan: RestorePlan): Promise<void> {
+  const results = [
+    ...(await Promise.all(plan.dropFileIds.map((id) => persistence.deleteFile(id)))),
+    ...(await Promise.all(plan.dropHandleIds.map((id) => persistence.deleteFolderHandle(id)))),
+  ];
+  if (plan.rewriteLayout) {
+    results.push(await persistence.saveFolderSources(plan.kept.folderSources ?? []));
+    results.push(await persistence.saveOpenTabs(plan.kept.openTabs ?? []));
+    results.push(await persistence.saveOpenFileId(plan.kept.openFileId));
+  }
+  for (const result of results) {
+    if (!result.ok) console.warn('Could not clean up stored files', result.reason);
+  }
+}
 // Adds stored files and folders to the state and reopens the tabs of last time. Handles are
 // put in the handle registry. A folder with a handle waits for access again ('prompt'); a
 // fallback folder keeps its edits and asks to be opened again.
@@ -102,10 +170,12 @@ export function mergeLoaded(
   ctrl: Controller,
   loaded: LoadedWorkspace,
 ): WorkspaceState {
-  for (const stored of loaded.folders) setHandle(stored.id, stored.handle);
+  if (state.folders.length === 0) {
+    for (const stored of loaded.folders) setHandle(stored.id, stored.handle);
+  }
   const folders: FolderSource[] = [];
-  for (const source of loaded.folderSources ?? []) {
-    if (state.folders.some((f) => f.id === source.id)) continue;
+  // One project folder: a folder that is already open keeps the place.
+  for (const source of state.folders.length > 0 ? [] : (loaded.folderSources ?? [])) {
     const handled = source.access === 'readwrite' && hasHandle(source.id);
     folders.push({
       id: source.id,
@@ -123,7 +193,15 @@ export function mergeLoaded(
     if (folder === undefined) continue;
     added.push(folder.access === 'readonly' ? { ...file, backing: 'download' } : file);
   }
-  const merged = { ...state, folders: allFolders, files: [...state.files, ...added] };
+  let merged: WorkspaceState = { ...state, folders: allFolders, files: [...state.files, ...added] };
+  if (folders.length > 0) {
+    // The project replaces the examples in the tab row (I3).
+    const isExample = (id: string) => merged.files.find((f) => f.id === id)?.origin === 'example';
+    const openTabs = merged.openTabs.filter((id) => !isExample(id));
+    const open = merged.openFileId;
+    const openFileId = open !== null && isExample(open) ? null : open;
+    merged = { ...merged, openTabs, openFileId };
+  }
   const tabs = loaded.openTabs ?? (loaded.openFileId === null ? [] : [loaded.openFileId]);
   if (tabs.length === 0 && loaded.openFileId === null) return merged;
   return restoreTabs(merged, ctrl, tabs, loaded.openFileId);
@@ -143,7 +221,9 @@ export async function restoreWorkspace(
     store.update((s) => ({ ...s, notice: LOAD_FAILED_NOTICE }));
     return false;
   }
-  store.update((s) => mergeLoaded(s, ctrl, loaded));
+  const plan = planRestore(loaded);
+  store.update((s) => mergeLoaded(s, ctrl, plan.kept));
+  await purgeStale(persistence, plan);
   return true;
 }
 
