@@ -42,11 +42,17 @@ Q and R turn the camera, and F restores its angle without moving the explorer.
 Open **Floor plan** to see the connected wings and choose a room to walk to.
 Amber marks your room, and teal marks the running function. Esc cancels a route.
 
-Debug mode enters first person and focuses the scene. **Restore panels** brings
+Debugging and flow hide the corridors and show only the rooms on the call stack:
+`main()` first, then each called room grows beyond the caller's wall nearest the call,
+its entrance facing the call, and folds away on return; recursion adds a room per call.
+The orbit camera follows the execution guide from room to room. Doors stay shut, the minimap and floor plan show
+rooms only, and the explorer walks only inside its room; choosing another room or the
+graveyard moves it there at once. **Restore panels** brings
 back the editor and other panels; stopping debug restores the previous layout.
 Use **Step in**, **Step over**, or **Step out** in the scene's debugger dock;
-manual steps apply immediately, even during playback. **Play trace** animates
-calls through doorways. The dock separates the last event and observed changes
+manual steps apply immediately, even during playback, with one door effect when the
+room changes. **Play trace** animates calls and returns, recursion included, through
+the call station and the next room's entrance. The dock separates the last event and observed changes
 from the next code to execute. Changed values and heap blocks stay in view even
 when they were outside the displayed slots.
 **Pause scene / Resume scene** controls a step's presentation. **Skip animation**
@@ -221,7 +227,7 @@ The workspace has one project folder.
 - Reset and Resume with edits compile and run again from the start.
 - After an edit, "Editor has unapplied edits" appears. **Resume with edits** keeps history up to the changed statement and continues, then reports, for example, "Kept 10 snapshots, dropped 21 (first changed line 13)." A syntax error is shown and the history stays as it is.
 - Drag the timeline, or click an event marker (malloc purple, free green, error or leak at exit orange `!`) or a log row, to jump to that step without re-running. **Step** from a rewound point drops the later history. A bridge run rewinds its recorded tape, and you can re-enter live LLDB at a tape step (a temporary breakpoint with `hitCondition` runs to it).
-- On the map, the running room has a green label and floor. The inhabitant walks the corridor on each call. A grave is a live `malloc` block in the room that allocated it; a ghost is a block never freed at exit. Hover a ghost to see its block number, size and line in the inspector.
+- On the map, the running room has a green label and floor. The inhabitant goes through the call station into the called room on each call. A grave is a live `malloc` block in the room that allocated it; a ghost is a block never freed at exit. Hover a ghost to see its block number, size and line in the inspector.
 - The left icon bar shows or hides the code panel, inspector and timeline.
 
 Planned (workspace-tools): example list and new file, autosave, breakpoints with Continue, Step in and Step out, shortcuts (F5, F10, F11, Shift+F11), console, variable values at line ends, executed and not-yet-executed lines, a help screen for the supported C, and a layout that keeps the editor and map visible down to 600px wide.

@@ -74,7 +74,8 @@ try {
     document.querySelector('.mode-pill')?.textContent === 'DEBUG · PLAY', null, { timeout: 30000 });
   assert.equal((await read()).source, source);
   assert.ok((await read()).recorded?.length);
-  assert.equal(await manor.getAttribute('data-first-person'), 'true');
+  assert.equal(await manor.getAttribute('data-room-flow'), 'true');
+  assert.equal(await page.locator('.manor-viewport').getAttribute('data-view'), 'orbit');
   await manor.getByRole('button', { name: 'Step in', exact: true }).click();
   await until(state => state.selected > 0);
   console.log('PASS live LLDB start and step preserve the accepted source');
@@ -87,13 +88,13 @@ try {
   await page.locator('.manor-viewport').focus();
   await page.keyboard.press('KeyW');
   await page.waitForFunction(() => document.querySelector('.mode-pill')?.textContent === 'DEBUG · EXPLORE');
-  await page.screenshot({ path: path.join(output, 'first-person-exploration.png') });
+  await page.screenshot({ path: path.join(output, 'room-flow-exploration.png') });
   await manor.getByRole('button', { name: 'Focus execution', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('.mode-pill')?.textContent === 'DEBUG · PLAY');
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.equal((await read()).selected, pausedStep, 'Refocusing does not advance live LLDB');
-  await page.screenshot({ path: path.join(output, 'first-person-integration.png') });
-  console.log('PASS first-person inspection, manual exploration and execution refocus');
+  await page.screenshot({ path: path.join(output, 'room-flow-integration.png') });
+  console.log('PASS room-flow inspection, manual exploration and execution refocus');
 
   await clickViewTool(page, 'Edit room');
   const workbench = page.getByRole('region', { name: 'Coding workbench', exact: true });

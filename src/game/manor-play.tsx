@@ -71,7 +71,8 @@ interface Props {
   cursorLine?: number | null;
   // Automatically follows execution while in debug play view.
   followExecution?: boolean;
-  firstPerson: boolean;
+  // Debug or flow: corridors are hidden and execution moves from room to room.
+  roomFlow: boolean;
   // A flow plays without trace controls; stopping hands the guide's place to the explorer.
   flow?: boolean;
   flowStepMs?: number;
@@ -96,7 +97,7 @@ export function ManorPlay({
   rooms, roomSources = [], purposes, snapshot, activeLine = null, execution,
   nextInstruction, animateTransition, frameSource, stepBlockedReason, sourcePreview, sourceName,
   progress, canAnimate, animating, onToggleAnimation,
-  zoom, mode, muted, cursorRoom = null, cursorLine = null, followExecution = false, firstPerson,
+  zoom, mode, muted, cursorRoom = null, cursorLine = null, followExecution = false, roomFlow,
   flow = false, flowStepMs = 900,
   onDrawn, onSource, onPause, onFollow, onLocate, onMutateCode, onAim, onUndoCode, onRedoCode, onReady,
   playbackRate, onPlaybackRate, executionMode, onEdit, onDismissEdit, onExplore,
@@ -156,7 +157,7 @@ export function ManorPlay({
   const [cAssignTo, setCAssignTo] = useState('');
   const [hud, setHud] = useState<ManorHud>({
     phase: 'ready', paused: false, shownStep: 0, where: '', wing: 0, room: undefined, destination: '', offer: '', page: 0, pages: 1, heaps: 0,
-    executionDestination: '', shownExecution: null, lookingAround: false, overflow: '', aim: null,
+    executionDestination: '', shownExecution: null, overflow: '', aim: null, roomLayout: null,
     map: { player: { x: 0, z: 0 }, guide: null, heading: 0, route: [], hazard: null },
   });
   const planCacheRef = useRef(new Map<string, { sig: string; plan: RoomPlan }>());
@@ -293,6 +294,8 @@ export function ManorPlay({
     layoutRef.current = next;
     return next;
   }, [rooms, roomPlans]);
+  // The rooms the maps list: the call chain while debugging or in a flow.
+  const plan = roomFlow && hud.roomLayout ? hud.roomLayout : map;
   const shownSnapshot = hud.shownSnapshot ?? snapshot;
   const shownExecution = hud.shownSnapshot ? hud.shownExecution : execution;
   const nextSourceLine = execution ? execution.line : snapshot.line ?? progress?.nextLine;
@@ -321,10 +324,10 @@ export function ManorPlay({
       : animating ? 'Playing' : 'Paused';
   const presentationBusy = hud.phase !== 'ready' || shownSnapshot !== snapshot;
   const safeNext = !presentationBusy && canAnimate ? nextInstruction : null;
+  // Follows the guide again without resetting the camera angle (F and ⌖ reset it).
   const focusExecution = () => {
     scene.current?.cancelWalk();
     onFollow();
-    scene.current?.resetCamera();
   };
   const selectedInspection = inspection?.snapshot === shownSnapshot ? inspection.target
     : { frameIndex: shownSnapshot.frames.length - 1 };
@@ -540,8 +543,8 @@ export function ManorPlay({
 
   useEffect(() => {
     if (state !== 'ready') return;
-    scene.current?.setPresentation(follow, zoom, mode, firstPerson, flow, flowStepMs / 1000);
-  }, [state, follow, zoom, mode, firstPerson, flow, flowStepMs]);
+    scene.current?.setPresentation(follow, zoom, mode, roomFlow, flow, flowStepMs / 1000);
+  }, [state, follow, zoom, mode, roomFlow, flow, flowStepMs]);
 
   useEffect(() => {
     if (state !== 'ready' || follow || flow || cursorRoom === null) return;
@@ -561,7 +564,7 @@ export function ManorPlay({
 
   return (
     <section className="map manor-play" aria-label="Haunted manor" data-compact={compact}
-      data-first-person={firstPerson && !wardrobe}
+      data-room-flow={roomFlow && !wardrobe}
       data-details={details} data-wardrobe={wardrobe} onKeyDown={event => {
         if (event.key !== 'Escape') return;
         if (wardrobe) {
@@ -608,7 +611,7 @@ export function ManorPlay({
           {progress && !flow && <section className="manor-stack" aria-label="Call stack and camera">
             <div className="manor-view-status"
               title={`Viewing ${hud.viewedRoom ?? (hud.where || 'the manor')}${runningRoom ? `; execution in ${runningRoom}()` : ''}`}>
-              <strong>{follow ? hud.lookingAround ? 'Looking around' : 'Following execution' : 'Free exploration'}</strong>
+              <strong>{follow ? 'Following execution' : 'Free exploration'}</strong>
               <span>Viewing {hud.viewedRoom ? `${hud.viewedRoom}()` : hud.where || 'the manor'}
                 {runningRoom && hud.viewedRoom !== runningRoom && ` · Execution: ${runningRoom}()`}
               </span>
@@ -805,7 +808,8 @@ export function ManorPlay({
             )}
           </div>
           <div className="manor-tools">
-            {firstPerson && progress && !flow && <button type="button" onClick={focusExecution}>Focus execution</button>}
+            {roomFlow && progress && !flow &&
+              <button type="button" onClick={focusExecution}>Focus execution</button>}
             <button ref={toolsButton} type="button" aria-expanded={tools} aria-controls="manor-view-tools"
               onClick={() => {
                 setTools(value => !value); setStackOpen(false); setMapOpen(false); setDetails(false); setMinimap(false);
@@ -856,12 +860,12 @@ export function ManorPlay({
                 <button type="button" aria-label="Reset manor camera" onClick={() => scene.current?.resetCamera()}>⌖</button>
               </div>
               <span id="manor-controls"><kbd>W A S D</kbd> Move <kbd>E</kbd> Use<br />
-                {firstPerson ? 'Drag to look' : 'Drag to orbit'} · Scroll to zoom</span>
+                Drag to orbit · Scroll to zoom</span>
             </div>}
           </div>
           {minimap && !mapOpen && !details && <ManorMinimap
-            layout={map} position={hud.map} following={follow}
-            activeRoom={runningRoom} fault={hazard?.title ?? null}
+            layout={plan} position={hud.map} following={follow}
+            activeRoom={runningRoom} fault={hazard?.title ?? null} corridors={!roomFlow}
             onRoom={name => scene.current?.goTo(name)}
             onGraveyard={() => scene.current?.goToGraveyard()}
             onClose={() => { setMinimap(false); toolsButton.current?.focus({ preventScroll: true }); }} />}
@@ -1106,13 +1110,13 @@ export function ManorPlay({
                   onChange={event => setSearch(event.currentTarget.value)} />
               </label>
               <p><span>You are here</span><span>Execution</span></p>
-              <small>{map.rooms.filter(room => room.name.toLowerCase().includes(search.toLowerCase())).length} / {map.rooms.length} rooms</small>
-              <div className="manor-wings" style={{ '--rooms-per-side': map.columns } as CSSProperties}>
-                {map.wings.filter(wing => map.rooms.some(room => room.wing === wing.index &&
+              <small>{plan.rooms.filter(room => room.name.toLowerCase().includes(search.toLowerCase())).length} / {plan.rooms.length} rooms</small>
+              <div className="manor-wings" style={{ '--rooms-per-side': plan.columns } as CSSProperties}>
+                {plan.wings.filter(wing => plan.rooms.some(room => room.wing === wing.index &&
                   room.name.toLowerCase().includes(search.toLowerCase()))).map(wing => (
                   <div className="manor-wing" key={wing.index} data-current={hud.wing === wing.index}>
                     <div className="manor-wing-title">{wing.index ? 'Wing ' + (wing.index + 1) : 'Entry wing'}</div>
-                    {map.rooms.filter(room => room.wing === wing.index && room.name.toLowerCase().includes(search.toLowerCase())).map(room => (
+                    {plan.rooms.filter(room => room.wing === wing.index && room.name.toLowerCase().includes(search.toLowerCase())).map(room => (
                       <button
                         key={room.name}
                         type="button"
@@ -1124,7 +1128,7 @@ export function ManorPlay({
                         onClick={() => { setMapOpen(false); scene.current?.goTo(room.name); }}
                       >{room.slot + 1} · {room.name}()</button>
                     ))}
-                    <div className="manor-hall" />
+                    {!roomFlow && <div className="manor-hall" />}
                   </div>
                 ))}
               </div>

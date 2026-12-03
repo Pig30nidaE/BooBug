@@ -1,5 +1,9 @@
 # First-person debugging
 
+> 2026-12-04: the eye-level view and the enclosed passages are replaced by `manor-room-flow`
+> (orbit camera, hidden corridors). The other items still apply as refined there.
+
+
 - Debug play and exploration use an eye-level view. Editing retains the orbit camera; the wardrobe retains original 3D rendering and pauses execution.
 - Render the manor and characters with original 3D materials, lighting, shadows and occlusion in every view. Source, labels, controls and recorded values remain readable text.
 - During trace playback, recorded adjacent calls and returns travel through doorways. Manual steps, history selection and skipped observations restore state immediately without invented intermediate travel. Local writes frame observed changed values, including values and heap blocks outside the previously displayed slots.

@@ -26,6 +26,11 @@ export interface Room extends Point {
   door: Point;
   bench: Point;
   plan?: RoomPlan;
+  // The room's local frame: its origin (the hall edge in front of the door is local z = -2) and
+  // its turn, as Three.js `rotation.y`, in quarter turns. The edit layout uses 0 (north) or π.
+  originX: number;
+  originZ: number;
+  yaw: number;
 }
 
 export const BAY = 8;
@@ -45,17 +50,61 @@ export function contains(area: Bounds, x: number, z: number, margin = 0): boolea
     z > area.back + margin && z < area.front - margin;
 }
 
-function localToWorldRaw(roomX: number, hallZ: number, side: -1 | 1, p: Point): Point {
-  return { x: roomX - side * p.x, z: hallZ - side * p.z };
+// Exact cosine and sine of a quarter turn, so turned rooms do not pick up rounding noise.
+const QUARTER_COS = [1, 0, -1, 0];
+const QUARTER_SIN = [0, 1, 0, -1];
+function quarter(yaw: number): number {
+  return ((Math.round(yaw / (Math.PI / 2)) % 4) + 4) % 4;
 }
 
-export function roomToWorld(layout: Layout, room: Room, p: Point): Point {
-  return localToWorldRaw(room.x, layout.wings[room.wing].z, room.side, p);
+function localToWorldRaw(originX: number, originZ: number, yaw: number, p: Point): Point {
+  const q = quarter(yaw);
+  const cos = QUARTER_COS[q], sin = QUARTER_SIN[q];
+  return { x: originX + p.x * cos + p.z * sin, z: originZ - p.x * sin + p.z * cos };
 }
 
-export function worldToRoom(layout: Layout, room: Room, p: Point): Point {
-  const hall = layout.wings[room.wing].z;
-  return { x: (p.x - room.x) * -room.side, z: (p.z - hall) * -room.side };
+// `layout` stays in the signature so every caller names the arrangement the room belongs to.
+export function roomToWorld(_layout: Layout, room: Room, p: Point): Point {
+  return roomPoint(room, p);
+}
+
+// A point of the room's frame in the world.
+export function roomPoint(room: Room, p: Point): Point {
+  return localToWorldRaw(room.originX, room.originZ, room.yaw, p);
+}
+
+export function worldToRoom(_layout: Layout, room: Room, p: Point): Point {
+  return toLocal(room, p);
+}
+
+function toLocal(room: Room, p: Point): Point {
+  const q = quarter(room.yaw);
+  const cos = QUARTER_COS[q], sin = QUARTER_SIN[q];
+  const dx = p.x - room.originX, dz = p.z - room.originZ;
+  return { x: dx * cos - dz * sin, z: dx * sin + dz * cos };
+}
+
+// A direction in the room's frame, turned into the world (no translation).
+export function roomDirection(room: Room, p: Point): Point {
+  return localToWorldRaw(0, 0, room.yaw, p);
+}
+
+// The same room with its local frame at another origin and turn (debug and flow call chains).
+export function roomPlacement(base: Room, originX: number, originZ: number, yaw: number): Room {
+  const a = localToWorldRaw(originX, originZ, yaw, { x: -base.half, z: -HALL_HALF });
+  const b = localToWorldRaw(originX, originZ, yaw, { x: base.half, z: -HALL_HALF - base.depth });
+  const center = localToWorldRaw(originX, originZ, yaw, toLocal(base, base));
+  const benchLocal = base.plan && base.plan.stations.length > 0
+    ? base.plan.stations[0].stand : { x: 0, z: -7.5 };
+  return {
+    ...base, originX, originZ, yaw, x: center.x, z: center.z,
+    bounds: {
+      left: Math.min(a.x, b.x), right: Math.max(a.x, b.x),
+      back: Math.min(a.z, b.z), front: Math.max(a.z, b.z),
+    },
+    door: localToWorldRaw(originX, originZ, yaw, { x: 0, z: -HALL_HALF }),
+    bench: localToWorldRaw(originX, originZ, yaw, benchLocal),
+  };
 }
 
 export function manorLayout(
@@ -119,11 +168,12 @@ export function manorLayout(
     const inner = hall + side * HALL_HALF;
     const outer = hall + side * (HALL_HALF + depth);
     const centerZ = depth === DEFAULT_DEPTH ? hall + side * 5.25 : hall + side * (HALL_HALF + depth / 2);
+    const yaw = side === 1 ? Math.PI : 0;
     const bench = plan && plan.stations.length > 0
-      ? localToWorldRaw(x, hall, side, plan.stations[0].stand)
+      ? localToWorldRaw(x, hall, yaw, plan.stations[0].stand)
       : { x, z: hall + side * 7.5 };
     return {
-      name, slot, col, wing, side, x, z: centerZ, half, depth,
+      name, slot, col, wing, side, x, z: centerZ, half, depth, originX: x, originZ: hall, yaw,
       bounds: { left: x - half, right: x + half, back: Math.min(inner, outer), front: Math.max(inner, outer) },
       door: { x, z: inner },
       bench,
@@ -154,6 +204,10 @@ export interface Layout {
 
 export function floorHeight(layout: Layout, x: number, z: number): number {
   if (Math.abs(x - layout.east) > 4.9 || z <= STAIRS_TOP) return 0;
+  // A room placed on a call chain can stand south of the hall; its floor stays level.
+  for (let i = 0; i < layout.rooms.length; i++) {
+    if (contains(layout.rooms[i].bounds, x, z)) return 0;
+  }
   return -CRYPT_DEPTH * Math.min(1, (z - STAIRS_TOP) / (STAIRS_BOTTOM - STAIRS_TOP));
 }
 
@@ -164,21 +218,69 @@ export function walkable(layout: Layout, open: ReadonlySet<string>, x: number, z
   if (contains(layout.crypt, x, z, RADIUS)) return true;
   if (Math.abs(x - layout.east) < 1.25 && z > 1.7 && z < 10.3) return true;
   for (const room of layout.rooms) {
-    if (Math.abs(x - room.x) < DOOR_HALF && Math.abs(z - room.door.z) < 0.35) {
+    // The doorway strip in the room's frame, computed inline: this runs for every step.
+    const q = quarter(room.yaw);
+    const dx = x - room.originX, dz = z - room.originZ;
+    const localX = dx * QUARTER_COS[q] - dz * QUARTER_SIN[q];
+    const localZ = dx * QUARTER_SIN[q] + dz * QUARTER_COS[q];
+    if (Math.abs(localX) < DOOR_HALF && Math.abs(localZ + HALL_HALF) < 0.35) {
       return open.has(room.name);
     }
-    if (contains(room.bounds, x, z, RADIUS)) {
-      const xx = (x - room.x) * -room.side;
-      const zz = (z - layout.wings[room.wing].z) * -room.side;
-      if (room.plan) return isOpenAt(room.plan.grid, xx, zz);
-      const bench = Math.abs(xx) < 1.2 && Math.abs(zz + 7.5) < 0.52;
-      const shelves = xx < -2.68 && Math.abs(zz + 7.2) < 1;
-      const coffin = room.name === 'main' && xx < -2.55 && Math.abs(zz + 4.25) < 1;
-      const chair = xx > 2.88 && Math.abs(zz + 8.45) < 0.44;
-      return !bench && !shelves && !coffin && !chair;
-    }
+    if (contains(room.bounds, x, z, RADIUS)) return walkableInRoom(layout, room, x, z);
   }
   return false;
+}
+
+// Inside `room` away from its walls: its flow grid, or the furniture of a room without a plan.
+// The doorway strip is not part of it.
+export function walkableInRoom(_layout: Layout, room: Room, x: number, z: number): boolean {
+  if (!contains(room.bounds, x, z, RADIUS)) return false;
+  const q = quarter(room.yaw);
+  const dx = x - room.originX, dz = z - room.originZ;
+  const xx = dx * QUARTER_COS[q] - dz * QUARTER_SIN[q];
+  const zz = dx * QUARTER_SIN[q] + dz * QUARTER_COS[q];
+  if (room.plan) return isOpenAt(room.plan.grid, xx, zz);
+  const bench = Math.abs(xx) < 1.2 && Math.abs(zz + 7.5) < 0.52;
+  const shelves = xx < -2.68 && Math.abs(zz + 7.2) < 1;
+  const coffin = room.name === 'main' && xx < -2.55 && Math.abs(zz + 4.25) < 1;
+  const chair = xx > 2.88 && Math.abs(zz + 8.45) < 0.44;
+  return !bench && !shelves && !coffin && !chair;
+}
+
+// Where the explorer may walk while corridors are hidden: one room, or the garden, its stairs
+// and the crypt.
+export type ExplorerArea =
+  | { readonly kind: 'room'; readonly room: string }
+  | { readonly kind: 'outdoor' };
+
+function outdoorAt(layout: Layout, x: number, z: number): boolean {
+  if (z <= HALL_HALF) return false;
+  return contains(layout.garden, x, z, RADIUS) || contains(layout.stairs, x, z, RADIUS) ||
+    contains(layout.crypt, x, z, RADIUS) ||
+    (Math.abs(x - layout.east) < 1.25 && z > 1.7 && z < 10.3);
+}
+
+// The area holding `point`, or null in a corridor or a doorway.
+export function explorerAreaAt(layout: Layout, point: Point): ExplorerArea | null {
+  const room = layout.rooms.find(r => contains(r.bounds, point.x, point.z));
+  if (room) return { kind: 'room', room: room.name };
+  return outdoorAt(layout, point.x, point.z) ? { kind: 'outdoor' } : null;
+}
+
+export function walkableInArea(layout: Layout, area: ExplorerArea, x: number, z: number): boolean {
+  if (area.kind === 'outdoor') return outdoorAt(layout, x, z);
+  const room = layout.rooms.find(r => r.name === area.room);
+  return room !== undefined && walkableInRoom(layout, room, x, z);
+}
+
+// The entrance just inside a room's door.
+export function roomEntrance(layout: Layout, room: Room): Point {
+  return roomToWorld(layout, room, room.plan ? ROOM_DOOR : { x: 0, z: -HALL_HALF - 0.9 });
+}
+
+// The foot of the garden stairs, in the crypt.
+export function cryptLanding(layout: Layout): Point {
+  return { x: layout.east, z: STAIRS_BOTTOM + 1.2 };
 }
 
 export function wingAt(layout: Layout, point: Point): number {
@@ -260,7 +362,9 @@ export function roomRoute(layout: Layout, from: Point, to: Room): Point[] {
 
 export function workbenchStand(room: Room): Point {
   if (room.plan) return room.bench;
-  return { x: room.x - room.side * 1.65, z: room.z + room.side * 0.47 };
+  // Beside the workbench, in the room's own frame.
+  const center = toLocal(room, room);
+  return localToWorldRaw(room.originX, room.originZ, room.yaw, { x: 1.65, z: center.z - 0.47 });
 }
 
 export function workbenchRoute(layout: Layout, from: Point, room: Room): Point[] {
@@ -297,11 +401,12 @@ function inRoomPath(layout: Layout, room: Room, plan: RoomPlan, from: Point, to:
 }
 
 // Into a callee: through the call door at `callLine` of the caller room, out of the callee's
-// entrance. Null when the caller has no call station on that line (then the guide teleports).
+// entrance (the same room's entrance for a recursive call). Null when the caller has no call
+// station on that line (then the guide jumps).
 export function callTransit(
   layout: Layout, from: Point, caller: Room, callLine: number, callee: Room, targetLocal: Point,
 ): DoorTransit | null {
-  if (!caller.plan || !callee.plan || caller === callee) return null;
+  if (!caller.plan || !callee.plan) return null;
   const call = callStationAt(caller.plan, callLine);
   if (!call) return null;
   const approach = inRoomPath(layout, caller, caller.plan, worldToRoom(layout, caller, from), call.stand);
@@ -311,12 +416,12 @@ export function callTransit(
 }
 
 // Back to the caller: to the callee's return line, then out of the caller's call door at
-// `callLine` and on to the caller's next line.
+// `callLine` and on to the caller's next line. A recursive return stays in the same room.
 export function returnTransit(
   layout: Layout, from: Point, callee: Room, returnLine: number | null, caller: Room, callLine: number,
   targetLocal: Point,
 ): DoorTransit | null {
-  if (!caller.plan || !callee.plan || caller === callee) return null;
+  if (!caller.plan || !callee.plan) return null;
   const call = callStationAt(caller.plan, callLine);
   if (!call) return null;
   const exit = (returnLine === null ? undefined : stationForLine(callee.plan, returnLine))?.stand

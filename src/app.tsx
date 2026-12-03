@@ -1909,7 +1909,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   cursorLine={isFlow || isDebug && state.debugView === 'play' ? null : state.cursor.line}
                   followExecution={isFlow || isDebug && state.debugView === 'play'}
                   frameSource={frameSource}
-                  firstPerson={isDebug}
+                  roomFlow={state.mode === 'debug' || state.mode === 'flow'}
                   flow={isFlow}
                   flowStepMs={flowStepMs}
                   onDrawn={onDrawn}

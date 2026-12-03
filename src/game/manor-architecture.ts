@@ -5,10 +5,9 @@ import {
 } from 'three';
 import type { Material, Object3D } from 'three';
 import { curbCells, solidRuns } from './flow-grid.ts';
-import { BAY, CRYPT_DEPTH, type Layout, type Point, type Room } from './manor-layout.ts';
+import { BAY, CRYPT_DEPTH, roomPoint, type Layout, type Point, type Room } from './manor-layout.ts';
 import { prop } from './manor-models.ts';
 import type { ManorAssets, Model, Size } from './manor-models.ts';
-import { buildFirstPersonInterior } from './manor-interior.ts';
 import type { RoomPlan, RoomStation, StationKind } from './room-plan.ts';
 import { ROOM_PURPOSE_LABELS } from '../state/manor-rooms.ts';
 import type { RoomPurpose } from '../state/manor-rooms.ts';
@@ -27,6 +26,8 @@ export interface Door {
 }
 
 export interface Cutaway {
+  // The wall or door it fades; its bounds are measured again when rooms move.
+  readonly part: Object3D;
   bounds: Box3;
   materials: Material[];
   opacity: number;
@@ -62,6 +63,10 @@ export interface ManorBay {
   readonly half: number;
   readonly depth: number;
   readonly group: Group;
+  // Hall, wing-end and cross-wing bays; hidden while debugging or in a flow.
+  readonly corridor: boolean;
+  // The function room of a room bay; its call chain decides whether it shows in debug and flow.
+  readonly room?: string;
 }
 
 export interface LazyRoomInterior {
@@ -255,11 +260,27 @@ function makeBranchLanternGlow(color: number, emissiveIntensity: number): { mesh
   return { mesh, material };
 }
 
+// A lamp inside a room, in the room's frame. The world moves it when the room is placed elsewhere.
+export interface RoomLamp {
+  readonly room: string;
+  readonly x: number;
+  readonly z: number;
+}
+
+function addRoomLamp(
+  lamps: Vector3[], lampRooms: Map<Vector3, RoomLamp>, room: Room, x: number, y: number, z: number,
+): void {
+  const world = roomPoint(room, { x, z });
+  const point = new Vector3(world.x, y, world.z);
+  lamps.push(point);
+  lampRooms.set(point, { room: room.name, x, z });
+}
+
 function buildStationVisual(
   assets: ManorAssets,
   parent: Group,
   room: Room,
-  hallZ: number,
+  lampRooms: Map<Vector3, RoomLamp>,
   station: RoomStation,
   lamps: Vector3[],
   signs: Sprite[],
@@ -272,7 +293,7 @@ function buildStationVisual(
   const accent = KIND_ACCENT[station.kind];
   const tag = `${KIND_TAG[station.kind]} L${station.line}`;
   const addLamp = (lx: number, ly: number, lz: number) => {
-    lamps.push(new Vector3(room.x - room.side * lx, ly, hallZ - room.side * lz));
+    addRoomLamp(lamps, lampRooms, room, lx, ly, lz);
   };
 
   switch (station.kind) {
@@ -467,7 +488,7 @@ function buildFlowInterior(
   assets: ManorAssets,
   group: Group,
   room: Room,
-  hallZ: number,
+  lampRooms: Map<Vector3, RoomLamp>,
   plan: RoomPlan,
   lamps: Vector3[],
   signs: Sprite[],
@@ -477,7 +498,7 @@ function buildFlowInterior(
   staticCaller?: string,
 ): void {
   const addLamp = (lx: number, ly: number, lz: number) => {
-    lamps.push(new Vector3(room.x - room.side * lx, ly, hallZ - room.side * lz));
+    addRoomLamp(lamps, lampRooms, room, lx, ly, lz);
   };
 
   // Entrance floor plaque right inside the front doorway.
@@ -571,7 +592,7 @@ function buildFlowInterior(
 
   // Place each code line's 3D prop + billboard along the road.
   for (const station of plan.stations) {
-    buildStationVisual(assets, group, room, hallZ, station, lamps, signs, varBadges, returnBadges, staticCaller);
+    buildStationVisual(assets, group, room, lampRooms, station, lamps, signs, varBadges, returnBadges, staticCaller);
   }
 }
 
@@ -579,14 +600,13 @@ export function buildManor(
   assets: ManorAssets, layout: Layout, purposes: ReadonlyMap<string, RoomPurpose>,
 ) {
   const root = new Group();
-  const interior = buildFirstPersonInterior(layout);
-  const firstPersonInterior = interior.root;
-  root.add(firstPersonInterior);
   const bays: ManorBay[] = [];
   const doors: Door[] = [];
   const occluders: Object3D[] = [];
   const signs: Sprite[] = [];
   const lamps: Vector3[] = [];
+  const lampRooms = new Map<Vector3, RoomLamp>();
+  const roomGroups = new Map<string, Group>();
   const hatches = new Map<string, Group>();
   const branchVisuals: BranchVisual[] = [];
   const varBadges: VariableBadge[] = [];
@@ -626,13 +646,14 @@ export function buildManor(
   const wall = (parent: Group, x: number, z: number, w: number, turn = 0, h = 2.9) =>
     cutaway(place(parent, h < 1.5 ? 'lowWall' : 'wall', x, 0, z, [w, h, 0.37], turn));
 
+  const firstCorridorLamp = lamps.length;
   for (const wing of layout.wings) {
     for (let left = wing.bounds.left; left < wing.bounds.right; left += BAY) {
       const width = Math.min(BAY, wing.bounds.right - left);
       const x = left + width / 2;
       const group = new Group();
       root.add(group);
-      bays.push({ x, z: wing.z, half: width / 2, depth: 4, group });
+      bays.push({ x, z: wing.z, half: width / 2, depth: 4, group, corridor: true });
       floor(group, 'stone', x, 0, wing.z, width, 4);
       place(group, 'medallion', x, 0.005, wing.z, [1.96, 0.026, 1.96]);
       if (!layout.rooms.some(room => room.wing === wing.index && room.side === -1 &&
@@ -643,7 +664,7 @@ export function buildManor(
     for (const x of [layout.west, east]) {
       const group = new Group();
       root.add(group);
-      bays.push({ x, z: wing.z, half: 2, depth: 4, group });
+      bays.push({ x, z: wing.z, half: 2, depth: 4, group, corridor: true });
       const marker = manorSign(wing.index === 0 ? (x === east ? 'GARDEN ↓' : 'ENTRY WING') : 'WING ' + (wing.index + 1), true);
       marker.position.set(x, 2.28, wing.z);
       group.add(marker);
@@ -659,7 +680,7 @@ export function buildManor(
         const z = wing.z + 2 + segLen * (s + 0.5);
         const crossing = new Group();
         root.add(crossing);
-        bays.push({ x, z, half: 2, depth: segLen, group: crossing });
+        bays.push({ x, z, half: 2, depth: segLen, group: crossing, corridor: true });
         floor(crossing, 'stone', x, 0, z, 4, segLen);
         for (const offset of [-2.05, 2.05]) {
           place(crossing, 'iron', x + offset, 0, z, [Math.max(1, segLen - 0.3), 0.66, 0.19], Math.PI / 2);
@@ -669,19 +690,22 @@ export function buildManor(
     }
   }
 
+  // Lamps of the halls and crossings; the world skips them while corridors are hidden.
+  const corridorLamps: ReadonlySet<Vector3> = new Set(lamps.slice(firstCorridorLamp));
+
   for (const room of rooms) {
     const purpose = purposes.get(room.name) ?? 'study';
-    const hallZ = layout.wings[room.wing].z;
     const x = 0;
     const half = room.half;
     const depth = room.depth;
     const backZ = -2 - depth;
     const midZ = -2 - depth / 2;
     const group = new Group();
-    group.position.set(room.x, 0, hallZ);
-    group.rotation.y = room.side === 1 ? Math.PI : 0;
+    group.position.set(room.originX, 0, room.originZ);
+    group.rotation.y = room.yaw;
     root.add(group);
-    bays.push({ x: room.x, z: room.z, half, depth, group });
+    bays.push({ x: room.x, z: room.z, half, depth, group, corridor: false, room: room.name });
+    roomGroups.set(room.name, group);
     const material = purpose === 'memory' || purpose === 'control' ? 'stone' : 'wood';
 
     const backPiece = Math.max(0.2, half - 1.65);
@@ -732,7 +756,7 @@ export function buildManor(
 
     const localLamp = (lx: number, ly: number, lz: number) => {
       place(group, 'candle', lx, ly, lz, [0.27, 0.48]);
-      lamps.push(new Vector3(room.x - room.side * lx, ly + 0.51, hallZ - room.side * lz));
+      addRoomLamp(lamps, lampRooms, room, lx, ly + 0.51, lz);
     };
 
     if (room.plan) {
@@ -770,7 +794,7 @@ export function buildManor(
           this.built = true;
           const before = signs.length;
           buildFlowInterior(
-            assets, interiorGroup, currentRoom, hallZ, currentPlan, lamps, signs,
+            assets, interiorGroup, currentRoom, lampRooms, currentPlan, lamps, signs,
             branchVisuals, varBadges, returnBadges, staticCaller,
           );
           for (let i = before; i < signs.length; i++) localSigns.push(signs[i]);
@@ -786,7 +810,7 @@ export function buildManor(
       };
       interiors.set(room.name, entry);
       place(group, 'lantern', x - Math.min(2.6, half - 0.6), 0.1, 1.65, [0.41]);
-      lamps.push(new Vector3(room.x + Math.min(2.6, half - 0.6) * room.side, 0.58, hallZ - 1.65 * room.side));
+      addRoomLamp(lamps, lampRooms, room, -Math.min(2.6, half - 0.6), 0.58, 1.65);
     } else {
       const [inputArea, returnArea, workArea] = WORK_AREAS[purpose];
       for (const [label, sx, sz] of [[inputArea, -2.6, -2.7], [returnArea, 2.6, -2.7], [workArea, 0, -8.9]] as const) {
@@ -831,9 +855,9 @@ export function buildManor(
       localLamp(x + 0.74, 1.05, -7.42);
       localLamp(x - 2.7, 0, -2.5);
       place(group, 'torch', 2.95, 0.86, -9.53, [0.26, 0.76]);
-      lamps.push(new Vector3(room.x - room.side * 2.95, 1.61, hallZ + room.side * 9.53));
+      addRoomLamp(lamps, lampRooms, room, 2.95, 1.61, -9.53);
       place(group, 'lantern', x - 2.6, 0.1, 1.65, [0.41]);
-      lamps.push(new Vector3(room.x + 2.6 * room.side, 0.58, hallZ - 1.65 * room.side));
+      addRoomLamp(lamps, lampRooms, room, -2.6, 0.58, 1.65);
       if (room.name === 'main') {
         place(group, 'coffin', x - 3.1, 0, -4.25, [0.8, 0.32, 1.65], 0.15);
         place(group, 'pumpkin', x + 2.8, 0, -3.24, [0.64]);
@@ -843,7 +867,7 @@ export function buildManor(
 
   const outdoor = new Group();
   root.add(outdoor);
-  bays.push({ x: east, z: 10, half: 6, depth: 24, group: outdoor });
+  bays.push({ x: east, z: 10, half: 6, depth: 24, group: outdoor, corridor: false });
   floor(outdoor, 'dirt', east, 0, 4, 7, 4);
   place(outdoor, 'gardenArch', east, 0, 2.28, [3.4, 2.95, 0.68]);
   place(outdoor, 'tree', east - 3.4, -0.2, 4.5, [3.6, 5.3]);
@@ -884,11 +908,11 @@ export function buildManor(
       object.material = Array.isArray(object.material) ? cloned : cloned[0];
       materials.push(...cloned);
     });
-    return { bounds: new Box3().setFromObject(part), materials, opacity: 1 };
+    return { part, bounds: new Box3().setFromObject(part), materials, opacity: 1 };
   });
   return {
     root, bays, doors, cutaways, lamps, signs, hatches, branchVisuals, varBadges,
-    returnBadges, interiors, firstPersonInterior, disposeFirstPersonInterior: interior.dispose,
+    returnBadges, interiors, corridorLamps, lampRooms, roomGroups,
   };
 }
 

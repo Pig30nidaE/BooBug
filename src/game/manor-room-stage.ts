@@ -100,8 +100,8 @@ export class ManorRoomStage {
       this.overflow = null;
     }
     if (!room) return;
-    this.root.position.set(room.x, 0, layout.wings[room.wing].z);
-    this.root.rotation.y = room.side === 1 ? Math.PI : 0;
+    this.root.position.set(room.originX, 0, room.originZ);
+    this.root.rotation.y = room.yaw;
     const frameId = frame?.id ?? (frame ? frame.fn + ':' + (snapshot.frames.length - 1) : '');
     const changed = beat?.changes.filter(change =>
       change.kind === 'value' && change.room === room.name && change.frameId === frameId) ?? [];
@@ -279,13 +279,13 @@ export class ManorRoomStage {
     card.group.visible = true;
   }
 
-  update(dt: number, reducedMotion: boolean, camera: Camera, firstPerson: boolean, viewportWidth: number): void {
+  update(dt: number, reducedMotion: boolean, camera: Camera): void {
     if (!this.visible) return;
     this.age += dt;
     this.root.updateMatrixWorld(true);
     if (this.overflow) {
-      this.overflow.visible = !firstPerson;
-      this.overflow.material.depthTest = firstPerson;
+      this.overflow.visible = true;
+      this.overflow.material.depthTest = false;
     }
     const hasActive = this.cards.some(card => card.active);
     for (let i = 0; i < this.cards.length; i++) {
@@ -294,17 +294,13 @@ export class ManorRoomStage {
       card.token.position.y = card.active && !reducedMotion && this.age < 0.64
         ? Math.sin(this.age / 0.64 * Math.PI) * 0.12 : 0;
       card.label.getWorldPosition(card.screen).applyMatrix4(camera.matrixWorldInverse);
-      let width = card.active ? 2.1 : 1.8;
-      if (firstPerson && card.screen.z < 0) {
-        const pixels = Math.min(card.active ? 320 : 280, viewportWidth * 0.65);
-        width = Math.min(width, pixels * 2 / viewportWidth * -card.screen.z / camera.projectionMatrix.elements[0]);
-      }
+      const width = card.active ? 2.1 : 1.8;
       card.label.scale.set(width, width * 0.35, 1);
       card.screen.applyMatrix4(camera.projectionMatrix);
-      card.label.material.depthTest = firstPerson;
+      card.label.material.depthTest = false;
       card.label.visible = card.screen.z >= -1 && card.screen.z <= 1 &&
         Math.abs(card.screen.x) <= 1 && Math.abs(card.screen.y) <= 1 &&
-        (firstPerson || !hasActive || card.active || i >= 4);
+        (!hasActive || card.active || i >= 4);
       for (let j = 0; j < i; j++) {
         const prior = this.cards[j];
         if (!prior.group.visible || !prior.label.visible) continue;

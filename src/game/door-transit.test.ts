@@ -82,3 +82,30 @@ test('the same step gives the same transit', () => {
   assert.deepEqual(callTransit(layout, from, main, 3, square, target),
     callTransit(layout, from, main, 3, square, target));
 });
+const FACT = [
+  'int fact(int n) {',
+  '  if (n < 2) return 1;',
+  '  int r = fact(n - 1);',
+  '  return n * r;',
+  '}',
+];
+test('a recursive call and return go through the call station of the same room', () => {
+  const plans = new Map([
+    ['fact', buildRoomPlan({ room: 'fact', fn: 'fact', startLine: 1, endLine: 5, lines: FACT })],
+  ]);
+  const layout = manorLayout(['fact'], undefined, plans);
+  const fact = layout.rooms[0];
+  assert.ok(fact.plan);
+  const call = callStationAt(fact.plan, 3);
+  assert.ok(call);
+  const from = roomToWorld(layout, fact, fact.plan.stations[0].stand);
+  const into = callTransit(layout, from, fact, 3, fact, fact.plan.stations[0].stand);
+  assert.ok(into !== null);
+  assert.deepEqual(into.approach.at(-1), roomToWorld(layout, fact, call.stand));
+  assert.deepEqual(into.arrive[0], roomToWorld(layout, fact, ROOM_DOOR));
+  const back = returnTransit(layout, from, fact, 2, fact, 3, call.stand);
+  assert.ok(back !== null);
+  assert.deepEqual(back.arrive[0], roomToWorld(layout, fact, call.stand));
+  assert.ok([...into.approach, ...into.arrive, ...back.approach, ...back.arrive]
+    .every(p => inRoom(fact, p) && !inHallway(layout, p)));
+});

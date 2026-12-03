@@ -13,7 +13,7 @@ inclusion: always
 |---|---|
 | Biome (자동) | S6, S8, S10, S4(파일 이름), A1, A2, A3 |
 | tsc (자동, `pnpm typecheck`) | S2, S5, S11 |
-| PRoof 모델 | A4, S1, S3(모듈 상수), S7, S9, Q1–Q4, C1–C3, G1–G8, K1–K4 |
+| PRoof 모델 | A4, S1, S3(모듈 상수), S7, S9, Q1–Q4, C1–C3, G1–G3, G5–G8, K1–K4 |
 
 tsc는 `tsconfig.json`(strict)으로 `pnpm typecheck`에서 돈다. `biome.json`은 아직 없어서 Biome 검사는 준비 중이다.
 준비되기 전까지는 Biome 담당 규칙도 PRoof 모델이 검사한다.

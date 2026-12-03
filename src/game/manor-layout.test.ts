@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import fc from 'fast-check';
 import {
-  floorHeight, graveyardRoute, manorLayout, roomRoute, roomToWorld, stationRoute, walkable, workbenchRoute, workbenchStand,
+  contains, cryptLanding, explorerAreaAt, floorHeight, graveyardRoute, manorLayout, roomEntrance,
+  roomRoute, roomToWorld, stationRoute, walkable, walkableInArea, workbenchRoute, workbenchStand,
 } from './manor-layout.ts';
 import type { Layout, Point } from './manor-layout.ts';
 import { buildRoomPlan } from './room-plan.ts';
@@ -150,4 +152,75 @@ test('flow rooms size dynamically and stay walkable on both north and south side
   const atHelper = roomToWorld(manor, helperRoom, helperLast);
   const backToMain = stationRoute(manor, atHelper, mainRoom, mainPlan.stations.at(-1)!.stand);
   assertRoute(manor, atHelper, backToMain);
+});
+
+function areaManor(): Layout {
+  const plans = new Map([
+    ['main', buildRoomPlan({ room: 'main', fn: 'main', startLine: 1, endLine: 4,
+      lines: ['int main() {', '  int x = helper(1);', '  return x;', '}'] })],
+    ['helper', buildRoomPlan({ room: 'helper', fn: 'helper', startLine: 6, endLine: 9,
+      lines: ['int helper(int n) {', '  int s = n + 1;', '  return s;', '}'] })],
+  ]);
+  // Planless rooms too, so both kinds of room and several wings are covered.
+  const names = ['main', 'helper', ...Array.from({ length: 12 }, (_, i) => 'extra_' + i)];
+  return manorLayout(names, undefined, plans);
+}
+
+test('while corridors are hidden the explorer can only stand inside its own room', () => {
+  const layout = areaManor();
+  const open = new Set(layout.rooms.map(room => room.name));
+  let inside = 0;
+  fc.assert(fc.property(
+    fc.nat(layout.rooms.length - 1),
+    fc.integer({ min: -20, max: 120 }),
+    fc.integer({ min: -20, max: 120 }),
+    (index, pu, pv) => {
+      const u = pu / 100, v = pv / 100;
+      // Points around the chosen room, its doorway and the hall in front of it.
+      const room = layout.rooms[index];
+      const { left, right, back, front } = room.bounds;
+      const x = left + (right - left) * u;
+      const z = back + (front - back) * v;
+      if (walkableInArea(layout, { kind: 'room', room: room.name }, x, z)) inside++;
+      if (!walkableInArea(layout, { kind: 'room', room: room.name }, x, z)) return;
+      assert.ok(contains(room.bounds, x, z), 'outside ' + room.name + ' at ' + x + ', ' + z);
+      assert.ok(walkable(layout, open, x, z));
+      assert.ok(!layout.wings.some(wing => contains(wing.bounds, x, z)));
+    },
+  ), { numRuns: 500 });
+  assert.ok(inside > 100, 'too few samples inside rooms: ' + inside);
+});
+
+test('the garden area never reaches a corridor', () => {
+  const layout = areaManor();
+  let outdoor = 0;
+  fc.assert(fc.property(
+    fc.integer({ min: Math.floor(layout.west - 4) * 10, max: Math.ceil(layout.east + 6) * 10 }),
+    fc.integer({ min: -300, max: 240 }),
+    (px, pz) => {
+      const x = px / 10, z = pz / 10;
+      if (!walkableInArea(layout, { kind: 'outdoor' }, x, z)) return;
+      outdoor++;
+      assert.ok(!layout.wings.some(wing => contains(wing.bounds, x, z)));
+      assert.ok(!layout.spines.some(spine => contains(spine, x, z)));
+    },
+  ), { numRuns: 2000 });
+  assert.ok(outdoor > 0);
+  for (let z = -1; z <= 2; z += 0.25) {
+    assert.ok(!walkableInArea(layout, { kind: 'outdoor' }, layout.east, z), 'hall at z ' + z);
+  }
+});
+
+test('room entrances and the crypt landing are walkable in their areas', () => {
+  const layout = areaManor();
+  for (const room of layout.rooms) {
+    const entrance = roomEntrance(layout, room);
+    assert.deepEqual(explorerAreaAt(layout, entrance), { kind: 'room', room: room.name });
+    assert.ok(walkableInArea(layout, { kind: 'room', room: room.name }, entrance.x, entrance.z),
+      room.name + ' entrance');
+  }
+  const landing = cryptLanding(layout);
+  assert.deepEqual(explorerAreaAt(layout, landing), { kind: 'outdoor' });
+  assert.ok(walkableInArea(layout, { kind: 'outdoor' }, landing.x, landing.z));
+  assert.equal(explorerAreaAt(layout, { x: layout.rooms[0].x, z: layout.wings[0].z }), null);
 });

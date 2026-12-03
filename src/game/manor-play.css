@@ -72,13 +72,6 @@
 }
 .manor-viewport { position: absolute; inset: 0; touch-action: none; cursor: grab; }
 .manor-viewport:active { cursor: grabbing; }
-.manor-world-marker {
-  position: absolute; transform: translate(-50%, -100%); pointer-events: none;
-  color: #b3f6d8; background: #10251ef2; border: 1px solid #72ab95;
-  padding: 5px 10px; font: 600 14px/1.35 ui-monospace, monospace;
-  max-width: 68%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.manor-world-marker[hidden] { display: none; }
 .manor-viewport canvas {
   display: block;
   width: 100%;

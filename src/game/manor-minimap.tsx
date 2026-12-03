@@ -16,24 +16,35 @@ interface Props {
   following: boolean;
   activeRoom: string | undefined;
   fault: string | null;
+  // False while debugging or in a flow: only rooms, the garden and the crypt are drawn.
+  corridors: boolean;
   onRoom: (name: string) => void;
   onGraveyard: () => void;
   onClose: () => void;
 }
 
 export function ManorMinimap({
-  layout, position, following, activeRoom, fault, onRoom, onGraveyard, onClose,
+  layout, position, following, activeRoom, fault, corridors, onRoom, onGraveyard, onClose,
 }: Props) {
   const [selectedWing, setSelectedWing] = useState<number | null>(null);
-  const left = layout.west - 3;
-  const width = layout.east - left + 6;
-
   const focus = following && position.guide ? position.guide : position.player;
   const wing = Math.min(layout.wings.length - 1, selectedWing ?? wingAt(layout, focus));
-  const inCrypt = selectedWing === null && focus.z > 6;
-  const back = inCrypt ? 5 : layout.wings[wing].z - 11;
-  const height = inCrypt ? 19 : 22;
-  const here = layout.rooms.find(room => room.wing === wing &&
+  // Without corridors the rooms of the call chain stand anywhere: frame all of them at once.
+  const chain = !corridors && layout.rooms.length > 0;
+  const outside = [layout.garden, layout.stairs, layout.crypt].some(area =>
+    focus.x >= area.left && focus.x <= area.right && focus.z >= area.back && focus.z <= area.front);
+  const inCrypt = chain ? outside && focus.z > 6 : selectedWing === null && focus.z > 6;
+  const span = {
+    left: Math.min(...layout.rooms.map(room => room.bounds.left)) - 3,
+    right: Math.max(...layout.rooms.map(room => room.bounds.right)) + 3,
+    back: Math.min(...layout.rooms.map(room => room.bounds.back)) - 3,
+    front: Math.max(...layout.rooms.map(room => room.bounds.front)) + 3,
+  };
+  const left = inCrypt || !chain ? layout.west - 3 : span.left;
+  const width = inCrypt || !chain ? layout.east - left + 6 : span.right - span.left;
+  const back = inCrypt ? 5 : chain ? span.back : layout.wings[wing].z - 11;
+  const height = inCrypt ? 19 : chain ? span.front - span.back : 22;
+  const here = layout.rooms.find(room => (chain || room.wing === wing) &&
     focus.x >= room.bounds.left && focus.x <= room.bounds.right &&
     focus.z >= room.bounds.back && focus.z <= room.bounds.front)?.name;
   const route = [focus, ...position.route].map(point => point.x + ',' + point.z).join(' ');
@@ -43,22 +54,22 @@ export function ManorMinimap({
         <strong>Minimap <span>N ↑</span></strong>
         <button autoFocus type="button" aria-label="Close minimap" onClick={onClose}>Close</button>
       </header>
-        <div className="minimap-level">
+        {!chain && <div className="minimap-level">
           <button type="button" aria-label="Previous wing" disabled={wing === 0}
             onClick={() => setSelectedWing(wing - 1)}>←</button>
           <span>{inCrypt ? 'Heap garden' : 'Wing ' + (wing + 1) + ' / ' + layout.wings.length}</span>
           <button type="button" aria-label="Next wing" disabled={wing >= layout.wings.length - 1}
             onClick={() => setSelectedWing(wing + 1)}>→</button>
           {selectedWing !== null && <button type="button" onClick={() => setSelectedWing(null)}>Locate</button>}
-        </div>
+        </div>}
         <svg id="manor-minimap-map" viewBox={`${left} ${back} ${width} ${height}`}
           role="group" aria-label="Rooms and current route">
-          {[...layout.wings.map(wing => wing.bounds), ...layout.spines,
+          {[...corridors ? [...layout.wings.map(wing => wing.bounds), ...layout.spines] : [],
             layout.garden, layout.stairs, layout.crypt].map((area, index) => (
             <rect key={index} className="minimap-passage" x={area.left} y={area.back}
               width={area.right - area.left} height={area.front - area.back} />
           ))}
-          {layout.rooms.filter(room => room.wing === wing && !inCrypt).map(room => (
+          {layout.rooms.filter(room => (chain || room.wing === wing) && !inCrypt).map(room => (
             <g key={room.name} role="button" tabIndex={0} aria-label={'Minimap: walk to ' + room.name}
               className="minimap-room" data-running={activeRoom === room.name}
               onClick={() => onRoom(room.name)} onKeyDown={event => {
@@ -73,7 +84,8 @@ export function ManorMinimap({
                 height={room.bounds.front - room.bounds.back} rx={0.4} />
               <text x={room.bounds.left + 1.25} y={room.bounds.back + 1.8}
                 style={{ fontSize: width / 22 }}>{room.slot + 1}</text>
-              <path d={`M${room.x - 0.7},${room.door.z} h1.4`} className="minimap-door" />
+              <path className="minimap-door" d={Math.abs(Math.sin(room.yaw)) < 0.5
+                ? `M${room.door.x - 0.7},${room.door.z} h1.4` : `M${room.door.x},${room.door.z - 0.7} v1.4`} />
             </g>
           ))}
           <g role="button" tabIndex={0} className="minimap-room" aria-label="Minimap: walk to graveyard"
@@ -96,7 +108,9 @@ export function ManorMinimap({
           </g>}
         </svg>
         <div className="minimap-legend"><span>● You</span><span>◆ Execution</span><span>! Fault</span></div>
-        <small className="minimap-location">{here ? here + '()' : inCrypt ? 'Heap garden' : 'Corridor'}</small>
+        <small className="minimap-location">
+          {here ? here + '()' : inCrypt ? 'Heap garden' : corridors ? 'Corridor' : ''}
+        </small>
         <small>Room numbers · full names in Floor plan</small>
     </aside>
   );
