@@ -439,6 +439,7 @@ export function ManorPlay({
       onDrawn,
       execution: reviewing ? null : execution,
       activeLine: activeLine ?? progress?.nextLine ?? null,
+      instant: reviewing,
     });
   }, [state, rooms, purposes, roomPlans, snapshot, onDrawn, execution, hasTrace, reviewing, activeLine, progress?.nextLine]);
 
