@@ -4,8 +4,10 @@ import type {
   CallExpr,
   Expr,
   FunctionDef,
+  ParsedSource,
   Program,
   Result,
+  SourceLiteral,
   Stmt,
 } from './types.ts';
 
@@ -15,6 +17,8 @@ interface Token {
   kind: TokenKind;
   text: string;
   line: number;
+  from: number;
+  to: number;
 }
 
 const KEYWORDS = new Set(['int', 'if', 'else', 'while', 'return']);
@@ -93,7 +97,7 @@ function tokenize(source: string): Token[] {
       let j = i + 1;
       while (j < source.length && /[A-Za-z0-9_]/.test(source[j])) j += 1;
       const text = source.slice(i, j);
-      tokens.push({ kind: KEYWORDS.has(text) ? 'kw' : 'ident', text, line });
+      tokens.push({ kind: KEYWORDS.has(text) ? 'kw' : 'ident', text, line, from: i, to: j });
       i = j;
       continue;
     }
@@ -103,34 +107,36 @@ function tokenize(source: string): Token[] {
       if (j < source.length && /[A-Za-z_.]/.test(source[j])) {
         throw new ParseFailure(line, `Unsupported number literal "${source.slice(i, j + 1)}"`);
       }
-      tokens.push({ kind: 'num', text: source.slice(i, j), line });
+      tokens.push({ kind: 'num', text: source.slice(i, j), line, from: i, to: j });
       i = j;
       continue;
     }
     const two = source.slice(i, i + 2);
     if (TWO_CHAR_SYMBOLS.has(two)) {
-      tokens.push({ kind: 'sym', text: two, line });
+      tokens.push({ kind: 'sym', text: two, line, from: i, to: i + 2 });
       i += 2;
       continue;
     }
     if (ONE_CHAR_SYMBOLS.has(ch)) {
-      tokens.push({ kind: 'sym', text: ch, line });
+      tokens.push({ kind: 'sym', text: ch, line, from: i, to: i + 1 });
       i += 1;
       continue;
     }
     throw new ParseFailure(line, `Unsupported character "${ch}"`);
   }
-  tokens.push({ kind: 'eof', text: '', line });
+  tokens.push({ kind: 'eof', text: '', line, from: i, to: i });
   return tokens;
 }
 
 class Parser {
   private tokens: Token[];
+  private readonly literals: SourceLiteral[] | undefined;
   private pos = 0;
   private statementLines = new Set<number>();
 
-  constructor(tokens: Token[]) {
+  constructor(tokens: Token[], literals?: SourceLiteral[]) {
     this.tokens = tokens;
+    this.literals = literals;
   }
 
   parseProgram(): Program {
@@ -379,7 +385,11 @@ class Parser {
     const token = this.peek();
     if (token.kind === 'num') {
       this.next();
-      return { kind: 'num', value: Number.parseInt(token.text, 10) | 0, line: token.line };
+      const expression: Extract<Expr, { kind: 'num' }> = {
+        kind: 'num', value: Number.parseInt(token.text, 10) | 0, line: token.line,
+      };
+      this.literals?.push({ expression, from: token.from, to: token.to, text: token.text });
+      return expression;
     }
     if (token.kind === 'ident') {
       if (this.isSym('(', 1)) {
@@ -486,6 +496,21 @@ export function parseProgram(source: string): Result<Program> {
     const program = new Parser(tokenize(source)).parseProgram();
     checkProgram(program);
     return { ok: true, value: program };
+  } catch (err) {
+    if (err instanceof ParseFailure) {
+      return { ok: false, error: { line: Math.max(1, err.line), message: err.message } };
+    }
+    throw err;
+  }
+}
+
+// Exact offsets refer to this input. Callers that mask comments/directives must retain length.
+export function parseSource(source: string): Result<ParsedSource> {
+  try {
+    const literals: SourceLiteral[] = [];
+    const program = new Parser(tokenize(source), literals).parseProgram();
+    checkProgram(program);
+    return { ok: true, value: { program, literals } };
   } catch (err) {
     if (err instanceof ParseFailure) {
       return { ok: false, error: { line: Math.max(1, err.line), message: err.message } };

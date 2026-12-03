@@ -158,3 +158,21 @@ test('setFlowSpeed changes the speed once', () => {
   assert.equal(store.getState().flowSpeed, 'fast');
   assert.equal(calls, 1);
 });
+
+test('a flow started from another file of a folder opens the entry file', async () => {
+  const store = createStore(initialWorkspace());
+  const runner = { run: async (request: NativeRunRequest) => fakeRun(request) };
+  const actions = createSessionActions(store, createController(), null, null, runner);
+  actions.setNativeAvailable(true);
+  actions.addFolder({ name: 'demo', access: 'readwrite', notice: null, entries: [
+    { path: 'main.c', text: PROGRAM }, { path: 'util.c', text: 'int util(void) {\n  return 1;\n}\n' },
+  ] }, null);
+  const util = store.getState().files.find((f) => f.path === 'util.c');
+  assert.ok(util !== undefined);
+  actions.openFile(util.id);
+  await actions.startFlow();
+  const s = store.getState();
+  assert.equal(s.mode, 'flow');
+  assert.equal(s.files.find((f) => f.id === s.openFileId)?.path, 'main.c');
+  assert.ok((s.session?.log.length ?? 0) > 1);
+});
