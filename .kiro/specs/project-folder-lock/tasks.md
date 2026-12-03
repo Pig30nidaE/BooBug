@@ -160,20 +160,20 @@ PR 경계마다 체크포인트(작업 2, 4, 6, 8, 10)에서 `pnpm typecheck`, `
 - [x] 6. 체크포인트: PR 3 확인
   - `pnpm typecheck`, `pnpm test`, `pnpm build`가 통과하는지 확인한다. `boundaries.test.ts`가 A1을 지키는지 본다. Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 7. PR 4 `fix/migrate-stored-workspace` · `[계약] fix(state): clean up stored files from older versions`
-  - [ ] 7.1 예전 저장 상태 정리 계획을 만든다
+- [x] 7. PR 4 `fix/migrate-stored-workspace` · `[계약] fix(state): clean up stored files from older versions`
+  - [x] 7.1 예전 저장 상태 정리 계획을 만든다
     - `src/state/files/persistence.ts`: `LoadedWorkspace.legacyFileIds`, `legacyFileId(value)`, `RestorePlan`, `planRestore(loaded)`를 더한다. 규칙은 design.md 9절(가정 P4로 폴더 하나 고름, 레거시·다른 폴더 파일과 핸들을 지울 목록에, 탭·`openFileId`에서 지운 id 뺌)
     - `purgeStale(persistence, plan)`을 더한다. `deleteFile`, `deleteFolderHandle`을 부르고 `rewriteLayout`이면 `saveFolderSources`, `saveOpenTabs`, `saveOpenFileId`를 쓴다. 실패는 `console.warn`만 한다
     - `restoreWorkspace`를 `loadAll` → `planRestore` → `mergeLoaded(state, ctrl, plan.kept)` → `purgeStale` 순서로 바꾼다. 읽기 실패는 지금처럼 `LOAD_FAILED_NOTICE`
     - `mergeLoaded`: 지금 상태에 폴더가 있으면 저장된 폴더를 넣지 않는다. 폴더가 들어오면 예제 탭을 닫고 `restoreTabs`를 부른다. 핸들은 `kept.folders`만 등록한다
     - _Requirements: 3.1, 3.4, 3.5, 3.6, 3.7, 3.8, 5.6_
 
-  - [ ] 7.2 저장소 구현이 예전 기록 id를 돌려주게 한다
+  - [x] 7.2 저장소 구현이 예전 기록 id를 돌려주게 한다
     - `src/state/files/idb-persistence.ts`: `loadAll`이 `parseStoredFile`이 null인 레코드에 `legacyFileId`를 불러 `legacyFileIds`에 모은다. `DB_VERSION`과 object store는 그대로 둔다
     - `src/state/files/memory-persistence.ts`: `legacy: Map<string, unknown>`을 더하고 `loadAll`이 그 키를 `legacyFileIds`로 돌려주며, `deleteFile`이 `legacy`에서도 지운다
     - _Requirements: 3.6, 3.7_
 
-  - [ ] 7.3 복원 테스트를 정리 동작에 맞춘다
+  - [x] 7.3 복원 테스트를 정리 동작에 맞춘다
     - `src/state/files/persistence.test.ts`: 3.5에서 바꾼 테스트를 "예전 `'user'`·`'local'` 기록과 `local:<n>` 핸들이 복원 뒤 저장소에서 지워지고 탭 목록에서 빠진다"로 바꾼다. 폴더 두 개가 저장된 경우 P4 규칙으로 하나가 남는지 단언한다. 저장 실패 알림 테스트는 유지한다
     - _Requirements: 3.5, 3.6, 3.7, 3.8, 8.4_
 
@@ -187,7 +187,7 @@ PR 경계마다 체크포인트(작업 2, 4, 6, 8, 10)에서 `pnpm typecheck`, `
     - 폴더 0–4개, 폴더 파일, `legacyFileIds`, `f<n>`·`local:<n>` 핸들, 임의 탭을 가진 `LoadedWorkspace`에 대해 design.md 9절의 조건(폴더 ≤ 1, P4 선택, 남긴 파일과 지울 파일이 겹치지 않고 합치면 전부, 핸들 분리, 탭은 남긴 파일만, 멱등)과 `mergeLoaded` 결과의 I1–I5를 단언한다. 새 파일 `src/state/files/restore-plan.test.ts`
     - **Validates: Requirements 3.5, 3.6, 3.7**
 
-- [ ] 8. 체크포인트: PR 4 확인
+- [x] 8. 체크포인트: PR 4 확인
   - `pnpm typecheck`, `pnpm test`, `pnpm build`가 통과하는지 확인한다. Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 9. PR 5 `docs/one-project-folder` · `docs: describe the one project folder rule`

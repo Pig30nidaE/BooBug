@@ -166,22 +166,61 @@ test('a failed load sets a notice and reports false', async () => {
   }
   assert.ok(store.getState().notice?.startsWith('Saved files could not be loaded'));
 });
-test('stored files from outside a folder do not come back', async () => {
+function legacyRecord(id: string, origin: string): unknown {
+  return { id, name: 'a.c', origin, kind: 'c', text: EDITED, savedText: EDITED };
+}
+test('records of older versions are deleted from storage and leave the tabs', async () => {
   const persistence = createMemoryPersistence();
-  const stored = (id: string, origin: string) => ({
-    id,
-    name: 'a.c',
+  persistence.legacy.set('local:1', legacyRecord('local:1', 'local'));
+  persistence.legacy.set('user:1', legacyRecord('user:1', 'user'));
+  persistence.folders.set('local:1', {});
+  persistence.openTabs = ['local:1', 'user:1'];
+  persistence.openFileId = 'user:1';
+  const store = createStore(initialWorkspace(EXAMPLES));
+  assert.equal(await restoreWorkspace(store, persistence, createController()), true);
+  const { files, folders, openTabs, openFileId } = store.getState();
+  assert.deepEqual(files.filter((f) => f.origin !== 'example'), []);
+  assert.deepEqual(folders, []);
+  assert.deepEqual(openTabs.filter((id) => !id.startsWith('example')), []);
+  assert.equal(openFileId?.startsWith('example') ?? true, true);
+  assert.equal(persistence.legacy.size, 0);
+  assert.equal(persistence.folders.size, 0);
+  assert.deepEqual(persistence.openTabs, []);
+  assert.equal(persistence.openFileId, null);
+});
+test('two stored folders leave one: the folder of the open file', async () => {
+  const persistence = createMemoryPersistence();
+  const file = (id: string, origin: `folder:${string}`): WorkspaceFile => ({
+    id: `${origin}/${id}`,
+    name: id,
     origin,
     kind: 'c',
     text: EDITED,
     savedText: EDITED,
+    path: id,
+    backing: 'download',
+    readOnly: false,
   });
-  await persistence.saveFile(stored('local:1', 'local') as unknown as WorkspaceFile);
-  await persistence.saveFile(stored('user:1', 'user') as unknown as WorkspaceFile);
+  await persistence.saveFile(file('a.c', 'folder:f1'));
+  await persistence.saveFile(file('b.c', 'folder:f2'));
+  await persistence.saveFolderSources([
+    { id: 'f1', name: 'one', access: 'readonly' },
+    { id: 'f2', name: 'two', access: 'readonly' },
+  ]);
+  await persistence.saveFolderHandle('f1', {});
+  await persistence.saveFolderHandle('f2', {});
+  await persistence.saveOpenTabs(['folder:f1/a.c', 'folder:f2/b.c']);
+  await persistence.saveOpenFileId('folder:f1/a.c');
   const store = createStore(initialWorkspace(EXAMPLES));
   await restoreWorkspace(store, persistence, createController());
-  const { files, folders, openTabs } = store.getState();
-  assert.deepEqual(files.filter((f) => f.origin !== 'example'), []);
-  assert.deepEqual(folders, []);
-  assert.deepEqual(openTabs.filter((id) => id.startsWith('local:') || id.startsWith('user:')), []);
+  const state = store.getState();
+  assert.deepEqual(state.folders.map((f) => f.id), ['f1']);
+  assert.deepEqual(state.files.filter((f) => f.origin !== 'example').map((f) => f.id), [
+    'folder:f1/a.c',
+  ]);
+  assert.deepEqual(state.openTabs, ['folder:f1/a.c']);
+  assert.deepEqual([...persistence.files.keys()], ['folder:f1/a.c']);
+  assert.deepEqual([...persistence.folders.keys()], ['f1']);
+  assert.deepEqual(persistence.folderSources.map((f) => f.id), ['f1']);
+  assert.deepEqual(persistence.openTabs, ['folder:f1/a.c']);
 });
