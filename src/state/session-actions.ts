@@ -19,10 +19,10 @@ import {
 import { setHandle } from './files/handles.ts';
 import {
   type AddFolder,
-  addFolderState,
   closeFolderState,
   mergeFolderScan,
   nextFolderId,
+  replaceProjectState,
   type ScannedEntry,
   updateFolderState,
 } from './files/local-sources.ts';
@@ -99,8 +99,9 @@ export interface SessionActions {
   // Saves one file: a user file goes to browser storage, a disk-backed file is written to
   // disk (or downloaded when it has no handle). Resolves when done.
   saveFile(id: string): Promise<FileOpResult>;
-  // Adds an opened folder; `handle` is its directory handle (null for a fallback upload).
-  addFolder(folder: NewFolder, handle: unknown): string;
+  // Makes an opened folder the project, replacing the current one. `handle` is its directory
+  // handle (null for a fallback upload).
+  openProject(folder: NewFolder, handle: unknown): string;
   // Applies a fresh scan of a folder (null: no scan) and sets its access.
   refreshFolder(
     id: string,
@@ -540,10 +541,10 @@ export function createSessionActions(
     moveTab: (id, to) => target.update((state) => moveTabState(state, id, to)),
     revertFile: (id) => target.update((state) => revertFileState(state, id)),
     saveFile,
-    addFolder(folder, handle) {
+    openProject(folder, handle) {
       const id = nextFolderId(target.getState().folders);
       if (handle !== null) setHandle(id, handle);
-      target.update((state) => addFolderState(state, ctrl, { ...folder, id }));
+      target.update((state) => replaceProjectState(state, ctrl, { ...folder, id }));
       return id;
     },
     refreshFolder(id, entries, change) {

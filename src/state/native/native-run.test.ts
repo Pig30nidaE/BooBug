@@ -25,7 +25,7 @@ function setup() {
     },
   });
   actions.setNativeAvailable(true);
-  actions.addFolder(
+  actions.openProject(
     { name: 'proj', access: 'readonly', notice: null, entries: [{ path: 'main.c', text: SOURCE }] },
     null,
   );
@@ -61,7 +61,7 @@ test('a newer recording wins even if the older request finishes last', async () 
 
 test('changing a sibling header invalidates a pending project recording', async () => {
   const { store, actions, pending } = setup();
-  const folder = actions.addFolder({ name: 'project', access: 'readonly', notice: null,
+  const folder = actions.openProject({ name: 'project', access: 'readonly', notice: null,
     entries: [{ path: 'main.c', text: SOURCE }, { path: 'value.h', text: '#define VALUE 1\n' }],
   }, null);
   const previous = store.getState().session;
@@ -163,7 +163,7 @@ const PROJECT_HELPER = 'int helper(void) {\n  return 2;\n}\n';
 
 function projectSetup() {
   const test = setup();
-  const folder = test.actions.addFolder({ name: 'project', access: 'readonly', notice: null,
+  const folder = test.actions.openProject({ name: 'project', access: 'readonly', notice: null,
     entries: [{ path: 'main.c', text: PROJECT_MAIN },
       { path: 'helper.c', text: PROJECT_HELPER }, { path: 'value.h', text: 'int helper(void);\n' }],
   }, null);

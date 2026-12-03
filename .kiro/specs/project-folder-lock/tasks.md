@@ -112,27 +112,27 @@ PR 경계마다 체크포인트(작업 2, 4, 6, 8, 10)에서 `pnpm typecheck`, `
 - [x] 4. 체크포인트: PR 2 확인
   - `pnpm typecheck`, `pnpm test`, `pnpm build`가 통과하는지 확인한다. 바뀐 줄이 약 400줄 이하인지 본다. Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 5. PR 3 `feat/one-project-folder` · `[계약] feat(state): replace the project when a folder opens`
-  - [ ] 5.1 프로젝트 바꾸기 순수 함수를 만든다
+- [x] 5. PR 3 `feat/one-project-folder` · `[계약] feat(state): replace the project when a folder opens`
+  - [x] 5.1 프로젝트 바꾸기 순수 함수를 만든다
     - `src/state/files/local-sources.ts`에 `projectFolder(state)`, `replaceBlockers(state)`를 더한다
     - `addFolderState`를 `replaceProjectState(state, ctrl, folder)`로 바꾼다. 순서: 새 폴더 id를 지우기 전 상태의 `nextFolderId`로 구함 → 지금 폴더를 `closeFolderState`로 닫음 → 모드가 `'debug'`·`'flow'`면 `mode: 'edit'`, `debugFileId: null`, `flowResume: null` → 예제 탭을 늘 닫음 → 새 폴더 항목과 파일을 넣고 `entryFile`을 엶
     - `src/state/types.ts`: `folders` 주석에 "항목은 0개 또는 1개, 다른 폴더를 열면 바뀜"을 적는다
     - _Requirements: 1.1, 1.2, 1.3, 1.6, 2.1, 2.2, 2.5, 5.6_
 
-  - [ ] 5.2 세션 동작을 `openProject`로 바꾸고 복원 중에는 막는다
+  - [x] 5.2 세션 동작을 `openProject`로 바꾸고 복원 중에는 막는다
     - `src/state/session-actions.ts`: `addFolder(folder, handle)`를 `openProject(folder, handle)`로 바꾸고 `replaceProjectState`를 부른다. 핸들은 새 id로 `setHandle`한다
     - `app-store.ts`: `restored` 전에는 `openProject`를 막고 `Restoring saved files. Try again in a moment.`을 `setNotice`로 보인다
     - `addFolder`를 쓰는 곳을 모두 고친다(C2)
     - _Requirements: 1.2, 2.1, 2.4, 8.1_
 
-  - [ ] 5.3 플랫폼에서 폴더 열기를 바꾸기로 잇는다
+  - [x] 5.3 플랫폼에서 폴더 열기를 바꾸기로 잇는다
     - `src/platform/local-files.ts`에 `ProjectSwitch`와 `connectProjectSwitch(hooks)`를 더한다
     - `openDirectoryHandle(handle)`: 지금 프로젝트와 `isSameEntry`면 `reconnectFolder(id, false)`로 다시 읽고 끝낸다. `replaceBlockers`가 있으면 `Open "<new>" as the project? <n> file(s) in "<old>" have edits not written to disk; they will be lost.`로 `window.confirm`하고 취소하면 끝낸다. 그 뒤 폴더를 읽고, 성공하면 `hooks.leaveRun()`과 `actions.openProject(...)`를 부른다
     - 업로드(`webkitdirectory`)와 핸들 없는 끌어 놓기는 늘 바꾸기로 보고 확인·`leaveRun`·`openProject` 순서를 같게 쓴다
     - `src/app.tsx`: 시작할 때 `connectProjectSwitch({ leaveRun })`을 부른다. `leaveRun`은 `mode === 'debug'`면 `onStopDebug()`, `'flow'`면 `actions.stopFlow()`
     - _Requirements: 2.1, 2.2, 2.3, 2.5, 2.6, 7.1_
 
-  - [ ] 5.4 기존 폴더 테스트를 `replaceProjectState`로 바꾼다
+  - [x] 5.4 기존 폴더 테스트를 `replaceProjectState`로 바꾼다
     - `src/state/files/local-sources.test.ts`: `addFolderState` 테스트를 `replaceProjectState`로 바꾸고, 다른 폴더를 열면 이전 폴더 파일·탭이 없고 새 폴더 id가 이전 id와 다른지 단언한다
     - `addFolder`를 부르던 다른 테스트를 `openProject`로 바꾼다
     - _Requirements: 2.1, 8.4_
@@ -157,7 +157,7 @@ PR 경계마다 체크포인트(작업 2, 4, 6, 8, 10)에서 `pnpm typecheck`, `
     - 임의 프로젝트 상태와 새 스캔에 대해 `mergeFolderScan`이 폴더 id를 지키고, 편집 중 파일의 `text`는 그대로·`savedText`만 디스크 내용, 편집 없는 파일은 디스크 내용이 되며 I1–I5를 지킨다. `src/state/files/local-sources.test.ts`
     - **Validates: Requirements 2.3**
 
-- [ ] 6. 체크포인트: PR 3 확인
+- [x] 6. 체크포인트: PR 3 확인
   - `pnpm typecheck`, `pnpm test`, `pnpm build`가 통과하는지 확인한다. `boundaries.test.ts`가 A1을 지키는지 본다. Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 7. PR 4 `fix/migrate-stored-workspace` · `[계약] fix(state): clean up stored files from older versions`

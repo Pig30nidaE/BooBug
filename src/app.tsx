@@ -19,6 +19,7 @@ import { CodingWorkbench } from './panels/editor/coding-workbench.tsx';
 import type { PlaybackRate } from './state/manor-presentation.ts';
 import { HelpModal } from './panels/help/help.tsx';
 import {
+  connectProjectSwitch,
   createFileInFolder,
   deleteFileInFolder,
   downloadText,
@@ -62,6 +63,7 @@ import { manorPresentation, orderProjectRooms, projectRoomPurposes } from './sta
 import type { ExecutionBeat } from './state/manor-execution.ts';
 import { changedLines, frameLine } from './state/changed-lines.ts';
 import { openFileNotice } from './state/files/explorer-model.ts';
+import { projectFolder } from './state/files/local-sources.ts';
 import { KEY } from './state/keys.ts';
 import { appendLiveSteps, functionsOf, liveNativeSession } from './state/native/to-session.ts';
 import {
@@ -120,16 +122,14 @@ function folderNameOf(state: WorkspaceState, origin: string): string {
   return state.folders.find((f) => `folder:${f.id}` === origin)?.name ?? 'folder';
 }
 
-// The project folder for now is the last opened folder (task 3 of project-folder-lock makes it
-// the only one). New files can be created only while it is writable.
+// New files can be created only while the project folder is writable.
 function projectIsWritable(state: WorkspaceState): boolean {
-  return state.folders[state.folders.length - 1]?.access === 'readwrite';
+  return projectFolder(state)?.access === 'readwrite';
 }
 // Asks for a name like the Explorer does, then creates the file in the project folder.
 function newProjectFile(): void {
-  const { folders } = store.getState();
-  const folder = folders[folders.length - 1];
-  if (folder === undefined || folder.access !== 'readwrite') return;
+  const folder = projectFolder(store.getState());
+  if (folder === null || folder.access !== 'readwrite') return;
   const name = window.prompt(`New file in "${folder.name}" (e.g. helper.c or defs.h):`);
   if (name === null) return;
   void createFileInFolder(folder.id, name).then((result) => {
@@ -1737,6 +1737,16 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     actions.stopDebug();
   }, []);
 
+  // Opening another folder ends a live LLDB session or a flow first (see local-files.ts).
+  useEffect(() => {
+    connectProjectSwitch({
+      leaveRun() {
+        const { mode } = store.getState();
+        if (mode === 'debug') onStopDebug();
+        else if (mode === 'flow') actions.stopFlow();
+      },
+    });
+  }, [onStopDebug]);
   const run: RunControls = {
     running: running && !dirty && !compiling,
     sceneTransport: true,

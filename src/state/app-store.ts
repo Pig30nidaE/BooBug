@@ -21,6 +21,7 @@ let autosave: Autosave | null = null;
 // the first milliseconds could create a copy with the same id as a stored one and be
 // overwritten by the merge. Edits typed in that window are lost; the wait is one IndexedDB read.
 let restored = false;
+const RESTORING_NOTICE = 'Restoring saved files. Try again in a moment.';
 
 // The platform layer (src/platform/local-files.ts) connects the disk at startup; state/ does
 // not touch browser file APIs itself.
@@ -70,6 +71,11 @@ export const actions: SessionActions = {
   },
   closeTab: (id) => {
     if (restored) base.closeTab(id);
+  },
+  openProject: (folder, handle) => {
+    if (restored) return base.openProject(folder, handle);
+    base.setNotice(RESTORING_NOTICE);
+    return '';
   },
 };
 

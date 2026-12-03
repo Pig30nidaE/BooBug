@@ -31,7 +31,7 @@ try {
   await page.evaluate(async text => {
     const { actions, whenRestored } = await import('/src/state/app-store.ts');
     await whenRestored;
-    actions.addFolder({ name: 'verify-project', access: 'readonly', notice: null,
+    actions.openProject({ name: 'verify-project', access: 'readonly', notice: null,
         entries: [{ path: 'main.c', text: text }] }, null);
   }, source);
   const read = () => page.evaluate(async () => {

@@ -7,7 +7,7 @@ import { createSessionActions } from './session-actions.ts';
 test('buildProjectIndex indexes all .c files in an opened folder and disambiguates duplicate names', () => {
   const store = createStore(initialWorkspace());
   const actions = createSessionActions(store);
-  actions.addFolder(
+  actions.openProject(
     {
       name: 'demo',
       access: 'readwrite',
@@ -46,7 +46,7 @@ test('buildProjectIndex indexes all .c files in an opened folder and disambiguat
 test('symbolAtCursor returns null on global variable declarations outside function bodies', () => {
   const store = createStore(initialWorkspace());
   const actions = createSessionActions(store);
-  actions.addFolder(
+  actions.openProject(
     {
       name: 'guard-test',
       access: 'readwrite',
@@ -96,7 +96,7 @@ test('symbolAtCursor returns null on global variable declarations outside functi
 test('initial room order follows known calls and ignores calls in comments and strings', async () => {
   const { orderProjectRooms } = await import('./manor-rooms.ts');
   const store = createStore(initialWorkspace());
-  createSessionActions(store).addFolder({ name: 'routes', access: 'readwrite', notice: null,
+  createSessionActions(store).openProject({ name: 'routes', access: 'readwrite', notice: null,
     entries: [{ path: 'main.c', text: [
       'int ignored() { return 0; }', 'int leaf() { return 1; }',
       'int worker() { return leaf(); }',
@@ -114,7 +114,7 @@ test('same-named runtime frames map to their file rooms without mutating executi
   const { nativeSession } = await import('./native/to-session.ts');
   const { describeExecutionBeat } = await import('./manor-execution.ts');
   const store = createStore(initialWorkspace());
-  createSessionActions(store).addFolder({ name: 'twins', access: 'readwrite', notice: null,
+  createSessionActions(store).openProject({ name: 'twins', access: 'readwrite', notice: null,
     entries: ['a', 'b'].map(name => ({ path: name + '.c', text: 'int helper() { return 1; }' })),
   }, null);
   const state = store.getState();

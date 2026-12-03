@@ -125,6 +125,7 @@ export interface WorkspaceState {
   readonly openFileId: string | null;
   // Open editor tabs in display order.
   readonly openTabs: readonly string[];
+  // The project folder: 0 or 1 items. Opening another folder replaces it.
   readonly folders: readonly FolderSource[];
   // Run state of inactive tabs, by file id.
   readonly parked: ReadonlyMap<string, ParkedRun>;
