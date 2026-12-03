@@ -44,6 +44,8 @@ export function initialWorkspace(
   if (first === undefined) throw new Error('At least one example is required');
   return {
     mode: 'edit',
+    flowSpeed: 'normal',
+    flowResume: null,
     debugView: 'play',
     debugFileId: null,
     files,

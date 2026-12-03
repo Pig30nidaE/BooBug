@@ -82,7 +82,7 @@
 - [x] 10. 저택에서 코드 고치기 (게임 → 에디터)
   - (2026-11-29 확인) README "에디터와 게임" 표의 "게임 → 에디터"를 처음 구현했다. 순수 함수는 `src/game/code-patch.ts`, 연결은 `app.tsx`의 `onManorMutateCode`.
   - [x] 10.1 핫바 1–6: 겨냥한 문장 뒤에 조각을 넣는다(`int v = 0;`, `v = v + 1;`, `if/else`, `while`, 다른 함수 호출, `return 0;`). 들여쓰기를 맞춘다(`insertSnippetAfter`).
-  - [x] 10.2 Delete / Backspace(맥의 delete 키): 겨냥한 문장을 지운다. (2026-11-30) 걷다가 잘못 누르기 쉬워 Space / X에서 바꿨다. `if`/`while`은 블록 전체를, `else if` 사슬은 앞 닫는 중괄호를 남기고 지운다(`findBlockEndLine`, `deleteStatementAt`).
+  - [x] 10.2 Delete / Backspace(맥의 delete 키): 겨냥한 문장을 지운다. (2026-11-30) 걷다가 잘못 누르기 쉬워 Space / X에서 바꿨다. `if`/`while`은 블록 전체를, `else if` 사슬은 앞 닫는 중괄호를 남기고 지운다(`findBlockEndLine`, `deleteStatementAt`). (2026-12-02) 맥의 delete가 Backspace라 X로 다시 바꿨다(`manor-edit-flow`).
   - [x] 10.3 문장 한 줄 바꾸기(`replaceLineAt`, 들여쓰기 유지).
   - [x] 10.4 방 크기가 그대로면 바뀐 방 내부만 다시 짓는다.
   - [x] 10.5 단위 테스트 `code-patch.test.ts`.
@@ -102,6 +102,7 @@
     - 브라우저에서 넣기·지우기를 눈으로 확인하지 않았다.
     - Wrap이 선언(`int a = 1;`)을 감싸면 그 변수가 블록 안으로 들어가서, 뒤에서 쓰면 clang이 `use of undeclared identifier`를 낸다. 막지 않고 clang 진단에 맡긴다. 선언을 감싸려 하면 알릴지 정해야 한다.
     - Wrap 0으로 `return` 뒤에 넣으면 도달하지 못하는 코드가 생긴다. 빈 블록은 공백만 있는 줄 하나를 남긴다.
+      - (2026-12-02 `manor-edit-flow` 3, 4) Wrap 숫자 입력을 범위 선택 화면으로 바꿨다. 빈 본문은 공백 줄 없이 헤더 다음 줄이 바로 닫는 줄이다. 브라우저에서 넣기를 확인했다.
 
 - [x] 11. 더 자연스러운 동작 (Universal Animation Library 2)
   - (2026-11-30) 원본 팩은 `public/`에 있으면 빌드에 72 MB가 복사되므로 `release/asset-sources/`(Git 제외)로 옮겼다. `scripts/prepare-manor-assets.py`의 `ual2` 동작 목록에 6개를 더해 `ual2.glb`를 다시 만들었다(동작 9개, 1.3 → 2.4 MB). 라이선스 파일은 그대로다.

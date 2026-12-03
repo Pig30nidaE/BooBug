@@ -1761,6 +1761,23 @@ button:disabled {
 .cm-not-executed.cm-next-line {
   opacity: 1;
 }
+/* The manor explorer's selected line while editing, what X deletes, where new code goes. */
+.cm-manor-aim {
+  box-shadow: inset 3px 0 0 #e7ca9f;
+}
+.cm-manor-delete {
+  background: rgba(244, 63, 94, 0.14);
+}
+.cm-manor-delete.cm-manor-aim {
+  box-shadow: inset 3px 0 0 #fb7185;
+}
+/* Shift+X: only these lines of the block go. */
+.cm-manor-unwrap {
+  background-image: repeating-linear-gradient(135deg, rgba(245, 158, 11, 0.22) 0 6px, transparent 6px 12px);
+}
+.cm-manor-insert-after {
+  background-image: linear-gradient(to top, #2dd4bf 2px, transparent 2px);
+}
 .cm-changed-since-run {
   background-color: rgba(245, 158, 11, 0.06);
   box-shadow: inset 2px 0 0 rgba(245, 158, 11, 0.8);
@@ -1789,6 +1806,27 @@ button:disabled {
   color: #86efac;
   background: rgba(0, 255, 135, 0.12);
   border-color: rgba(0, 255, 135, 0.35);
+}
+.mode-pill.flow {
+  color: #a5f3fc;
+  background: rgba(34, 211, 238, 0.14);
+  border-color: rgba(34, 211, 238, 0.4);
+}
+.btn-run.btn-flow {
+  background: #22d3ee;
+}
+.btn-run.btn-flow:hover:not(:disabled) {
+  background: #67e8f9;
+}
+.flow-status {
+  min-width: 96px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: #a5f3fc;
+}
+.flow-speed {
+  display: inline-flex;
+  gap: 4px;
 }
 .mode-pill.explore {
   color: #d8b4fe;
