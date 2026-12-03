@@ -7,7 +7,7 @@ function file(id: string, over: Partial<WorkspaceFile> = {}): WorkspaceFile {
   return {
     id,
     name: `${id}.c`,
-    origin: 'user',
+    origin: 'example',
     kind: 'c',
     text: 'a',
     savedText: 'a',
@@ -16,11 +16,10 @@ function file(id: string, over: Partial<WorkspaceFile> = {}): WorkspaceFile {
   };
 }
 
-test('an open folder is the project: examples and My files are hidden while a folder is open', () => {
+test('an open folder is the project: examples are hidden while a folder is open', () => {
   const groups = buildExplorerGroups(
     [
       file('e', { origin: 'example' }),
-      file('u'),
       file('f1', { origin: 'folder:lab' }),
       file('f2', { origin: 'folder:lab' }),
     ],
@@ -32,7 +31,7 @@ test('an open folder is the project: examples and My files are hidden while a fo
   );
   assert.equal(groups[0].entries[0].open, true);
 
-  const closed = buildExplorerGroups([file('e', { origin: 'example' }), file('u')], 'e');
+  const closed = buildExplorerGroups([file('e', { origin: 'example' })], 'e');
   assert.deepEqual(
     closed.map((g) => [g.id, g.entries.length]),
     [['example', 1]],
@@ -40,10 +39,9 @@ test('an open folder is the project: examples and My files are hidden while a fo
   assert.equal(closed[0].entries[0].open, true);
 });
 
-test('examples group disables create, rename and delete', () => {
+test('examples group disables create and delete', () => {
   const [examples] = buildExplorerGroups([file('e', { origin: 'example' })], null);
   assert.equal(examples.canCreate, false);
-  assert.equal(examples.entries[0].canRename, false);
   assert.equal(examples.entries[0].canDelete, false);
 });
 
@@ -59,7 +57,7 @@ test('read-only folder disables actions, writable folder allows them', () => {
   assert.equal(groups[0].canCreate, false);
   assert.equal(groups[0].entries[0].canDelete, false);
   assert.equal(groups[1].readOnly, false);
-  assert.equal(groups[1].entries[0].canRename, true);
+  assert.equal(groups[1].entries[0].canDelete, true);
 });
 
 test('dirty flag is text !== savedText', () => {
@@ -77,7 +75,7 @@ test('header files are marked, locked, and give the notice', () => {
   const h = file('h', { name: 'x.h', kind: 'h', origin: 'folder:rw' });
   const entry = buildExplorerGroups([h], null)[0].entries[0];
   assert.equal(entry.header, true);
-  assert.equal(entry.canRename, false);
+  assert.equal(entry.canDelete, false);
   assert.equal(openFileNotice(h), HEADER_NOTICE);
   assert.equal(openFileNotice(file('u')), null);
   assert.equal(openFileNotice(null), null);
@@ -106,13 +104,12 @@ test('opened files and folders come from metadata: names, empty folders, no disk
     ],
   );
   assert.equal(groups[2].entries[0].canDelete, true);
-  assert.equal(groups[2].entries[0].canRename, false);
   const lab = groups[0];
   assert.deepEqual(
-    lab.entries.map((e) => [e.file.path, e.dir, e.inTab, e.canRename]),
+    lab.entries.map((e) => [e.file.path, e.dir, e.inTab]),
     [
-      ['a.c', '', true, false],
-      ['lib/b.c', 'lib/', false, false],
+      ['a.c', '', true],
+      ['lib/b.c', 'lib/', false],
     ],
   );
 });

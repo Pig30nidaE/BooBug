@@ -6,7 +6,7 @@ export interface WorkspaceFile {
   readonly id: string;
   readonly name: string;
   // 'local' is a single file opened from disk (file picker or drop).
-  readonly origin: 'example' | 'user' | 'local' | `folder:${string}`;
+  readonly origin: 'example' | 'local' | `folder:${string}`;
   readonly kind: 'c' | 'h' | 'text';
   // Current text in the workspace (what the editor shows).
   readonly text: string;
@@ -14,7 +14,6 @@ export interface WorkspaceFile {
   readonly savedText: string;
   readonly readOnly: boolean;
   // Set on a user copy made by editing an example: the id of that example.
-  readonly copyOfId?: string;
   // Folder files: the path inside the folder ("src/main.c"). Absent for other origins.
   readonly path?: string;
   // Disk-backed files (folder and local): 'handle' writes back through a file handle,

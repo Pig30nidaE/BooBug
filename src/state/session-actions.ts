@@ -7,18 +7,13 @@ import { type Controller, createController, type Session } from './session.ts';
 import { describeExecutionBeat } from './manor-execution.ts';
 import { acceptedSource } from './source-history.ts';
 import {
-  checkDelete,
-  checkRename,
   closeOpenFileState,
   closeTabState,
-  createUserFile,
-  deleteFileState,
   editOpenFileState,
   type FileOpResult,
   markSavedState,
   moveTabState,
   openFileById,
-  renameFileState,
   revertFileState,
 } from './files/file-ops.ts';
 import { setHandle } from './files/handles.ts';
@@ -96,12 +91,10 @@ export interface SessionActions {
   applyLineEdits(edits: readonly LineEdit[]): void;
   // Reports the editor caret/selection, or (when jump is true) asks the editor to jump to `line`.
   setCursor(line: number, selection: SelectionTarget | null, jump?: boolean): void;
-  // Editing an example makes a user copy and opens it. The example text never changes.
+  // Edits the open file. A read-only file (an example) never changes.
   editOpenFile(text: string): void;
-  // Opens a file and rebuilds the run session from its text. Opening an example that has a
-  // user copy opens the copy.
+  // Opens a file and rebuilds the run session from its text.
   openFile(id: string): void;
-  createFile(): void;
   // Closes the active tab. The file and its edits stay in files; the tab to its right (else
   // left) becomes active.
   closeOpenFile(): void;
@@ -132,10 +125,7 @@ export interface SessionActions {
   appendConsoleLine(line: string): void;
   clearConsole(): void;
   setRunConfig(config: { args?: string; stdin?: string }): void;
-  deleteFile(id: string): FileOpResult;
-  renameFile(id: string, name: string): FileOpResult;
-  // Writes to storage now through the saver, which then marks the files saved. Without a
-  // saver (tests) it only marks the open file saved.
+  // Writes the open file to disk now (folder and opened files).
   saveOpenFile(): void;
   benchmarkRewinds(show: (s: Snapshot) => void, count: number): RewindBench | null;
 }
@@ -302,7 +292,8 @@ function withoutPendingNative(state: WorkspaceState): WorkspaceState {
 export function createSessionActions(
   target: Store,
   ctrl: Controller = createController(),
-  saver: Saver | null = null,
+  // shortcut: unused since user files are gone; remove with the Saver type in a later PR.
+  _saver: Saver | null = null,
   disk: DiskBridge | null = null,
   nativeRunner: NativeRunner | null = null,
 ): SessionActions {
@@ -343,11 +334,11 @@ export function createSessionActions(
     });
   }
 
-  // The stop to go on from for this file (an edited example is its user copy).
+  // The stop to go on from for this file.
   function resumeFor(state: WorkspaceState, file: WorkspaceFile): FlowResume | null {
     const resume = state.flowResume;
     if (resume === null) return null;
-    return file.id === resume.fileId || file.copyOfId === resume.fileId ? resume : null;
+    return file.id === resume.fileId ? resume : null;
   }
 
   async function startFlow(): Promise<void> {
@@ -396,9 +387,6 @@ export function createSessionActions(
     const file = target.getState().files.find((f) => f.id === id);
     if (file === undefined) return { ok: false, reason: 'The file does not exist.' };
     if (file.backing === undefined) {
-      if (file.origin !== 'user') return { ok: true };
-      if (saver !== null) await saver.flush();
-      else target.update((state) => markSavedState(state, id, file.text));
       return { ok: true };
     }
     if (disk === null) return { ok: false, reason: 'Saving to disk is not available.' };
@@ -555,7 +543,6 @@ export function createSessionActions(
       target.update((state) =>
         openFileById(id === state.openFileId ? state : stopFlowState(state), ctrl, id),
       ),
-    createFile: () => target.update((state) => createUserFile(stopFlowState(state), ctrl)),
     closeOpenFile: () => target.update((state) => closeOpenFileState(state, ctrl)),
     closeTab: (id) => target.update((state) => closeTabState(state, ctrl, id)),
     moveTab: (id, to) => target.update((state) => moveTabState(state, id, to)),
@@ -638,16 +625,6 @@ export function createSessionActions(
     },
     setNotice: (notice) =>
       target.update((state) => (state.notice === notice ? state : { ...state, notice })),
-    deleteFile(id) {
-      const verdict = checkDelete(target.getState(), id);
-      if (verdict.ok) target.update((state) => deleteFileState(state, ctrl, id));
-      return verdict;
-    },
-    renameFile(id, name) {
-      const verdict = checkRename(target.getState(), id, name);
-      if (verdict.ok) target.update((state) => renameFileState(state, id, name));
-      return verdict;
-    },
     saveOpenFile() {
       const id = target.getState().openFileId;
       if (id !== null) void saveFile(id);

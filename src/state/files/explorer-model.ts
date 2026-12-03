@@ -14,18 +14,17 @@ export interface ExplorerEntry {
   // Unsaved edits: text differs from the last saved text.
   readonly dirty: boolean;
   readonly header: boolean;
-  readonly canRename: boolean;
   readonly canDelete: boolean;
 }
 
 export interface ExplorerGroup {
-  // 'example', 'user', 'local' or 'folder:<id>'.
+  // 'example', 'local' or 'folder:<id>'.
   readonly id: string;
   readonly label: string;
-  readonly kind: 'examples' | 'user' | 'local' | 'folder';
+  readonly kind: 'examples' | 'local' | 'folder';
   // The opened folder (kind 'folder' only, when folders are given).
   readonly folder: FolderSource | null;
-  // Create, rename and delete are off for this group.
+  // Create and delete are off for this group.
   readonly readOnly: boolean;
   readonly canCreate: boolean;
   readonly entries: readonly ExplorerEntry[];
@@ -50,7 +49,6 @@ function entryOf(
     dir: slash < 0 || file.path === undefined ? '' : file.path.slice(0, slash + 1),
     dirty: file.text !== file.savedText,
     header: file.kind === 'h',
-    canRename: !locked,
     canDelete: !locked,
   };
 }

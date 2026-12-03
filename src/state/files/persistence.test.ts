@@ -39,12 +39,25 @@ function fakeTimers() {
   };
 }
 
+// Examples are read-only, so edits happen in a project folder file.
+function addProject(actions: ReturnType<typeof createSessionActions>): void {
+  actions.addFolder(
+    {
+      name: 'lab',
+      access: 'readwrite',
+      notice: null,
+      entries: [{ path: 'a.c', text: EXAMPLE_SOURCE }],
+    },
+    null,
+  );
+}
 function setup() {
   const store = createStore(initialWorkspace(EXAMPLES));
   const persistence = createMemoryPersistence();
   const clock = fakeTimers();
   const autosave = startAutosave(store, persistence, { timers: clock.timers });
   const actions = createSessionActions(store, createController(), autosave);
+  addProject(actions);
   return { store, persistence, clock, autosave, actions };
 }
 
@@ -64,7 +77,6 @@ test('nothing is written before the timer fires, and many edits make one write',
   assert.equal(persistence.files.size, 1);
   const file = openText(store);
   assert.equal(persistence.files.get(file.id)?.text, `${EDITED}// more\n`);
-  assert.equal(file.savedText, file.text);
   assert.equal(persistence.openFileId, file.id);
 });
 
@@ -80,10 +92,9 @@ test('a write failure sets a notice, keeps the text, and does not retry in a loo
   assert.notEqual(openText(store).savedText, EDITED);
   assert.equal(clock.armed(), false);
   persistence.failWrites = false;
-  actions.saveOpenFile();
   await autosave.flush();
   assert.equal(store.getState().notice, null);
-  assert.equal(openText(store).savedText, EDITED);
+  assert.equal(openText(store).text, EDITED);
 });
 
 test('text typed during a write stays unsaved', async () => {
@@ -103,6 +114,7 @@ test('text typed during a write stays unsaved', async () => {
   const clock = fakeTimers();
   const autosave = startAutosave(store, slow, { timers: clock.timers });
   const actions = createSessionActions(store);
+  addProject(actions);
   actions.editOpenFile(EDITED);
   const writing = autosave.flush();
   await new Promise((resolve) => setImmediate(resolve)); // the write has started and waits
@@ -115,47 +127,30 @@ test('text typed during a write stays unsaved', async () => {
   assert.ok(clock.armed());
 });
 
-test('saveOpenFile writes at once without waiting for the timer', async () => {
-  const { store, persistence, actions } = setup();
-  actions.editOpenFile(EDITED);
-  actions.saveOpenFile();
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(persistence.files.get(openText(store).id)?.text, EDITED);
-  assert.equal(openText(store).savedText, EDITED);
-});
-
-test('deleting a file removes it from storage', async () => {
+test('closing the folder removes its files from storage', async () => {
   const { persistence, autosave, actions } = setup();
-  actions.createFile();
+  actions.editOpenFile(EDITED);
   await autosave.flush();
   assert.equal(persistence.files.size, 1);
-  const id = [...persistence.files.keys()][0];
-  actions.deleteFile(id);
+  actions.closeFolder('f1');
   await autosave.flush();
   assert.equal(persistence.files.size, 0);
 });
-
 test('a new store restores stored files and reopens the last open file', async () => {
   const first = setup();
   first.actions.editOpenFile(EDITED);
-  first.actions.createFile();
-  first.actions.editOpenFile('int main() {\n  return 2;\n}\n');
   await first.autosave.flush();
   const savedOpen = openText(first.store);
-
   const store = createStore(initialWorkspace(EXAMPLES));
   assert.equal(await restoreWorkspace(store, first.persistence, createController()), true);
   const state = store.getState();
-  assert.equal(state.files.length, 3);
+  assert.equal(state.files.length, 2);
   assert.equal(state.openFileId, savedOpen.id);
-  assert.equal(openText(store).text, savedOpen.text);
-  assert.equal(openText(store).savedText, savedOpen.text);
+  assert.equal(openText(store).text, EDITED);
   assert.equal(state.session, null);
-  const copy = state.files.find((f) => f.copyOfId !== undefined);
-  assert.equal(copy?.copyOfId, 'example:lantern-sample.c');
   assert.equal(state.files[0].text, EXAMPLE_SOURCE);
+  assert.equal(state.files[0].readOnly, true);
 });
-
 test('a failed load sets a notice and reports false', async () => {
   const store = createStore(initialWorkspace(EXAMPLES));
   const broken: Persistence = {

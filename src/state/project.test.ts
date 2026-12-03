@@ -133,3 +133,14 @@ test('same-named runtime frames map to their file rooms without mutating executi
   assert.equal(shown.beat?.toRoom, 'b.c:helper');
   assert.deepEqual(session.log[1].frames.map(frame => frame.fn), ['helper', 'helper']);
 });
+test('an opened example is a one-file project whose rooms come from that file', () => {
+  const source = 'int helper() {\n  return 1;\n}\nint main() {\n  return helper();\n}\n';
+  const store = createStore(initialWorkspace([{ name: 'one.c', text: source }]));
+  const state = store.getState();
+  const file = state.files[0];
+  const index = buildProjectIndex(state, file);
+  assert.equal(index.isFolder, false);
+  assert.equal(index.entryFileId, file.id);
+  assert.deepEqual(index.symbols.map((s) => s.fileId), [file.id, file.id]);
+  assert.deepEqual(index.rooms, ['helper', 'main']);
+});

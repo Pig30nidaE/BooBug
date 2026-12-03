@@ -122,8 +122,8 @@ export function createIdbPersistence(): Persistence | null {
       });
     },
     saveFile(file) {
-      const { id, name, origin, kind, text, savedText, copyOfId, path, backing } = file;
-      const record = { id, name, origin, kind, text, savedText, copyOfId, path, backing };
+      const { id, name, origin, kind, text, savedText, path, backing } = file;
+      const record = { id, name, origin, kind, text, savedText, path, backing };
       return write([FILES], (tx) => request(tx.objectStore(FILES).put(record, id)));
     },
     deleteFile(id) {

@@ -5,6 +5,7 @@ import type { NativeRunRequest, NativeRunResult, NativeStep } from './native/pro
 import { createController } from './session.ts';
 import { createSessionActions, openFile } from './session-actions.ts';
 import { createStore, initialWorkspace } from './store.ts';
+import type { WorkspaceFile } from './types.ts';
 
 const PROGRAM = [
   'int main(void) {',
@@ -34,13 +35,29 @@ function fakeRun(request: NativeRunRequest): NativeRunResult {
 }
 
 function flowWorkspace() {
-  const store = createStore(initialWorkspace());
+  const base = initialWorkspace();
+  const project: WorkspaceFile = {
+    id: 'folder:f1/main.c',
+    name: 'main.c',
+    origin: 'folder:f1',
+    kind: 'c',
+    text: PROGRAM,
+    savedText: PROGRAM,
+    readOnly: false,
+    path: 'main.c',
+    backing: 'download',
+  };
+  const store = createStore({
+    ...base,
+    files: [project],
+    openFileId: project.id,
+    openTabs: [project.id],
+    folders: [{ id: 'f1', name: 'lab', access: 'readwrite', notice: null }],
+  });
   let runs = 0;
   const runner = { run: async (request: NativeRunRequest) => { runs += 1; return fakeRun(request); } };
   const actions = createSessionActions(store, createController(), null, null, runner);
   actions.setNativeAvailable(true);
-  actions.createFile();
-  actions.editOpenFile(PROGRAM);
   return { store, actions, runs: () => runs };
 }
 

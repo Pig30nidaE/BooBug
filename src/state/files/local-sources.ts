@@ -117,7 +117,7 @@ export function addFolderState(
     );
   // The folder becomes the project: example & scratch tabs close so the tab bar belongs to the project.
   const scratchIds = new Set(
-    state.files.filter((f) => f.origin === 'example' || f.origin === 'user').map((f) => f.id),
+    state.files.filter((f) => f.origin === 'example').map((f) => f.id),
   );
   const entry = entryFile(files);
   const openTabs = entry === undefined ? state.openTabs : state.openTabs.filter((id) => !scratchIds.has(id));

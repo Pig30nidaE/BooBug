@@ -11,8 +11,7 @@ export function exampleId(name: string): string {
   return `example:${name}`;
 }
 
-// One file per example. Examples are never overwritten: editing one makes a user copy
-// (see file-ops.ts), so the original text here stays equal to savedText.
+// One file per example. Examples are read-only, so the text here stays equal to savedText.
 export function createExampleFiles(sources: readonly ExampleSource[]): WorkspaceFile[] {
   return sources.map((source) => ({
     id: exampleId(source.name),
@@ -21,6 +20,6 @@ export function createExampleFiles(sources: readonly ExampleSource[]): Workspace
     kind: 'c',
     text: source.text,
     savedText: source.text,
-    readOnly: false,
+    readOnly: true,
   }));
 }
