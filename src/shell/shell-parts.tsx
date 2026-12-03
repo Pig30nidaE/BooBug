@@ -11,6 +11,7 @@ import {
   parseLayout,
   togglePanel,
 } from './layout.ts';
+import { railTip } from './rail-tip.ts';
 
 const LAYOUT_KEY = 'boobug-layout';
 
@@ -327,15 +328,24 @@ interface RailProps {
   available: ReadonlySet<PanelName>;
 }
 
-const RAIL: { name: PanelName; label: string; icon: ReactNode; tone: string }[] = [
+interface RailItem {
+  name: PanelName;
+  label: string;
+  icon: ReactNode;
+  tone: string;
+  // Keyboard shortcut shown in the tip and as aria-keyshortcuts.
+  shortcut?: string;
+}
+
+const RAIL: RailItem[] = [
   { name: 'code', label: 'Code panel', icon: icons.code, tone: '' },
-  { name: 'inspector', label: 'Inspector', icon: icons.inspect, tone: 'purple' },
+  { name: 'inspector', label: 'Inspector', icon: icons.inspect, tone: 'purple', shortcut: 'I' },
   { name: 'console', label: 'Console', icon: icons.console, tone: '' },
   { name: 'timeline', label: 'Timeline', icon: icons.history, tone: 'gold' },
 ];
 
 export function Rail({ layout, onToggle, available }: RailProps) {
-  function button(name: PanelName, label: string, icon: ReactNode, tone: string) {
+  function button({ name, label, icon, tone, shortcut }: RailItem) {
     const on = layout[name] && available.has(name);
     return (
       <button
@@ -343,14 +353,13 @@ export function Rail({ layout, onToggle, available }: RailProps) {
         type="button"
         className={`rail-btn ${tone} ${on ? 'on' : ''}`}
         aria-pressed={on}
+        aria-keyshortcuts={shortcut}
+        data-panel={name}
         disabled={!available.has(name)}
         onClick={() => onToggle(name)}
       >
         {icon}
-        <span className="tip">
-          {label}
-          {available.has(name) ? (on ? ' · hide' : ' · show') : ' · needs a running file'}
-        </span>
+        <span className="tip">{railTip(label, shortcut, available.has(name), on)}</span>
       </button>
     );
   }
@@ -361,9 +370,9 @@ export function Rail({ layout, onToggle, available }: RailProps) {
           {icons.map}
           <span className="tip">Dungeon map</span>
         </div>
-        {RAIL.map((r) => button(r.name, r.label, r.icon, r.tone))}
+        {RAIL.map(button)}
         <div className="rail-sep" />
-        {button('files', 'Files', icons.folder, '')}
+        {button({ name: 'files', label: 'Files', icon: icons.folder, tone: '' })}
       </div>
       <div className="rail-status" title="Interpreter ready">
         <span className="ping" />
