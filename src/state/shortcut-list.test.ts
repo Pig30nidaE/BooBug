@@ -20,3 +20,8 @@ test('group B keys do not reuse keys that CodeMirror or the browser already own'
     assert.ok(!taken.includes(entry.keys), entry.keys);
   }
 });
+test('group B names the project folder actions', () => {
+  const b = EDITOR_SHORTCUTS.filter((s) => s.group === 'B');
+  assert.equal(b.find((s) => s.keys === 'Mod+Alt+N')?.action, 'New file in project folder');
+  assert.equal(b.find((s) => s.keys === 'Mod+Alt+O')?.action, 'Open folder');
+});

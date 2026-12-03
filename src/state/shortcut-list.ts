@@ -35,7 +35,7 @@ export const EDITOR_SHORTCUTS: readonly ShortcutEntry[] = [
   { group: 'A', action: 'Leave the editor', keys: 'Esc, then Tab' },
   { group: 'B', action: 'Save', keys: 'Mod+S' },
   { group: 'B', action: 'Toggle breakpoint on the caret line', keys: 'Mod+Alt+B' },
-  { group: 'B', action: 'New file', keys: 'Mod+Alt+N' },
+  { group: 'B', action: 'New file in project folder', keys: 'Mod+Alt+N' },
   { group: 'B', action: 'Close file', keys: 'Mod+Alt+W' },
   { group: 'B', action: 'Open folder', keys: 'Mod+Alt+O' },
 ];

@@ -2,7 +2,7 @@
 // <input> fallbacks), drag and drop, writing back through handles, and downloads.
 // The only module that touches these DOM APIs. It turns what it reads into actions.
 import { actions, store } from '../state/app-store.ts';
-import type { FileOpResult } from '../state/files/file-ops.ts';
+import { type FileOpResult, resolveNewFilePath } from '../state/files/file-ops.ts';
 import { getHandle } from '../state/files/handles.ts';
 import { isSourcePath, limitEntries, MAX_FOLDER_BYTES } from '../state/files/limit-entries.ts';
 import type { ScannedEntry } from '../state/files/local-sources.ts';
@@ -397,12 +397,9 @@ export function downloadText(filename: string, text: string): void {
 }
 
 export async function createFileInFolder(folderId: string, rawName: string): Promise<FileOpResult> {
-  const trimmed = rawName.trim();
-  if (trimmed.length === 0) return { ok: false, reason: 'File name is empty.' };
-  const relPath = /\.[ch]$/.test(trimmed) ? trimmed : `${trimmed}.c`;
-  if (!isSourcePath(relPath) || relPath.startsWith('/') || relPath.includes('..')) {
-    return { ok: false, reason: 'Enter a valid relative .c or .h file path.' };
-  }
+  const resolved = resolveNewFilePath(rawName);
+  if ('reason' in resolved) return { ok: false, reason: resolved.reason };
+  const relPath = resolved.path;
   const root = getHandle(folderId) as FsDirectoryHandle | undefined;
   if (root === undefined) return { ok: false, reason: 'Folder handle is not available.' };
   if ((await permission(root, true)) !== 'granted') {

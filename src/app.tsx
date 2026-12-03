@@ -121,6 +121,22 @@ function folderNameOf(state: WorkspaceState, origin: string): string {
   return state.folders.find((f) => `folder:${f.id}` === origin)?.name ?? 'folder';
 }
 
+// The project folder for now is the last opened folder (task 3 of project-folder-lock makes it
+// the only one). New files can be created only while it is writable.
+function projectIsWritable(state: WorkspaceState): boolean {
+  return state.folders[state.folders.length - 1]?.access === 'readwrite';
+}
+// Asks for a name like the Explorer does, then creates the file in the project folder.
+function newProjectFile(): void {
+  const { folders } = store.getState();
+  const folder = folders[folders.length - 1];
+  if (folder === undefined || folder.access !== 'readwrite') return;
+  const name = window.prompt(`New file in "${folder.name}" (e.g. helper.c or defs.h):`);
+  if (name === null) return;
+  void createFileInFolder(folder.id, name).then((result) => {
+    if (!result.ok) actions.setNotice(result.reason);
+  });
+}
 export function App() {
   const state = useSyncExternalStore(store.subscribe, store.getState);
   const { layout, toggle, set: setLayout } = useLayout();
@@ -337,9 +353,6 @@ function EmptyWorkspace({ state, frame }: { state: WorkspaceState; frame: FrameP
         <div className="empty-ghost">👻</div>
         <div className="empty-title">No file is open</div>
         <div className="empty-actions">
-          <button type="button" className="btn-chip green" onClick={actions.createFile}>
-            + New file
-          </button>
           <button type="button" className="btn-chip" onClick={() => void openFiles()}>
             Open file…
           </button>
@@ -364,9 +377,6 @@ function FilesPanel({ state, onClose }: { state: WorkspaceState; onClose: () => 
       openFileId={state.openFileId}
       openTabs={state.openTabs}
       onOpen={actions.openFile}
-      onCreate={actions.createFile}
-      onRename={actions.renameFile}
-      onDelete={actions.deleteFile}
       onClose={onClose}
       onOpenFiles={() => void openFiles()}
       onOpenFolder={() => void openFolder()}
@@ -461,7 +471,8 @@ function EditorPane(props: EditorPaneProps) {
           onSelect={actions.openFile}
           onClose={onRequestClose}
           onMove={actions.moveTab}
-          onNew={actions.createFile}
+          onNew={newProjectFile}
+          canCreate={projectIsWritable(state)}
           folderName={(origin) => folderNameOf(state, origin)}
         />
         <div className="group tabs-extra">
@@ -493,7 +504,6 @@ function EditorPane(props: EditorPaneProps) {
         <Editor
           fileId={file.id}
           readOnly={file.readOnly}
-          copyOfId={file.copyOfId ?? null}
           text={file.text}
           highlightLine={highlightLine}
           highlightKind={highlightKind}
@@ -511,7 +521,7 @@ function EditorPane(props: EditorPaneProps) {
           onLineEdits={actions.applyLineEdits}
           onChange={actions.editOpenFile}
           onSave={actions.saveOpenFile}
-          onNewFile={actions.createFile}
+          onNewFile={newProjectFile}
           onCloseFile={() => onRequestClose(store.getState().openFileId)}
           onOpenFolder={() => void openFolder()}
         />
@@ -1007,7 +1017,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     const fn = symbol?.fn ?? room;
     const accepted = acceptedSource(store.getState(), selected) ?? selected.text;
     setCoding(previous => previous &&
-      (previous.fileId === selected.id || selected.copyOfId === previous.fileId)
+      previous.fileId === selected.id
       ? { ...previous, room: fn, name }
       : { fileId: selected.id, room: fn, name, baseline: accepted });
   }, []);
@@ -1018,7 +1028,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const onManorFollow = useCallback(() => actions.setDebugView('play'), []);
   const onManorPause = useCallback(() => setAnimating(false), []);
   const codingVisible = coding !== null &&
-    (coding.fileId === file.id || file.copyOfId === coding.fileId);
+    coding.fileId === file.id;
   useEffect(() => {
     if (acceptedText === null || !codingVisible) return;
     setCoding(previous => previous && previous.baseline !== acceptedText

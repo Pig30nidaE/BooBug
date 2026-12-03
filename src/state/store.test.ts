@@ -4,12 +4,27 @@ import { EXAMPLE_SOURCE } from '../example-program.ts';
 import { createController } from './session.ts';
 import { createSessionActions, openFile } from './session-actions.ts';
 import { createStore, initialWorkspace } from './store.ts';
+import type { WorkspaceFile } from './types.ts';
 
 function fresh() {
   const store = createStore(initialWorkspace());
   return { store, actions: createSessionActions(store) };
 }
 
+// Examples are read-only, so tests that edit text open a project folder file first.
+function freshProject() {
+  const t = fresh();
+  t.actions.addFolder(
+    {
+      name: 'lab',
+      access: 'readwrite',
+      notice: null,
+      entries: [{ path: 'a.c', text: EXAMPLE_SOURCE }],
+    },
+    null,
+  );
+  return t;
+}
 // A recorded run to step through. The app gets these from clang + lldb-dap; tests build one with
 // the controller so they need no toolchain.
 function running() {
@@ -35,7 +50,7 @@ test('subscribe fires on change and stops after unsubscribe', () => {
 });
 
 test('editOpenFile with the same text does not notify', () => {
-  const { store, actions } = fresh();
+  const { store, actions } = freshProject();
   let calls = 0;
   store.subscribe(() => {
     calls += 1;
@@ -67,14 +82,6 @@ test('without clang + lldb-dap, Reset and Resume with edits run nothing and repo
   assert.equal(store.getState().session, before);
 });
 
-test('saveOpenFile marks the open file as saved', () => {
-  const { store, actions } = fresh();
-  actions.editOpenFile(`${EXAMPLE_SOURCE}// note\n`);
-  actions.saveOpenFile();
-  const file = openFile(store.getState());
-  assert.equal(file?.savedText, `${EXAMPLE_SOURCE}// note\n`);
-  assert.equal(file?.text, file?.savedText);
-});
 
 test('setCursor updates cursor without redundant notifications and bumps request on jump', () => {
   const { store, actions } = fresh();
@@ -107,7 +114,26 @@ test('setCursor updates cursor without redundant notifications and bumps request
 });
 
 test('startDebug, toggleDebugView, editing in debug, and stopDebug manage app-wide mode', () => {
-  const { store, actions } = fresh();
+  const base = initialWorkspace();
+  const project: WorkspaceFile = {
+    id: 'folder:f1/a.c',
+    name: 'a.c',
+    origin: 'folder:f1',
+    kind: 'c',
+    text: EXAMPLE_SOURCE,
+    savedText: EXAMPLE_SOURCE,
+    readOnly: false,
+    path: 'a.c',
+    backing: 'download',
+  };
+  const store = createStore({
+    ...base,
+    files: [project, ...base.files],
+    openFileId: project.id,
+    openTabs: [project.id],
+    folders: [{ id: 'f1', name: 'lab', access: 'readwrite', notice: null }],
+  });
+  const actions = createSessionActions(store);
   assert.equal(store.getState().mode, 'edit');
   assert.equal(store.getState().debugFileId, null);
   // The app enters debug mode when live LLDB hands over its first steps.
@@ -118,14 +144,14 @@ test('startDebug, toggleDebugView, editing in debug, and stopDebug manage app-wi
   assert.equal(store.getState().debugView, 'play');
   assert.equal(store.getState().debugFileId, store.getState().openFileId);
 
-  // Editing while in debug play view switches to explore view and follows the user copy.
+  // Editing while in debug play view switches to explore view and keeps following the file.
   actions.editOpenFile(`${EXAMPLE_SOURCE}// patch\n`);
   assert.equal(store.getState().mode, 'debug');
   assert.equal(store.getState().debugView, 'explore');
   assert.equal(store.getState().debugFileId, store.getState().openFileId);
 
   // Switching to another tab keeps debug mode active.
-  actions.createFile();
+  actions.openFile(base.files[0].id);
   assert.equal(store.getState().mode, 'debug');
   assert.notEqual(store.getState().debugFileId, store.getState().openFileId);
 

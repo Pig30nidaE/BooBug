@@ -14,12 +14,13 @@ interface EditorTabsProps {
   onClose(id: string): void;
   onMove(id: string, to: number): void;
   onNew(): void;
+  // False when there is no writable project folder: the "+" button is disabled.
+  canCreate: boolean;
 }
 
 // Where a file lives, shown when two tabs have the same name ("lab/lib", "My files").
 function placeOf(file: WorkspaceFile, folderName: (origin: string) => string): string {
   if (file.origin === 'example') return 'Examples';
-  if (file.origin === 'user') return 'My files';
   if (file.origin === 'local') return 'Opened file';
   const dir = file.path?.includes('/') ? `/${file.path.slice(0, file.path.lastIndexOf('/'))}` : '';
   return `${folderName(file.origin)}${dir}`;
@@ -30,7 +31,7 @@ export function isTabDrag(types: readonly string[]): boolean {
 }
 
 export function EditorTabs(props: EditorTabsProps & { folderName(origin: string): string }) {
-  const { files, openTabs, activeId, onSelect, onClose, onMove, onNew, folderName } = props;
+  const { files, openTabs, activeId, onSelect, onClose, onMove, onNew, canCreate, folderName } = props;
   const strip = useRef<HTMLDivElement>(null);
   const [dropAt, setDropAt] = useState<number | null>(null);
   const tabs = openTabs
@@ -136,7 +137,13 @@ export function EditorTabs(props: EditorTabsProps & { folderName(origin: string)
           </div>
         );
       })}
-      <button type="button" className="etab-new" title="New file (Mod+Alt+N)" onClick={onNew}>
+      <button
+        type="button"
+        className="etab-new"
+        title="New file in project folder (Mod+Alt+N)"
+        disabled={!canCreate}
+        onClick={onNew}
+      >
         +
       </button>
     </div>

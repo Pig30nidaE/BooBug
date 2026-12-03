@@ -173,7 +173,6 @@ export interface EditorProps {
   fileId: string;
   readOnly: boolean;
   // Set when this file is a user copy of an example: the editor keeps the example's view state.
-  copyOfId: string | null;
   text: string;
   highlightLine: number | null;
   highlightKind: HighlightKind;
@@ -204,7 +203,7 @@ export interface EditorProps {
 }
 
 export function Editor(props: EditorProps) {
-  const { fileId, readOnly, copyOfId, text, highlightLine, highlightKind, diagnostics } = props;
+  const { fileId, readOnly, text, highlightLine, highlightKind, diagnostics } = props;
   const { notExecuted, changedLines = null, breakpoints, values, onChange } = props;
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -298,8 +297,6 @@ export function Editor(props: EditorProps) {
     const previousId = shownId.current;
     shownId.current = fileId;
     const stored = states.current.get(fileId);
-    // First edit of an example: the view already shows the copy, with its undo history.
-    if (stored === undefined && copyOfId === previousId) return;
     states.current.set(previousId, current.state);
     scrolls.current.set(previousId, current.scrollDOM.scrollTop);
     const reusable = stored !== undefined && stored.doc.toString() === text;
@@ -310,7 +307,7 @@ export function Editor(props: EditorProps) {
     requestAnimationFrame(() => {
       if (shownId.current === fileId) current.scrollDOM.scrollTop = top;
     });
-  }, [fileId, copyOfId, text]);
+  }, [fileId, text]);
 
   // The store changed the text from outside the editor (revert, a folder re-read): show it.
   // Typing never lands here, because the store text then already equals the document.

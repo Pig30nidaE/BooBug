@@ -56,7 +56,6 @@ const base = createSessionActions(
 // The native bridge runs only when the user explicitly starts or restarts debugging,
 // never automatically while browsing or editing files in Edit mode.
 
-const RESTORING = { ok: false, reason: 'Restoring saved files. Try again in a moment.' } as const;
 
 export const actions: SessionActions = {
   ...base,
@@ -66,17 +65,12 @@ export const actions: SessionActions = {
   openFile: (id) => {
     if (restored) base.openFile(id);
   },
-  createFile: () => {
-    if (restored) base.createFile();
-  },
   closeOpenFile: () => {
     if (restored) base.closeOpenFile();
   },
   closeTab: (id) => {
     if (restored) base.closeTab(id);
   },
-  deleteFile: (id) => (restored ? base.deleteFile(id) : RESTORING),
-  renameFile: (id, name) => (restored ? base.renameFile(id, name) : RESTORING),
 };
 
 let markRestored: () => void = () => {};

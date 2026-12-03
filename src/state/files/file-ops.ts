@@ -1,53 +1,32 @@
-// Pure state transitions for the file list and editor tabs: open, create, close, delete, rename,
-// example copy. The active tab is the only run source; each inactive tab keeps its run parked.
+// Pure state transitions for the file list and editor tabs: open, close, move, edit. The active tab is the only run source; each inactive tab keeps its run parked.
 import type { Controller } from '../session.ts';
 import type { ParkedRun, WorkspaceFile, WorkspaceState } from '../types.ts';
-import { NEW_FILE_TEMPLATE } from './new-file-template.ts';
+import { isPathContained, isSourcePath } from './limit-entries.ts';
 
 export type FileOpResult = { ok: true } | { ok: false; reason: string };
 
-const USER_ID_PREFIX = 'user:';
-
-export function nextUserId(files: readonly WorkspaceFile[]): string {
-  let max = 0;
-  for (const file of files) {
-    if (!file.id.startsWith(USER_ID_PREFIX)) continue;
-    const n = Number(file.id.slice(USER_ID_PREFIX.length));
-    if (Number.isInteger(n) && n > max) max = n;
-  }
-  return `${USER_ID_PREFIX}${max + 1}`;
-}
-
-function nameTaken(files: readonly WorkspaceFile[], origin: string, name: string): boolean {
-  return files.some((f) => f.origin === origin && f.name === name);
-}
-
-// "untitled-1.c", "untitled-2.c", ... the smallest free number among user files.
-export function newFileName(files: readonly WorkspaceFile[]): string {
-  let n = 1;
-  while (nameTaken(files, 'user', `untitled-${n}.c`)) n += 1;
-  return `untitled-${n}.c`;
-}
-
-// "leak.c" -> "leak (copy).c", then "leak (copy 2).c", ...
-export function copyName(files: readonly WorkspaceFile[], exampleName: string): string {
-  const dot = exampleName.lastIndexOf('.');
-  const stem = dot > 0 ? exampleName.slice(0, dot) : exampleName;
-  const ext = dot > 0 ? exampleName.slice(dot) : '';
-  let candidate = `${stem} (copy)${ext}`;
-  for (let n = 2; nameTaken(files, 'user', candidate); n += 1) {
-    candidate = `${stem} (copy ${n})${ext}`;
-  }
-  return candidate;
-}
-
-// File name rule. Path containment checks (task 3.6) extend this one function.
+// File name rule.
 export function checkFileName(name: string): string | null {
   if (name.length === 0) return 'The file name is empty.';
   if (/[\\/]/.test(name)) return 'The file name cannot contain "/" or "\\".';
   return null;
 }
 
+// Path of a new file in the project folder, relative to the folder. A name without .c/.h gets .c.
+export function resolveNewFilePath(raw: string): { path: string } | { reason: string } {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return { reason: 'File name is empty.' };
+  const path = /\.[ch]$/.test(trimmed) ? trimmed : `${trimmed}.c`;
+  if (
+    !isSourcePath(path) ||
+    path.startsWith('/') ||
+    path.includes('..') ||
+    !isPathContained(path)
+  ) {
+    return { reason: 'Enter a valid relative .c or .h file path.' };
+  }
+  return { path };
+}
 function findFile(state: WorkspaceState, id: string | null): WorkspaceFile | null {
   return state.files.find((f) => f.id === id) ?? null;
 }
@@ -94,17 +73,13 @@ function withTab(tabs: readonly string[], active: string | null, id: string): re
   return [...tabs.slice(0, at + 1), id, ...tabs.slice(at + 1)];
 }
 
-// Opens `id` in a tab and makes it active. Opening an example that already has a user copy
-// opens the copy, so edits are never lost.
+// Opens `id` in a tab and makes it active.
 export function openFileById(state: WorkspaceState, ctrl: Controller, id: string): WorkspaceState {
   const file = findFile(state, id);
   if (file === null) return state;
-  const copy =
-    file.origin === 'example' ? state.files.find((f) => f.copyOfId === file.id) : undefined;
-  const target = copy ?? file;
-  const openTabs = withTab(state.openTabs, state.openFileId, target.id);
+  const openTabs = withTab(state.openTabs, state.openFileId, file.id);
   const tabbed = openTabs === state.openTabs ? state : { ...state, openTabs };
-  return activate(tabbed, ctrl, target.id);
+  return activate(tabbed, ctrl, file.id);
 }
 
 // Restores tabs saved last time. Unknown ids are dropped; the active tab falls back to the
@@ -120,19 +95,6 @@ export function restoreTabs(
   const target = active !== null && known.includes(active) ? active : known[0];
   const switched = activate({ ...state, openTabs: known }, ctrl, target, false);
   return switched.openFileId === target ? switched : { ...switched, openTabs: known };
-}
-
-export function createUserFile(state: WorkspaceState, ctrl: Controller): WorkspaceState {
-  const file: WorkspaceFile = {
-    id: nextUserId(state.files),
-    name: newFileName(state.files),
-    origin: 'user',
-    kind: 'c',
-    text: NEW_FILE_TEMPLATE,
-    savedText: NEW_FILE_TEMPLATE,
-    readOnly: false,
-  };
-  return openFileById({ ...state, files: [...state.files, file] }, ctrl, file.id);
 }
 
 // The tab to show after `id` closes: the tab to its right, else the one to its left.
@@ -202,80 +164,10 @@ export function markSavedState(state: WorkspaceState, id: string, text: string):
   return { ...state, files: state.files.map((f) => (f.id === id ? { ...f, savedText: text } : f)) };
 }
 
-export function checkDelete(state: WorkspaceState, id: string): FileOpResult {
-  const file = findFile(state, id);
-  if (file === null) return { ok: false, reason: 'The file does not exist.' };
-  if (file.origin === 'example' || file.origin.startsWith('folder:') || file.readOnly) {
-    return { ok: false, reason: 'This file cannot be deleted.' };
-  }
-  return { ok: true };
-}
-
-export function deleteFileState(
-  state: WorkspaceState,
-  ctrl: Controller,
-  id: string,
-): WorkspaceState {
-  if (!checkDelete(state, id).ok) return state;
-  return removeFilesState(state, ctrl, new Set([id]));
-}
-
-// A name without .c/.h gets the file's own extension. A different extension is rejected.
-function resolveName(file: WorkspaceFile, requested: string): string {
-  const name = requested.trim();
-  return /\.[ch]$/.test(name) || name.length === 0 ? name : `${name}.${file.kind}`;
-}
-
-export function checkRename(state: WorkspaceState, id: string, requested: string): FileOpResult {
-  const file = findFile(state, id);
-  if (file === null) return { ok: false, reason: 'The file does not exist.' };
-  if (file.origin !== 'user' || file.readOnly) {
-    return { ok: false, reason: 'This file cannot be renamed.' };
-  }
-  const name = resolveName(file, requested);
-  const invalid = checkFileName(name);
-  if (invalid !== null) return { ok: false, reason: invalid };
-  if (!name.endsWith(`.${file.kind}`)) {
-    return { ok: false, reason: `The file must keep its .${file.kind} extension.` };
-  }
-  if (name !== file.name && nameTaken(state.files, file.origin, name)) {
-    return { ok: false, reason: `A file named ${name} already exists.` };
-  }
-  return { ok: true };
-}
-
-export function renameFileState(
-  state: WorkspaceState,
-  id: string,
-  requested: string,
-): WorkspaceState {
-  if (!checkRename(state, id, requested).ok) return state;
-  const name = resolveName(findFile(state, id) as WorkspaceFile, requested);
-  return { ...state, files: state.files.map((f) => (f.id === id ? { ...f, name } : f)) };
-}
-
-// Editing the open file. An example is never changed: the first edit creates a user copy that
-// starts from the example text (savedText stays the original, so the copy is unsaved) and
-// becomes the open file. The run session is kept, so Resume with edits works on the copy.
+// Editing the open file. A read-only file (an example) is never changed.
 export function editOpenFileState(state: WorkspaceState, text: string): WorkspaceState {
   const file = findFile(state, state.openFileId);
   if (file === null || file.readOnly || file.text === text) return state;
-  if (file.origin === 'example') {
-    const copy: WorkspaceFile = {
-      id: nextUserId(state.files),
-      name: copyName(state.files, file.name),
-      origin: 'user',
-      kind: file.kind,
-      text,
-      savedText: file.text,
-      readOnly: false,
-      copyOfId: file.id,
-    };
-    const openTabs = state.openTabs.map((t) => (t === file.id ? copy.id : t));
-    const debugFileId = state.debugFileId === file.id ? copy.id : state.debugFileId;
-    const debugView = state.mode === 'debug' ? 'explore' : state.debugView;
-    return { ...state, files: [...state.files, copy], openFileId: copy.id, openTabs, debugFileId, debugView };
-  }
   const debugView = state.mode === 'debug' ? 'explore' : state.debugView;
   const clearStaleError =
     state.native.status === 'failed' || state.sourceError !== null;

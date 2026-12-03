@@ -50,20 +50,15 @@ export interface Persistence {
   saveFolderSources(folders: readonly StoredFolderSource[]): Promise<PersistResult>;
 }
 
-// Every file except the bundled examples is stored: user files, local files and folder files
+// Every file except the bundled examples is stored: local files and folder files
 // (so folder edits survive a reload, and a read-only folder keeps its edits in the browser).
 export function isPersistable(file: WorkspaceFile): boolean {
   return file.origin !== 'example';
 }
 
-// savedText of a disk-backed file is the disk text; only a user file is "saved" by storage.
-function savedByStorage(file: WorkspaceFile): boolean {
-  return file.origin === 'user';
-}
 
 function isOrigin(value: unknown): value is WorkspaceFile['origin'] {
   return (
-    value === 'user' ||
     value === 'local' ||
     (typeof value === 'string' && value.startsWith('folder:') && value.length > 7)
   );
@@ -76,7 +71,6 @@ export function parseStoredFile(value: unknown): WorkspaceFile | null {
   if (typeof r.id !== 'string' || typeof r.name !== 'string') return null;
   if (!isOrigin(r.origin) || (r.kind !== 'c' && r.kind !== 'h' && r.kind !== 'text')) return null;
   if (typeof r.text !== 'string' || typeof r.savedText !== 'string') return null;
-  const disk = r.origin !== 'user';
   let file: WorkspaceFile = {
     id: r.id,
     name: r.name,
@@ -84,12 +78,10 @@ export function parseStoredFile(value: unknown): WorkspaceFile | null {
     kind: r.kind,
     text: r.text,
     savedText: r.savedText,
-    readOnly: disk && r.kind === 'h',
+    readOnly: r.kind === 'h',
   };
-  if (typeof r.copyOfId === 'string') file = { ...file, copyOfId: r.copyOfId };
   if (typeof r.path === 'string') file = { ...file, path: r.path };
-  if (disk) file = { ...file, backing: r.backing === 'handle' ? 'handle' : 'download' };
-  return file;
+  return { ...file, backing: r.backing === 'handle' ? 'handle' : 'download' };
 }
 
 function parseFolderSource(value: unknown): StoredFolderSource | null {
@@ -140,10 +132,6 @@ export function mergeLoaded(
       added.push({ ...file, backing: hasHandle(file.id) ? 'handle' : 'download' });
       continue;
     }
-    // A copy of an example that is no longer in the bundle becomes a plain user file.
-    const copyOk = file.copyOfId !== undefined && known.has(file.copyOfId);
-    const { copyOfId: _dropped, ...rest } = file;
-    added.push(copyOk ? file : rest);
   }
   const merged = { ...state, folders: allFolders, files: [...state.files, ...added] };
   const tabs = loaded.openTabs ?? (loaded.openFileId === null ? [] : [loaded.openFileId]);
@@ -254,36 +242,22 @@ export function startAutosave(
     timer = null;
   }
 
-  // Marks written files saved, but only where the text did not change during the write.
-  function finish(done: readonly WorkspaceFile[], failed: boolean): void {
-    const byId = new Map(done.map((f) => [f.id, f]));
+  function finish(failed: boolean): void {
     store.update((state) => {
-      let changed = false;
-      const files = state.files.map((f) => {
-        const d = byId.get(f.id);
-        if (d === undefined || !savedByStorage(f)) return f;
-        if (f.text !== d.text || f.savedText === f.text) return f;
-        changed = true;
-        return { ...f, savedText: f.text };
-      });
       const notice = failed ? SAVE_FAILED_NOTICE : null;
-      if (!changed && state.notice === notice) return state;
-      return { ...state, files: changed ? files : state.files, notice };
+      return state.notice === notice ? state : { ...state, notice };
     });
   }
 
   async function writePending(): Promise<void> {
     const state = store.getState();
     const current = new Map(state.files.filter(isPersistable).map((f) => [f.id, f]));
-    const done: WorkspaceFile[] = [];
     let failed = false;
     for (const [id, file] of current) {
       if (written.get(id) === signature(file)) continue;
-      const stored = savedByStorage(file) ? { ...file, savedText: file.text } : file;
-      const result = await persistence.saveFile(stored);
+      const result = await persistence.saveFile(file);
       if (result.ok) {
         written.set(id, signature(file));
-        done.push(file);
       } else failed = true;
     }
     for (const id of [...written.keys()]) {
@@ -325,14 +299,14 @@ export function startAutosave(
         dropHandle(id);
       } else failed = true;
     }
-    finish(done, failed);
+    finish(failed);
   }
 
   function flush(): Promise<void> {
     disarm();
     chain = chain.then(writePending).catch((error: unknown) => {
       console.error('Autosave failed', error);
-      finish([], true);
+      finish(true);
     });
     return chain;
   }

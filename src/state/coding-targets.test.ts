@@ -13,7 +13,7 @@ const SOURCE = '#include <stdlib.h>\n/* 999 👻 */\nint main() {\n' +
   '  free(p);\n  return count;\n}\n';
 
 function file(text = SOURCE): WorkspaceFile {
-  return { id: 'test', name: 'main.c', origin: 'user', kind: 'c', text,
+  return { id: 'test', name: 'main.c', origin: 'folder:f1', kind: 'c', text,
     savedText: text, readOnly: false };
 }
 
@@ -64,7 +64,18 @@ test('replacement rejects stale files, forged ranges and values outside the supp
 
 // The product uses clang. A controlled bridge response exercises the draft/accept contract.
 function codingStore() {
-  const store = createStore(initialWorkspace([{ name: 'coding.c', text: SOURCE }]));
+  const base = initialWorkspace([{ name: 'coding.c', text: SOURCE }]);
+  const project: WorkspaceFile = {
+    id: 'folder:f1/coding.c', name: 'coding.c', origin: 'folder:f1', kind: 'c', text: SOURCE,
+    savedText: SOURCE, readOnly: false, path: 'coding.c', backing: 'download',
+  };
+  const store = createStore({
+    ...base,
+    files: [project],
+    openFileId: project.id,
+    openTabs: [project.id],
+    folders: [{ id: 'f1', name: 'lab', access: 'readwrite', notice: null }],
+  });
   const actions = createSessionActions(store, undefined, null, null, {
     async run(request: NativeRunRequest): Promise<NativeRunResult> {
       if (request.main.text.includes('count = ;')) {
@@ -81,7 +92,7 @@ function codingStore() {
   actions.setNativeAvailable(true);
   return { store, actions };
 }
-test('structured editing uses the same example-copy draft and keeps the trace until apply', async () => {
+test('structured editing edits the project file in place and keeps the trace until apply', async () => {
   const { store, actions } = codingStore();
   await actions.runNative();
   const original = openFile(store.getState());
@@ -92,12 +103,11 @@ test('structured editing uses the same example-copy draft and keeps the trace un
   const edit = replaceCodingTarget(original, target, 4);
   assert.ok(edit.ok);
   actions.editOpenFile(edit.text);
-  const copy = openFile(store.getState());
-  assert.ok(copy);
-  assert.equal(copy.copyOfId, original.id);
-  assert.notEqual(copy.id, original.id);
-  assert.equal(store.getState().files.find(f => f.id === original.id)?.text, SOURCE);
-  assert.equal(copy.text, edit.text);
+  const edited = openFile(store.getState());
+  assert.ok(edited);
+  assert.equal(edited.id, original.id);
+  assert.equal(edited.savedText, SOURCE);
+  assert.equal(edited.text, edit.text);
   assert.equal(store.getState().session, before);
   assert.equal(hasUnappliedEdits(store.getState(), before), true);
   await actions.runNative();
