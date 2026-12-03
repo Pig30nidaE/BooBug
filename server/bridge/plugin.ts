@@ -11,6 +11,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 import type { LiveCommandRequest, LiveStartRequest, NativeRunRequest } from '../../src/state/native/protocol.ts';
+import { parseWriteMemory } from '../../src/state/mem-edit.ts';
+import { parseSetValue } from '../../src/state/value-edit.ts';
 import { LiveLldbManager } from './live-session.ts';
 import {
   isFolderProbe, isLocalHost, locateFolder, ShellManager, shellEnabled, type TerminalHub,
@@ -218,7 +220,20 @@ export function bridgePlugin(): Plugin {
             ) {
               return send(res, 400, { error: 'Bad request' });
             }
-            const job = running.then(() => live.command(parsed.sessionId!, parsed.command!));
+            let command = parsed.command;
+            if (command.kind === 'setValue') {
+              // Re-check the untrusted body; only the sanitized fields go on to LLDB (12.4).
+              const setValue = parseSetValue(command);
+              if (setValue === null) return send(res, 400, { error: 'Bad request' });
+              command = setValue;
+            } else if (command.kind === 'writeMemory') {
+              // Same re-check for memory writes: only a valid address and byte list reach LLDB (12.4, 12.7).
+              const writeMemory = parseWriteMemory(command);
+              if (writeMemory === null) return send(res, 400, { error: 'Bad request' });
+              command = writeMemory;
+            }
+            const sessionId = parsed.sessionId;
+            const job = running.then(() => live.command(sessionId, command));
             running = job.catch(() => {});
             return send(res, 200, await job);
           }

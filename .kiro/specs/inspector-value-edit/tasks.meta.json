@@ -1,0 +1,458 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "1.1 `LiveCommand.setValue`와 `WritableRange` 추가 (`src/state/native/protocol.ts`)": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331331504
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331344418
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331431300
+      }
+    ],
+    "1.2 줄 목록과 대상 함수 (`src/state/value-edit.ts` 새 파일)": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331331532
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331435563
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331603838
+      }
+    ],
+    "1.3 판정·식 검사·명령 만들기 (`src/state/value-edit.ts`)": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331331554
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331608158
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331814498
+      }
+    ],
+    "1.9 `/live/command`의 `setValue` 모양 검사 (`server/bridge/plugin.ts`)": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331331575
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331818422
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331901046
+      }
+    ],
+    "2. 체크포인트: PR 1": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331331597
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331905885
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331986473
+      }
+    ],
+    "3.1 `LiveCommand.writeMemory` 추가 (`src/state/native/protocol.ts`)": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331331614
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331994171
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796332295696
+      }
+    ],
+    "3.2 메모리 편집 순수 함수 (`src/state/mem-edit.ts` 새 파일)": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331331632
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796332300870
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796332470727
+      }
+    ],
+    "3.5 공유 관측 모듈 뽑기 (`server/bridge/observe.ts` 새 파일, `server/bridge/trace.ts`)": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331331649
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331994836
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796332296428
+      }
+    ],
+    "3.6 lldb-dap 변수 주소·크기 확인 (`server/bridge/bridge.test.ts`)": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331331668
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796332301579
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796332470671
+      }
+    ],
+    "3.7 live capture 확장 (`server/bridge/live-session.ts`)": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331331690
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796332475371
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796332615910
+      }
+    ],
+    "3.8 `setValue`·`writeMemory` 명령 처리 (`server/bridge/live-session.ts`)": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331331718
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796332620298
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796332770040
+      }
+    ],
+    "3.9 `/live/command`의 `writeMemory` 모양 검사 (`server/bridge/plugin.ts`)": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331331737
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796332476080
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796332615310
+      }
+    ],
+    "4. 체크포인트: PR 2": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331331756
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796332774608
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796332866153
+      }
+    ],
+    "5.1 `sendLive` 공통 경로 뽑기 (`src/app.tsx`)": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331331774
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796332871383
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796333052852
+      }
+    ],
+    "5.3 `onSetValue`, `onWriteMemory`, `editContext` (`src/app.tsx`)": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331331795
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796333059240
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796333247443
+      }
+    ],
+    "5.4 Variables 탭 줄과 프레임 유지 (`src/panels/notebook/notebook.tsx`)": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331331816
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796332872047
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796333053525
+      }
+    ],
+    "5.5 Value_Editor (`src/panels/notebook/notebook.tsx`)": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331331837
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796333059325
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796333247519
+      }
+    ],
+    "5.6 Heap_Byte_Grid와 Memory_Editor (`src/panels/notebook/notebook.tsx`)": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331331866
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796333252064
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796333557274
+      }
+    ],
+    "6. 체크포인트: PR 3": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331331887
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796333561296
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796333647718
+      }
+    ],
+    "7.1 저택 키 목록 뽑기 (`src/game/manor-keys.ts` 새 파일, `src/game/manor-world.ts`)": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331331912
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796333653120
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796333734910
+      }
+    ],
+    "7.2 `matchInspectorShortcut` (`src/shell/inspector-shortcut.ts` 새 파일, `src/state/keys.ts`)": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331331929
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796333654620
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796333735905
+      }
+    ],
+    "7.3 `isTextEntryTarget` (`src/shell/key-target.ts` 새 파일)": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331331946
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796333655619
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796333736909
+      }
+    ],
+    "7.4 Rail 버튼 단축키 표시 (`src/shell/shell-parts.tsx`)": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331331963
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796333656367
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796333737630
+      }
+    ],
+    "7.5 `I` 키 리스너 (`src/app.tsx`)": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331331980
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796333742031
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796333882776
+      }
+    ],
+    "8. 마지막 체크포인트: PR 4": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331331997
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796333887151
+      },
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796333978172
+      }
+    ],
+    "1. PR 1: [계약] 값 고치기 핵심": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796331901070
+      }
+    ],
+    "3. PR 2: [계약] 메모리 쓰기와 Bridge 처리": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796332770073
+      }
+    ],
+    "5. PR 3: Notebook UI와 앱 배선": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796333557313
+      }
+    ],
+    "7. PR 4: `I` 키": [
+      {
+        "executionId": "b24b0068-f3bd-45d8-b5cf-5ce9b39b7439",
+        "chatSessionId": "sess_ba92aa50-84a3-4b5d-868d-008246baceda",
+        "timestamp": 1796333882803
+      }
+    ]
+  }
+}
