@@ -1875,7 +1875,7 @@ button:disabled {
   cursor: default;
 }
 
-.manor-map-frame.explore {
+.manor-map-frame.explore > .map {
   filter: saturate(0.45) brightness(0.92);
   transition: filter 180ms ease;
 }

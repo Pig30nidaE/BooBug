@@ -12,6 +12,14 @@ import type { RoomPlan, RoomStation, StationKind } from './room-plan.ts';
 import { ROOM_PURPOSE_LABELS } from '../state/manor-rooms.ts';
 import type { RoomPurpose } from '../state/manor-rooms.ts';
 
+const WORK_AREAS: Record<RoomPurpose, readonly [string, string, string]> = {
+  entry: ['INPUT', 'RESULT', 'VARIABLES & CALLS'],
+  memory: ['SIZE', 'RETURN', 'ALLOCATE STORAGE'],
+  control: ['CONDITION', 'RETURN', 'COMPARE & CHANGE'],
+  output: ['VALUE', 'RETURN', 'WRITE OUTPUT'],
+  study: ['INPUT', 'RETURN', 'EDIT FUNCTION'],
+};
+
 export interface Door {
   room: Room;
   panel: Object3D;
@@ -776,7 +784,8 @@ export function buildManor(
       place(group, 'lantern', x - Math.min(2.6, half - 0.6), 0.1, 1.65, [0.41]);
       lamps.push(new Vector3(room.x + Math.min(2.6, half - 0.6) * room.side, 0.58, hallZ - 1.65 * room.side));
     } else {
-      for (const [label, sx, sz] of [['INPUT', -2.6, -2.7], ['RETURN', 2.6, -2.7], ['WORK', 0, -8.9]] as const) {
+      const [inputArea, returnArea, workArea] = WORK_AREAS[purpose];
+      for (const [label, sx, sz] of [[inputArea, -2.6, -2.7], [returnArea, 2.6, -2.7], [workArea, 0, -8.9]] as const) {
         const marker = manorSign(label, true);
         marker.position.set(sx, 0.24, sz);
         marker.scale.set(1.6, 0.4, 1);

@@ -6,6 +6,11 @@ import { frameValues, valueLabel } from '../state/manor-execution.ts';
 import type { ExecutionBeat } from '../state/manor-execution.ts';
 import { manorHazard } from '../state/manor-hazard.ts';
 import type { RoomPurpose } from '../state/manor-rooms.ts';
+import { PLAYBACK_RATES } from '../state/manor-presentation.ts';
+import type { PlaybackRate } from '../state/manor-presentation.ts';
+import type { CharacterPreview, WardrobeDocument } from '../state/character-style.ts';
+import { CharacterWardrobe } from './character-wardrobe.tsx';
+import { readWardrobeDocument, saveWardrobeDocument } from './character-storage.ts';
 import { ManorMinimap } from './manor-minimap.tsx';
 import type { Layout } from './manor-layout.ts';
 import { manorLayout } from './manor-layout.ts';
@@ -36,11 +41,15 @@ interface Props {
     total: number | null;
     nextLine: number | null;
     onStep: () => void;
+    onNextChange: () => void;
     onBack: () => void;
   } | null;
   canAnimate: boolean;
   animating: boolean;
   onToggleAnimation: () => void;
+  playbackRate: PlaybackRate;
+  onPlaybackRate: (rate: PlaybackRate) => void;
+  executionMode: string;
   zoom: number;
   mode: 'day' | 'night';
   muted: boolean;
@@ -56,6 +65,9 @@ interface Props {
   flowStepMs?: number;
   onDrawn: () => void;
   onSource: (fn: string, line?: number, file?: string) => void;
+  onEdit: (room: string, name?: string, file?: string) => void;
+  onDismissEdit: () => void;
+  onExplore: () => void;
   onLocate?: (fn: string, line?: number) => void;
   onMutateCode?: (op: CodeMutation) => void;
   // The statement the explorer aims at while editing (null when not aiming).
@@ -71,7 +83,8 @@ interface Props {
 export function ManorPlay({
   rooms, roomSources = [], purposes, snapshot, activeLine = null, execution, sourcePreview, progress, canAnimate, animating, onToggleAnimation,
   zoom, mode, muted, cursorRoom = null, cursorLine = null, followExecution = false, flow = false, flowStepMs = 900,
-  onDrawn, onSource, onLocate, onMutateCode, onAim, onUndoCode, onRedoCode, onInspect: _onInspect, onReady, onFallback,
+  onDrawn, onSource, onLocate, onMutateCode, onAim, onUndoCode, onRedoCode, onInspect, onReady, onFallback,
+  playbackRate, onPlaybackRate, executionMode, onEdit, onDismissEdit, onExplore,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<ManorWorld | null>(null);
@@ -85,15 +98,24 @@ export function ManorPlay({
   const onRedoRef = useRef(onRedoCode);
   onRedoRef.current = onRedoCode;
   const audio = useRef(new Map<string, HTMLAudioElement>());
+  const soundTimes = useRef(new Map<string, number>());
   const lastCursor = useRef<{ room: string; line: number | null } | null>(null);
   const lastLocated = useRef<{ room: string; line: number | null } | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [attempt, setAttempt] = useState(0);
+  const [loading, setLoading] = useState('Opening the manor…');
   const [follow, setFollow] = useState(followExecution);
   const [mapOpen, setMapOpen] = useState(false);
   const [compact, setCompact] = useState(false);
   const [details, setDetails] = useState(false);
   const [search, setSearch] = useState('');
   const [inspection, setInspection] = useState('');
+  const [wardrobe, setWardrobe] = useState(false);
+  const [wardrobeDocument, setWardrobeDocument] = useState(readWardrobeDocument);
+  const [characterStyle, setCharacterStyle] = useState(wardrobeDocument.active);
+  const appliedWardrobe = useRef(wardrobeDocument);
+  const [preview, setPreview] = useState<CharacterPreview>('idle');
+  const wardrobeButton = useRef<HTMLButtonElement>(null);
   const [inspectedStation, setInspectedStation] = useState<InspectedStation | null>(null);
   const [draftCode, setDraftCode] = useState('');
   const [activeSnippet, setActiveSnippet] = useState<SnippetId | null>(null);
@@ -248,14 +270,16 @@ export function ManorPlay({
     layoutRef.current = next;
     return next;
   }, [rooms, roomPlans]);
-  const hazard = snapshot.status === 'error' ? manorHazard(snapshot.error) : null;
+  const shownSnapshot = hud.shownSnapshot ?? snapshot;
+  const shownExecution = hud.shownStep === snapshot.step ? execution : null;
+  const hazard = shownSnapshot.status === 'error' ? manorHazard(shownSnapshot.error) : null;
   const runningRoom = snapshot.status === 'terminated' ? undefined : snapshot.frames.at(-1)?.fn;
-  const stack = snapshot.frames.map(frame => frame.fn + '()');
+  const stack = shownSnapshot.frames.map(frame => frame.fn + '()');
   const stackPath = stack.length > 3
     ? [stack[0], '…', ...stack.slice(-2)].join(' → ') : stack.join(' → ');
-  const liveHeap = snapshot.heap.filter(block => !block.freed);
+  const liveHeap = shownSnapshot.heap.filter(block => !block.freed);
   const liveBytes = liveHeap.reduce((bytes, block) => bytes + block.size, 0);
-  const stdout = snapshot.stdout?.trimEnd();
+  const stdout = shownSnapshot.stdout?.trimEnd();
   const latestOutput = stdout?.slice(stdout.lastIndexOf('\n') + 1);
   const hasTrace = progress !== null;
   const reviewing = progress?.reviewing ?? false;
@@ -282,7 +306,12 @@ export function ManorPlay({
     if (!host.current) return;
     const controller = new AbortController();
     const samples = audio.current;
-    const fail = () => setState('error');
+    const fail = () => {
+      setCharacterStyle(appliedWardrobe.current.active);
+      setWardrobe(false);
+      setPreview('idle');
+      setState('error');
+    };
     void ManorWorld.open(host.current, {
       hud: setHud, source: onSource,
       locate: (fn, line) => {
@@ -293,7 +322,7 @@ export function ManorPlay({
       },
       inspect: text => {
         setInspectedStation(null);
-        setInspection(text);
+        onInspect(text); setInspection(text); setDetails(true);
       },
       inspectCode: info => {
         setInspection('');
@@ -308,9 +337,17 @@ export function ManorPlay({
       mutate: op => {
         if (op.kind === 'delete') setInspectedStation(null);
         onMutateRef.current?.(op);
-      }, explore: () => setFollow(false), fail,
+      }, explore: () => { setFollow(false); onExplore(); }, fail,
+      edit: onEdit,
+      loading: status => setLoading(status.phase === 'essential'
+        ? `Opening the manor · ${status.loaded} / ${status.total}`
+        : status.failed ? `${status.failed} decorations replaced` : ''),
       sound: cue => {
         if (mutedRef.current) return;
+        const now = performance.now();
+        if (now - (soundTimes.current.get(cue) ?? -Infinity) <
+          (cue === 'wood-step' ? 180 : 120)) return;
+        soundTimes.current.set(cue, now);
         let sample = samples.get(cue);
         if (!sample) {
           sample = new Audio(import.meta.env.BASE_URL + 'assets/haunted-manor/audio/' + cue + '.wav');
@@ -341,11 +378,59 @@ export function ManorPlay({
       controller.abort();
       for (const sample of samples.values()) sample.pause();
       samples.clear();
+      soundTimes.current.clear();
       scene.current?.dispose();
       scene.current = null;
       onReady(null);
     };
-  }, [onReady, onSource]);
+  }, [onInspect, onReady, onSource, onEdit, onExplore, attempt]);
+
+  useEffect(() => {
+    scene.current?.setPlaybackRate(playbackRate);
+  }, [state, playbackRate]);
+
+  useEffect(() => {
+    scene.current?.setCharacterStyle(characterStyle);
+  }, [state, characterStyle]);
+
+  useEffect(() => {
+    scene.current?.setWardrobe(wardrobe);
+  }, [state, wardrobe]);
+
+  useEffect(() => {
+    const element = host.current;
+    const previewArea = element?.parentElement?.querySelector('.wardrobe-preview-space');
+    if (!wardrobe || !element || !previewArea) return;
+    const measure = () => {
+      const hostBox = element.getBoundingClientRect();
+      const box = previewArea.getBoundingClientRect();
+      scene.current?.setWardrobeViewport({
+        x: box.x - hostBox.x, y: box.y - hostBox.y,
+        width: box.width, height: box.height,
+      });
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    observer.observe(previewArea);
+    measure();
+    return () => {
+      observer.disconnect();
+      scene.current?.setWardrobeViewport(null);
+    };
+  }, [wardrobe, state]);
+
+  const closeWardrobe = () => {
+    setCharacterStyle(wardrobeDocument.active);
+    setWardrobe(false);
+    setPreview('idle');
+    requestAnimationFrame(() => wardrobeButton.current?.focus({ preventScroll: true }));
+  };
+  const applyOutfit = (document: WardrobeDocument) => {
+    appliedWardrobe.current = document;
+    setWardrobeDocument(document);
+    setCharacterStyle(document.active);
+    return saveWardrobeDocument(document);
+  };
 
   useEffect(() => {
     if (state !== 'ready') return;
@@ -412,33 +497,66 @@ export function ManorPlay({
   };
 
   return (
-    <section className="map manor-play" aria-label="Haunted manor" data-compact={compact} data-details={details}>
+    <section className="map manor-play" aria-label="Haunted manor" data-compact={compact}
+      data-details={details} data-wardrobe={wardrobe} onKeyDown={event => {
+        if (wardrobe && event.key === 'Escape') {
+          event.preventDefault();
+          closeWardrobe();
+        }
+      }}>
       <div
         ref={host}
         className="manor-viewport"
-        tabIndex={0}
+        tabIndex={wardrobe ? -1 : 0}
         role="region"
         aria-label="3D manor controls"
         aria-describedby={state === 'ready' ? 'manor-controls' : undefined}
-        onPointerDown={event => event.currentTarget.focus({ preventScroll: true })}
+        onPointerDown={event => {
+          if (!wardrobe) event.currentTarget.focus({ preventScroll: true });
+        }}
       />
-      {state === 'loading' && <p className="manor-loading" role="status">Opening the manor…</p>}
+      {state === 'loading' && <p className="manor-loading" role="status">{loading}</p>}
       {state === 'error' && (
         <div className="manor-loading" role="alert">
-          The 3D manor could not open. <button type="button" onClick={onFallback}>Open call map</button>
+          The 3D manor could not open.
+          <button type="button" onClick={() => {
+            setState('loading'); setAttempt(value => value + 1);
+          }}>Try again</button>
+          <button type="button" onClick={onFallback}>Open call map</button>
         </div>
       )}
       {state === 'ready' && (
         <>
+          <button ref={wardrobeButton} className="manor-wardrobe-toggle" type="button"
+            aria-haspopup="dialog" onClick={() => {
+              if (animating) onToggleAnimation();
+              onDismissEdit(); setMapOpen(false); setDetails(false);
+              setActiveSnippet(null); setInspectedStation(null);
+              setCharacterStyle(wardrobeDocument.active);
+              setPreview('idle'); setWardrobe(true);
+            }}>Wardrobe</button>
+          {wardrobe && <CharacterWardrobe document={wardrobeDocument} preview={preview}
+            onChange={setCharacterStyle} onApply={applyOutfit} onClose={closeWardrobe}
+            onView={(yaw, pitch) => scene.current?.turnCamera(yaw, pitch)}
+            onZoom={delta => scene.current?.zoomCharacter(delta)}
+            onLighting={mode => scene.current?.setWardrobeLighting(mode)}
+            onScale={mode => scene.current?.setWardrobeScale(mode)}
+            onPreview={mode => {
+              setPreview(mode); scene.current?.previewCharacter(mode);
+            }} />}
+          {loading && <small className="manor-load-note" role="status">{loading}</small>}
           {progress && <section className="manor-action" aria-label="Current action" data-phase={hud.phase}>
             <div className="manor-action-meta">
               <span>{hud.paused ? 'Paused presentation' : hud.phase === 'travel' ? 'Walking to target'
                 : hud.phase === 'prepare' ? 'Preparing action' : hud.phase === 'apply' ? 'Applying change'
                   : hud.phase === 'result' ? 'Result' : traceStatus}</span>
               <span>Step {snapshot.step}</span>
+              <span className="manor-engine">{executionMode}</span>
               <button type="button" aria-expanded={details}
                 aria-label={details ? 'Hide execution details' : 'Show execution details'}
-                onClick={() => { setDetails(value => !value); setMapOpen(false); }}>
+                onClick={() => {
+                  onDismissEdit(); setDetails(value => !value); setMapOpen(false);
+                }}>
                 {details ? 'Close details' : 'Details'}
               </button>
             </div>
@@ -544,14 +662,10 @@ export function ManorPlay({
                 data-expanded={details}>
                 <header className="manor-journal-step">
                   <strong>
-                    Step {snapshot.step}{progress.total === null ? '' : ' / ' + progress.total}
+                    Step {shownSnapshot.step}{progress.total === null ? '' : ' / ' + progress.total}
                   </strong>
                   <span>{traceStatus}</span>
-                  {false && <button type="button" aria-expanded={details}
-                    aria-label={details ? 'Hide execution details' : 'Show execution details'}
-                    onClick={() => setDetails(value => !value)}>{details ? 'Close' : 'Details'}</button>}
                 </header>
-                {details && <>
                 {stackPath && (
                   <div className="manor-journal-stack" title={stack.join(' → ')}>
                     <span>Calls</span> {stackPath}
@@ -565,7 +679,8 @@ export function ManorPlay({
                 {progress.advancedBy > 1 && (
                   <div className="manor-journal-skip">Advanced {progress.advancedBy} steps</div>
                 )}
-                {hazard ? <p>{snapshot.error?.message}</p> : execution ? (
+                {hud.shownStep !== snapshot.step ? <p>Waiting for arrival and preparation.</p>
+                  : hazard ? <p>{snapshot.error?.message}</p> : execution ? (
                   <div className="manor-execution" data-event={execution.kind}>
                     <div className="manor-execution-copy">
                       <strong>{execution.title}</strong>
@@ -598,21 +713,21 @@ export function ManorPlay({
                 )}
                 {inspection && <p className="manor-inspection">{inspection}</p>}
                 <details className="manor-recorded-values"><summary>All recorded values</summary>
-                  {snapshot.frames.map((frame, index) => <section key={frame.id ?? index}>
+                  {shownSnapshot.frames.map((frame, index) => <section key={frame.id ?? index}>
                     <strong>{frame.fn}() · Call {index + 1}</strong>
                     {Object.entries(frameValues(frame)).map(([name, value]) => <p key={name}>
                       <code>{name}: {value.type}</code><br />{valueLabel(value)}
                     </p>)}
                   </section>)}
                 </details>
-                {execution && <ol className="manor-change-list" aria-label="All observed changes">
-                  {execution.changes.map(change => <li key={change.id}>
+                {shownExecution && <ol className="manor-change-list"
+                  aria-label="All observed changes">
+                  {shownExecution.changes.map(change => <li key={change.id}>
                     <strong>{change.name}</strong>
                     <span>{change.before ?? 'First observed'} → {change.after}</span>
                     <small>{change.room}() · {change.frameId || change.kind}</small>
                   </li>)}
                 </ol>}
-                </>}
               </section>
             )}
             {hud.destination && !follow && (
@@ -628,11 +743,24 @@ export function ManorPlay({
             <button type="button" disabled={snapshot.step === 0} onClick={progress.onBack}>Back one step</button>
             <button type="button" disabled={!canAnimate || hud.phase !== 'ready' && !hud.paused}
               onClick={() => { scene.current?.setPaused(false); setFollow(true); progress.onStep(); }}>Next step</button>
+            <button type="button" disabled={!canAnimate || hud.phase !== 'ready' && !hud.paused}
+              onClick={() => {
+                scene.current?.setPaused(false); setFollow(true); progress.onNextChange();
+              }}>Next change</button>
             <button type="button" disabled={!canAnimate} aria-pressed={animating} onClick={() => {
               scene.current?.setPaused(animating); setFollow(true); onToggleAnimation();
             }}>{animating ? 'Pause trace' : 'Play trace'}</button>
             {(hud.paused || hud.phase !== 'ready') && !animating && <button type="button"
               onClick={() => scene.current?.setPaused(!hud.paused)}>{hud.paused ? 'Resume scene' : 'Pause scene'}</button>}
+            <label className="manor-speed">Speed <select aria-label="Playback speed"
+              value={playbackRate}
+              onChange={event => {
+                const rate = PLAYBACK_RATES.find(rate =>
+                  String(rate) === event.currentTarget.value);
+                if (rate !== undefined) onPlaybackRate(rate);
+              }}>
+              {PLAYBACK_RATES.map(rate => <option key={rate} value={rate}>{rate}×</option>)}
+            </select></label>
           </div>}
           {!mapOpen && !details && <ManorMinimap key={compact ? 'compact' : 'wide'}
             compact={compact} layout={map} position={hud.map} following={follow}
@@ -649,7 +777,7 @@ export function ManorPlay({
               host.current?.focus({ preventScroll: true });
             }}>⌖</button>
           </div>
-          {!follow && hud.room && onMutateCode && !mapOpen && (
+          {!wardrobe && !follow && hud.room && onMutateCode && !mapOpen && (
             <>
               {rangeRequest && (
                 <ManorRangePicker
@@ -874,8 +1002,15 @@ export function ManorPlay({
           )}
           <div className="manor-hud">
             <div className="manor-hud-controls">
+              <button type="button" onClick={() => {
+                scene.current?.setPaused(true); onExplore();
+                setMapOpen(false); setDetails(false);
+                onEdit(hud.viewedRoom ?? hud.room ?? runningRoom ?? rooms[0] ?? 'main');
+              }}>Edit room</button>
               <button type="button" aria-expanded={mapOpen} aria-controls="manor-floor-plan"
-                onClick={() => { setMapOpen(value => !value); setDetails(false); }}>Floor plan</button>
+                onClick={() => {
+                  onDismissEdit(); setMapOpen(value => !value); setDetails(false);
+                }}>Floor plan</button>
               <button
                 type="button"
                 aria-pressed={follow}
