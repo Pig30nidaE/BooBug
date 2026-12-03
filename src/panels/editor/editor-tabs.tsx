@@ -21,7 +21,6 @@ interface EditorTabsProps {
 // Where a file lives, shown when two tabs have the same name ("lab/lib", "My files").
 function placeOf(file: WorkspaceFile, folderName: (origin: string) => string): string {
   if (file.origin === 'example') return 'Examples';
-  if (file.origin === 'local') return 'Opened file';
   const dir = file.path?.includes('/') ? `/${file.path.slice(0, file.path.lastIndexOf('/'))}` : '';
   return `${folderName(file.origin)}${dir}`;
 }

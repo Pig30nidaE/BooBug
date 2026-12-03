@@ -50,7 +50,7 @@ export interface Persistence {
   saveFolderSources(folders: readonly StoredFolderSource[]): Promise<PersistResult>;
 }
 
-// Every file except the bundled examples is stored: local files and folder files
+// Every file except the bundled examples is stored: folder files
 // (so folder edits survive a reload, and a read-only folder keeps its edits in the browser).
 export function isPersistable(file: WorkspaceFile): boolean {
   return file.origin !== 'example';
@@ -58,10 +58,7 @@ export function isPersistable(file: WorkspaceFile): boolean {
 
 
 function isOrigin(value: unknown): value is WorkspaceFile['origin'] {
-  return (
-    value === 'local' ||
-    (typeof value === 'string' && value.startsWith('folder:') && value.length > 7)
-  );
+  return typeof value === 'string' && value.startsWith('folder:') && value.length > 7;
 }
 
 // Validates a record read from storage. Returns null for anything that is not a stored file.
@@ -122,16 +119,9 @@ export function mergeLoaded(
   const added: WorkspaceFile[] = [];
   for (const file of loaded.files) {
     if (known.has(file.id)) continue;
-    if (file.origin.startsWith('folder:')) {
-      const folder = allFolders.find((f) => folderOrigin(f.id) === file.origin);
-      if (folder === undefined) continue;
-      added.push(folder.access === 'readonly' ? { ...file, backing: 'download' } : file);
-      continue;
-    }
-    if (file.origin === 'local') {
-      added.push({ ...file, backing: hasHandle(file.id) ? 'handle' : 'download' });
-      continue;
-    }
+    const folder = allFolders.find((f) => folderOrigin(f.id) === file.origin);
+    if (folder === undefined) continue;
+    added.push(folder.access === 'readonly' ? { ...file, backing: 'download' } : file);
   }
   const merged = { ...state, folders: allFolders, files: [...state.files, ...added] };
   const tabs = loaded.openTabs ?? (loaded.openFileId === null ? [] : [loaded.openFileId]);
@@ -190,12 +180,9 @@ function folderSources(state: WorkspaceState): StoredFolderSource[] {
   }));
 }
 
-// Handles worth storing: those of open folders and of local files still in the workspace.
+// Handles worth storing: those of open folders.
 function liveHandleIds(state: WorkspaceState): Set<string> {
-  const live = new Set<string>([
-    ...state.folders.map((f) => f.id),
-    ...state.files.filter((f) => f.origin === 'local').map((f) => f.id),
-  ]);
+  const live = new Set<string>(state.folders.map((f) => f.id));
   return new Set(handleIds().filter((id) => live.has(id)));
 }
 

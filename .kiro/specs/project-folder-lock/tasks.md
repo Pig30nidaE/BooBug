@@ -65,30 +65,30 @@ PR 경계마다 체크포인트(작업 2, 4, 6, 8, 10)에서 `pnpm typecheck`, `
 - [x] 2. 체크포인트: PR 1 확인
   - `pnpm typecheck`, `pnpm test`, `pnpm build`가 통과하는지 확인한다. 바뀐 줄이 400줄을 넘으면 design.md대로 "예제 사본"과 "user 파일"로 PR을 다시 나눈다. Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 3. PR 2 `refactor/drop-local-files` · `[계약] refactor(state): drop files opened outside a folder`
-  - [ ] 3.1 `'local'` origin을 지우고 끌어 놓기 분류 함수를 더한다
+- [x] 3. PR 2 `refactor/drop-local-files` · `[계약] refactor(state): drop files opened outside a folder`
+  - [x] 3.1 `'local'` origin을 지우고 끌어 놓기 분류 함수를 더한다
     - `src/state/types.ts`: `origin`을 `'example' | \`folder:${string}\``로 줄인다
     - `src/state/files/local-sources.ts`: `nextLocalId`, `AddLocalFile`, `addLocalFileState`를 지운다
     - `src/state/files/local-sources.ts`에 `DropKind`, `DropPlan`, `classifyDrop(kinds, names)`를 더한다. design.md 4절 표대로 `open`은 첫 폴더 위치(없으면 null), 문구는 `Only one folder can be the project. Opened <name>.`과 `Drop a folder to open it as the project. Single files cannot be opened.`이며 둘 다 해당하면 한 칸 띄워 잇는다
     - DOM 타입을 import하지 않는다(A1)
     - _Requirements: 2.6, 2.7, 4.3, 4.4, 4.6, 8.2_
 
-  - [ ] 3.2 저장소 코드에서 로컬 파일을 지운다
+  - [x] 3.2 저장소 코드에서 로컬 파일을 지운다
     - `src/state/files/persistence.ts`: `liveHandleIds`가 `state.folders`의 id만 보게 한다. `savedByStorage`를 지우고 `writePending`의 `stored` 계산과 `finish`의 `savedText` 갱신을 뺀다. `parseStoredFile`이 `folder:*`만 받게 하고 `disk` 변수를 지워 `backing`을 늘 정한다. `mergeLoaded`의 `origin === 'local'` 분기를 지운다
     - _Requirements: 3.6, 3.7, 4.6_
 
-  - [ ] 3.3 Explorer 모델과 세션 동작에서 로컬 파일을 지운다
+  - [x] 3.3 Explorer 모델과 세션 동작에서 로컬 파일을 지운다
     - `src/state/files/explorer-model.ts`: `ExplorerGroup.kind`를 `'examples' | 'folder'`로 줄이고 `LOCAL_LABEL`과 `'local'` 묶음을 지운다. 폴더 묶음이 있으면 예제 묶음을 숨기는 규칙은 그대로 둔다
     - `src/state/session-actions.ts`: `addLocalFile()`과 `NewLocalFile`을 지운다
     - _Requirements: 1.4, 4.8, 5.1, 5.2_
 
-  - [ ] 3.4 플랫폼과 화면에서 파일 열기를 지운다
+  - [x] 3.4 플랫폼과 화면에서 파일 열기를 지운다
     - `src/platform/local-files.ts`: `openFiles`, `openFileHandle`, `openPlainFiles`, `showOpenFilePicker` 타입, `fileHandleFor`의 `'local'` 분기, `ONLY_SOURCES` 문구, 파일 업로드 입력을 지운다. `openDropped`가 이벤트 안에서 모든 항목의 핸들·entry를 먼저 받은 뒤, 종류와 이름을 `classifyDrop`에 넘기고 `open` 항목만 폴더로 열며 `notice`를 `actions.setNotice`로 보인다
     - `src/app.tsx`: 빈 화면(약 307–313줄)의 "Open file…"을 지우고 "Open folder…" 버튼과 `Open a folder in Files, or drop a folder anywhere.`를 둔다. 끌어 놓기 카드(약 206줄) 둘째 줄을 `Drop a folder to open it as the project`로 바꾼다. Explorer props에서 `onOpenFiles`를 지운다
     - `src/panels/explorer/explorer.tsx`: 머리와 CTA의 "Open file…", `'local'` 묶음 처리를 지운다. CTA 문구 `No project folder open`과 "Open folder…" 버튼은 그대로 둔다
     - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.5, 4.8, 5.1, 5.3_
 
-  - [ ] 3.5 기존 테스트를 새 동작에 맞춘다
+  - [x] 3.5 기존 테스트를 새 동작에 맞춘다
     - `src/state/files/local-sources.test.ts`: `addLocalFileState` 테스트를 지운다
     - `src/state/files/persistence.test.ts`: `'local'`·`'user'` 복원 테스트를 지우고, 그 기록이 상태에 들어오지 않는지 단언하는 테스트로 바꾼다. 저장 실패 알림(3.8) 테스트는 유지한다
     - `src/state/files/explorer-model.test.ts`: `'local'` 묶음 단언을 지운다
@@ -109,7 +109,7 @@ PR 경계마다 체크포인트(작업 2, 4, 6, 8, 10)에서 `pnpm typecheck`, `
     - 임의 파일 목록과 폴더 0–1개에 대해 `buildExplorerGroups`는 폴더가 있으면 폴더 묶음 하나만, 없으면 예제 묶음만 돌려준다. `'user'`·`'local'` 묶음이 없고, 접근이 `readwrite`가 아니면 `canCreate`와 모든 `canDelete`가 거짓이다. `src/state/files/explorer-model.test.ts`
     - **Validates: Requirements 1.4, 4.8, 5.1, 5.2, 6.6**
 
-- [ ] 4. 체크포인트: PR 2 확인
+- [x] 4. 체크포인트: PR 2 확인
   - `pnpm typecheck`, `pnpm test`, `pnpm build`가 통과하는지 확인한다. 바뀐 줄이 약 400줄 이하인지 본다. Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 5. PR 3 `feat/one-project-folder` · `[계약] feat(state): replace the project when a folder opens`

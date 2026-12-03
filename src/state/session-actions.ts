@@ -20,11 +20,9 @@ import { setHandle } from './files/handles.ts';
 import {
   type AddFolder,
   addFolderState,
-  addLocalFileState,
   closeFolderState,
   mergeFolderScan,
   nextFolderId,
-  nextLocalId,
   type ScannedEntry,
   updateFolderState,
 } from './files/local-sources.ts';
@@ -45,10 +43,6 @@ import type {
 
 export type NewFolder = Omit<AddFolder, 'id'>;
 
-export interface NewLocalFile {
-  readonly name: string;
-  readonly text: string;
-}
 
 // Writes disk-backed files. The platform layer (src/platform/) implements it with the
 // File System Access API; tests use a fake.
@@ -114,8 +108,6 @@ export interface SessionActions {
     change: Partial<Pick<FolderSource, 'access' | 'notice'>>,
   ): void;
   closeFolder(id: string): void;
-  // Adds a single disk file and opens it; `handle` is its file handle or null.
-  addLocalFile(file: NewLocalFile, handle: unknown): string;
   setNotice(notice: string | null): void;
   // Compiles and records the open file on the native bridge (clang + lldb-dap).
   runNative(): Promise<void>;
@@ -564,13 +556,6 @@ export function createSessionActions(
       );
     },
     closeFolder: (id) => target.update((state) => closeFolderState(state, ctrl, id)),
-    addLocalFile(file, handle) {
-      const id = nextLocalId(target.getState().files);
-      if (handle !== null) setHandle(id, handle);
-      const backing = handle === null ? 'download' : 'handle';
-      target.update((state) => addLocalFileState(state, ctrl, { ...file, id, backing }));
-      return id;
-    },
     runNative,
     // When the bridge connects, interpreter sessions and interpreter errors made before it (on
     // restore, or for tabs opened meanwhile) are dropped while editing; C runs on LLDB from now on.

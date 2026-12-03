@@ -7,7 +7,7 @@ import { createStore, initialWorkspace } from '../store.ts';
 import type { WorkspaceFile } from '../types.ts';
 import { getHandle, hasHandle } from './handles.ts';
 import { isPathContained, limitEntries, skippedNotice } from './limit-entries.ts';
-import { RESTORE_FOLDER_NOTICE } from './local-sources.ts';
+import { classifyDrop, RESTORE_FOLDER_NOTICE } from './local-sources.ts';
 import { createMemoryPersistence } from './memory-persistence.ts';
 import { restoreWorkspace, startAutosave } from './persistence.ts';
 
@@ -115,9 +115,13 @@ test('saving a folder file writes to disk and clears the dirty state', async () 
   assert.equal(store.getState().notice, null);
 });
 
-test('a file without a handle downloads on save', async () => {
+test('a file in a folder without a handle downloads on save', async () => {
   const { store, actions, downloaded } = setup();
-  const id = actions.addLocalFile({ name: 'mine.c', text: MAIN }, null);
+  const folder = actions.addFolder(
+    { name: 'up', access: 'readonly', notice: null, entries: [{ path: 'mine.c', text: MAIN }] },
+    null,
+  );
+  const id = `folder:${folder}/mine.c`;
   assert.equal(store.getState().openFileId, id);
   actions.editOpenFile('int main() {\n  return 2;\n}\n');
   await actions.saveFile(id);
@@ -154,7 +158,7 @@ test('closeFolder removes its files and tabs; refreshFolder merges a new scan', 
   assert.deepEqual(state.openTabs, []);
 });
 
-test('folders, local files, tabs and handles survive a reload', async () => {
+test('folders, tabs and handles survive a reload', async () => {
   const store = createStore(initialWorkspace());
   const persistence = createMemoryPersistence();
   const autosave = startAutosave(store, persistence);
@@ -164,7 +168,6 @@ test('folders, local files, tabs and handles survive a reload', async () => {
   const ro = actions.addFolder({ name: 'up', access: 'readonly', notice: null, entries: ENTRIES }, null);
   actions.openFile(`folder:${rw}/main.c`);
   actions.editOpenFile('int main() {\n  return 7;\n}\n');
-  const local = actions.addLocalFile({ name: 'one.c', text: MAIN }, null);
   await autosave.flush();
   autosave.stop();
   const edited = store.getState().files.find((f) => f.id === `folder:${rw}/main.c`);
@@ -181,10 +184,24 @@ test('folders, local files, tabs and handles survive a reload', async () => {
     ],
   );
   assert.deepEqual(state.openTabs, store.getState().openTabs);
-  assert.equal(state.openFileId, local);
+  assert.equal(state.openFileId, `folder:${rw}/main.c`);
   const restored = state.files.find((f) => f.id === `folder:${rw}/main.c`);
   assert.equal(restored?.text, 'int main() {\n  return 7;\n}\n');
   assert.equal(restored?.savedText, MAIN);
   assert.ok(state.files.some((f) => f.id === `folder:${ro}/main.c` && f.backing === 'download'));
   assert.ok(hasHandle(rw));
+});
+test('classifyDrop opens the first folder and explains what it refused', () => {
+  const rejected = 'Drop a folder to open it as the project. Single files cannot be opened.';
+  assert.deepEqual(classifyDrop(['directory'], ['a']), { open: 0, notice: null });
+  assert.deepEqual(classifyDrop(['directory', 'directory'], ['a', 'b']), {
+    open: 0,
+    notice: 'Only one folder can be the project. Opened a.',
+  });
+  assert.deepEqual(classifyDrop(['file', 'file'], ['x.c', 'y.c']), { open: null, notice: rejected });
+  assert.deepEqual(classifyDrop(['file', 'directory'], ['x.c', 'b']), { open: 1, notice: rejected });
+  assert.deepEqual(classifyDrop(['directory', 'file', 'directory'], ['a', 'x.c', 'c']), {
+    open: 0,
+    notice: `Only one folder can be the project. Opened a. ${rejected}`,
+  });
 });

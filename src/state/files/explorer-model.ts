@@ -18,10 +18,10 @@ export interface ExplorerEntry {
 }
 
 export interface ExplorerGroup {
-  // 'example', 'local' or 'folder:<id>'.
+  // 'example' or 'folder:<id>'.
   readonly id: string;
   readonly label: string;
-  readonly kind: 'examples' | 'local' | 'folder';
+  readonly kind: 'examples' | 'folder';
   // The opened folder (kind 'folder' only, when folders are given).
   readonly folder: FolderSource | null;
   // Create and delete are off for this group.
@@ -31,7 +31,6 @@ export interface ExplorerGroup {
 }
 
 const EXAMPLES_LABEL = 'Examples';
-const LOCAL_LABEL = 'Opened files';
 const FOLDER_PREFIX = 'folder:';
 
 function entryOf(
@@ -55,7 +54,7 @@ function entryOf(
 
 // Project-first explorer:
 // - When a folder is open, the folder IS the project (no Examples or My files clutter).
-// - When no folder is open, only opened local files (if any) and Examples appear; the explorer UI
+// - When no folder is open, only Examples appear; the explorer UI
 //   shows a folder picker prompt at the top so the user can select a project folder.
 export function buildExplorerGroups(
   files: readonly WorkspaceFile[],
@@ -65,7 +64,6 @@ export function buildExplorerGroups(
 ): ExplorerGroup[] {
   const tabs = new Set(openTabs);
   const examples = files.filter((f) => f.origin === 'example');
-  const local = files.filter((f) => f.origin === 'local');
   const folderNames: string[] = folders?.map((f) => `${FOLDER_PREFIX}${f.id}`) ?? [];
   for (const f of files) {
     if (f.origin.startsWith(FOLDER_PREFIX) && !folderNames.includes(f.origin)) {
@@ -88,20 +86,6 @@ export function buildExplorerGroups(
       canCreate: !readOnly,
       folder,
       entries: inFolder.map((f) => entryOf(f, openFileId, readOnly, tabs)),
-    });
-  }
-  if (local.length > 0) {
-    groups.push({
-      id: 'local',
-      label: LOCAL_LABEL,
-      kind: 'local',
-      readOnly: true,
-      canCreate: false,
-      folder: null,
-      entries: local.map((f) => ({
-        ...entryOf(f, openFileId, true, tabs),
-        canDelete: true,
-      })),
     });
   }
   if (folderNames.length === 0 && examples.length > 0) {

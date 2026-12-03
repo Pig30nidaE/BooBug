@@ -5,8 +5,7 @@ import type { Session } from './session.ts';
 export interface WorkspaceFile {
   readonly id: string;
   readonly name: string;
-  // 'local' is a single file opened from disk (file picker or drop).
-  readonly origin: 'example' | 'local' | `folder:${string}`;
+  readonly origin: 'example' | `folder:${string}`;
   readonly kind: 'c' | 'h' | 'text';
   // Current text in the workspace (what the editor shows).
   readonly text: string;

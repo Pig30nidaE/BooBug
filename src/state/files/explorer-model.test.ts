@@ -81,29 +81,26 @@ test('header files are marked, locked, and give the notice', () => {
   assert.equal(openFileNotice(null), null);
 });
 
-test('opened files and folders come from metadata: names, empty folders, no disk edits', () => {
+test('folders come from metadata: names, empty folders, no disk edits', () => {
   const groups = buildExplorerGroups(
     [
-      file('l', { origin: 'local', backing: 'handle' }),
       file('folder:f1/lib/b.c', { origin: 'folder:f1', path: 'lib/b.c', backing: 'handle' }),
       file('folder:f1/a.c', { origin: 'folder:f1', path: 'a.c', backing: 'handle' }),
     ],
-    'l',
+    'folder:f1/a.c',
     [
       { id: 'f1', name: 'lab', access: 'readwrite', notice: null },
       { id: 'f2', name: 'empty', access: 'readonly', notice: null },
     ],
-    ['l', 'folder:f1/a.c'],
+    ['folder:f1/a.c'],
   );
   assert.deepEqual(
     groups.map((g) => [g.kind, g.label, g.entries.length]),
     [
       ['folder', 'lab', 2],
       ['folder', 'empty', 0],
-      ['local', 'Opened files', 1],
     ],
   );
-  assert.equal(groups[2].entries[0].canDelete, true);
   const lab = groups[0];
   assert.deepEqual(
     lab.entries.map((e) => [e.file.path, e.dir, e.inTab]),

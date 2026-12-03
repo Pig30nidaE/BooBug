@@ -1,5 +1,4 @@
-// Pure state transitions for files that come from the user's disk: opened folders and single
-// local files. File handles never enter the state; handles.ts keeps them by id.
+// Pure state transitions for files that come from the user's disk: the opened project folder. File handles never enter the state; handles.ts keeps them by id.
 import type { Controller } from '../session.ts';
 import type { FolderSource, WorkspaceFile, WorkspaceState } from '../types.ts';
 import { openFileById, removeFilesState } from './file-ops.ts';
@@ -41,12 +40,6 @@ export function nextFolderId(folders: readonly FolderSource[]): string {
   );
 }
 
-export function nextLocalId(files: readonly WorkspaceFile[]): string {
-  return nextNumberedId(
-    files.map((f) => f.id),
-    'local:',
-  );
-}
 
 function diskFile(
   id: string,
@@ -185,21 +178,28 @@ export function closeFolderState(
   return { ...removed, folders: removed.folders.filter((f) => f.id !== folderId) };
 }
 
-export interface AddLocalFile {
-  readonly id: string;
-  readonly name: string;
-  readonly text: string;
-  readonly backing: 'handle' | 'download';
+export type DropKind = 'directory' | 'file';
+
+export interface DropPlan {
+  // Index of the item to open as the project, or null when no folder was dropped.
+  readonly open: number | null;
+  // Notice to show, or null.
+  readonly notice: string | null;
 }
 
-// Adds a single disk file and opens it in a tab.
-export function addLocalFileState(
-  state: WorkspaceState,
-  ctrl: Controller,
-  local: AddLocalFile,
-): WorkspaceState {
-  const file = diskFile(local.id, local.name, 'local', local.text, local.backing);
-  return openFileById({ ...state, files: [...state.files, file] }, ctrl, file.id);
+const FILES_REJECTED_NOTICE =
+  'Drop a folder to open it as the project. Single files cannot be opened.';
+
+// Decides which dropped item becomes the project and what to tell the user.
+export function classifyDrop(kinds: readonly DropKind[], names: readonly string[]): DropPlan {
+  const open = kinds.indexOf('directory');
+  if (open < 0) return { open: null, notice: FILES_REJECTED_NOTICE };
+  const notices: string[] = [];
+  if (kinds.indexOf('directory', open + 1) >= 0) {
+    notices.push(`Only one folder can be the project. Opened ${names[open] ?? ''}.`);
+  }
+  if (kinds.includes('file')) notices.push(FILES_REJECTED_NOTICE);
+  return { open, notice: notices.length === 0 ? null : notices.join(' ') };
 }
 
 // Files in folders that still wait for access again, or have unsaved edits on disk.

@@ -25,7 +25,10 @@ function setup() {
     },
   });
   actions.setNativeAvailable(true);
-  actions.addLocalFile({ name: 'main.c', text: SOURCE }, null);
+  actions.addFolder(
+    { name: 'proj', access: 'readonly', notice: null, entries: [{ path: 'main.c', text: SOURCE }] },
+    null,
+  );
   return { store, actions, pending, requests };
 }
 
