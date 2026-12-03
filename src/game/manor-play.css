@@ -351,7 +351,10 @@
 .manor-hotbar button span { font: 500 10px/1.1 system-ui, sans-serif; color: #cbd5e1; }
 .manor-hotbar .manor-hotbar-attack { border-color: rgba(244, 63, 94, 0.35); }
 .manor-hotbar .manor-hotbar-undo { border-color: rgba(118, 228, 202, 0.35); }
-.manor-hotbar .manor-hotbar-undo:disabled { opacity: 0.4; cursor: default; }
+.manor-hotbar .manor-hotbar-undo:disabled,
+.manor-hotbar .manor-hotbar-unwrap:disabled { opacity: 0.4; cursor: default; }
+.manor-hotbar .manor-hotbar-unwrap { border-color: rgba(245, 158, 11, 0.4); }
+.manor-hotbar .manor-hotbar-unwrap strong { color: #fcd34d; }
 .manor-hotbar .manor-hotbar-attack strong { color: #fb7185; }
 .manor-hotbar .manor-hotbar-attack:hover { border-color: #fb7185; background: rgba(68, 22, 36, 0.9); }
 .manor-hotbar button[data-active='true'] { border-color: #2dd4bf; background: rgba(20, 62, 66, 0.95); }
@@ -444,10 +447,146 @@
   font: 600 11px/1.2 system-ui, sans-serif;
   cursor: pointer;
 }
-.manor-map-frame[data-coding='true'] :is(.manor-hotbar, .manor-composer) { visibility: hidden; }
+.manor-play[data-compact='true'] .manor-action-meta > span:first-child { max-width: 110px; }
+
+/* The hotbar and the range picker share one place and fade into each other. */
+@keyframes manor-swap-in {
+  from { opacity: 0; transform: translate(-50%, 6px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+.manor-hotbar,
+.manor-range { animation: manor-swap-in 160ms ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .manor-hotbar,
+  .manor-range { animation: none; }
+}
+.manor-range {
+  --seg-0: #2dd4bf;
+  --seg-1: #38bdf8;
+  --seg-2: #f472b6;
+  --seg-3: #facc15;
+  position: absolute;
+  left: 50%;
+  bottom: 54px;
+  transform: translateX(-50%);
+  width: min(460px, calc(100% - 24px));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(14, 17, 28, 0.95);
+  border: 1px solid rgba(45, 212, 191, 0.55);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+  color: #e2e8f0;
+  z-index: 7;
+}
+.manor-range:focus { outline: none; }
+.manor-range:focus-visible { border-color: #76e4ca; }
+.manor-range-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font: 500 11px/1.3 system-ui, sans-serif;
+  color: #cbd5e1;
+}
+.manor-range-head strong { font: 700 12px/1.2 ui-monospace, monospace; }
+.manor-range-steps { margin-left: auto; color: #94a3b8; }
+.manor-range-code {
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  max-height: 210px;
+  overflow-y: auto;
+  border-radius: 6px;
+  background: rgba(6, 8, 15, 0.9);
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.manor-range-code li {
+  display: flex;
+  gap: 8px;
+  padding: 0 8px 0 0;
+  border-left: 3px solid transparent;
+  white-space: pre;
+  color: #64748b;
+}
+.manor-range-code li[data-kind='body'],
+.manor-range-code li[data-kind='header'],
+.manor-range-code li[data-kind='closing'] { color: #e2e8f0; }
+.manor-range-code li[data-kind='header'],
+.manor-range-code li[data-kind='closing'] { font-weight: 700; }
+.manor-range-no { width: 28px; text-align: right; color: #475569; user-select: none; }
+.manor-range-code code { font: inherit; overflow: hidden; text-overflow: ellipsis; }
+.manor-range [data-segment='0'] { --seg: var(--seg-0); }
+.manor-range [data-segment='1'] { --seg: var(--seg-1); }
+.manor-range [data-segment='2'] { --seg: var(--seg-2); }
+.manor-range [data-segment='3'] { --seg: var(--seg-3); }
+.manor-range-head strong[data-segment] { color: var(--seg); }
+.manor-range-code li[data-segment] { border-left-color: var(--seg); }
+.manor-range-code li[data-kind='body'][data-segment] {
+  background: color-mix(in srgb, var(--seg) 10%, transparent);
+}
+.manor-range-code li[data-active='true'][data-kind='body'] {
+  background: color-mix(in srgb, var(--seg) 24%, transparent);
+}
+.manor-range-code li[data-kind='header'][data-segment] code { color: var(--seg); }
+.manor-range-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font: 500 10px/1.3 system-ui, sans-serif;
+  color: #94a3b8;
+}
+.manor-range-foot kbd {
+  margin: 0 2px;
+  padding: 0 4px;
+  border-radius: 3px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  font: 600 9px/1.5 ui-monospace, monospace;
+}
+.manor-composer-btns button:disabled { opacity: 0.4; cursor: default; }
+
+/* Edit mode: the selected line and what X deletes (the code panel marks the same lines). */
+.manor-code-view {
+  pointer-events: none;
+  max-width: min(420px, 60vw);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(10, 12, 20, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
+  color: #e2e8f0;
+  animation: manor-code-in 140ms ease-out;
+}
+@keyframes manor-code-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .manor-code-view { animation: none; } }
+.manor-code-view-label { font: 600 9px/1.2 system-ui, sans-serif; letter-spacing: 0.08em; text-transform: uppercase; color: #94a3b8; }
+.manor-code-view code {
+  font: 600 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #f8fafc;
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.manor-code-view-keys { display: flex; flex-wrap: wrap; gap: 10px; font: 500 10.5px/1.3 system-ui, sans-serif; }
+.manor-code-view-keys [data-kind='delete'] { color: #fda4af; }
+.manor-code-view-keys [data-kind='insert'] { color: #5eead4; }
+.manor-code-view-keys [data-kind='unwrap'] { color: #fcd34d; }
+.manor-code-view kbd {
+  margin-right: 3px;
+  padding: 0 4px;
+  border-radius: 3px;
+  border: 1px solid currentColor;
+  font: 700 9px/1.5 ui-monospace, monospace;
+}
+.manor-map-frame[data-coding='true'] :is(.manor-hotbar, .manor-composer, .manor-range) { visibility: hidden; }
 
 /* The debug dock can wrap; keep code editing above its measured height. */
-.manor-play:has(.manor-action) .manor-hotbar { bottom: calc(var(--manor-dock-height, 120px) + 20px); }
+.manor-play:has(.manor-action) :is(.manor-hotbar, .manor-range) { bottom: calc(var(--manor-dock-height, 120px) + 20px); }
 .manor-play:has(.manor-action) .manor-composer { bottom: calc(var(--manor-dock-height, 120px) + 90px); }
 .manor-hotbar { max-width: calc(100% - 16px); flex-wrap: wrap; justify-content: center; }
 .manor-play[data-compact='true']:has(.manor-action) .manor-composer { bottom: calc(var(--manor-dock-height, 120px) + 150px); }

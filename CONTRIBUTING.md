@@ -12,7 +12,7 @@ README.ko.md의 협업 규칙을 따른다. 규칙은 README.ko.md `## 협업 �
 | 공통 상태 (소스, 실행 기록, 되감기, 이어서 실행, 브레이크포인트, 출력, 게임 연결 지점) | `src/state/` |
 | 에디터 (CodeMirror 6) | `src/panels/editor/` |
 | 그 밖의 패널 (툴바, 콘솔, 수첩, 타임라인, 도움말) | `src/panels/` |
-| 맵 (Phaser 4 호출 맵, Three.js 3D 저택, 맵 모델) | `src/game/` |
+| 3D 저택 (Three.js) | `src/game/` |
 | 화면 틀 (상단 바, 아이콘 바, 크기 조절) | `src/shell/` |
 | 브라우저 디스크 접근, 브리지 클라이언트 | `src/platform/` |
 | clang + lldb-dap 브리지 (개발 서버) | `server/bridge/` |

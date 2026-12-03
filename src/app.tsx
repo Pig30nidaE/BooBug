@@ -1,8 +1,6 @@
 import {
   type DragEvent,
-  lazy,
   type ReactNode,
-  Suspense,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -14,7 +12,8 @@ import {
 import type { RewindBench } from './state/bench.ts';
 import { CloseDialog } from './panels/editor/close-dialog.tsx';
 import { ConsolePanel } from './panels/console/console.tsx';
-import { Editor, type EditorStatus } from './panels/editor/editor.tsx';
+import { type TerminalBridge, TerminalPanel } from './panels/terminal/terminal-panel.tsx';
+import { Editor, type EditorStatus, type ManorAim } from './panels/editor/editor.tsx';
 import { EditorTabs, isTabDrag } from './panels/editor/editor-tabs.tsx';
 import { CodingWorkbench } from './panels/editor/coding-workbench.tsx';
 import type { PlaybackRate } from './state/manor-presentation.ts';
@@ -28,17 +27,22 @@ import {
   openFolder,
   reconnectFolder,
 } from './platform/local-files.ts';
-import { checkSyntax, sendLiveLldbCommand, startLiveLldb, stopLiveLldb } from './platform/bridge.ts';
+import {
+  checkBridge, checkSyntax, sendLiveLldbCommand, startLiveLldb, stopLiveLldb,
+} from './platform/bridge.ts';
+import { connectTerminal, terminalBridge } from './platform/terminal-client.ts';
 import { matchDebuggerShortcut } from './panels/toolbar/shortcuts.ts';
 import { Explorer } from './panels/explorer/explorer.tsx';
 import { Notebook } from './panels/notebook/notebook.tsx';
-import { peekNextLine, peekNextStmt } from './interp/interpreter.ts';
-import { roomLinks } from './game/map-model.ts';
+import { peekNextLine } from './interp/interpreter.ts';
 import { ManorPlay } from './game/manor-play.tsx';
 import type { ManorPlayHandle } from './game/manor-play.tsx';
 import type { RoomSource } from './game/room-plan.ts';
+import type { ManorAimTarget } from './game/manor-world.ts';
 import {
-  CODE_SNIPPETS, deleteStatementAt, insertSnippetAfter, replaceLineAt, wrapStatementsAfter,
+  CODE_SNIPPETS, deleteStatementAt, deletionRange, insertionPoint, insertSnippetAfter, replaceLineAt,
+  unwrapBlockAt, unwrapPlan, wrapSegmentsAfter,
+  wrapStatementsAfter,
   type CodeMutation,
 } from './game/code-patch.ts';
 import {
@@ -47,7 +51,6 @@ import {
 import { firstChangedLine, type Session } from './state/session.ts';
 import {
   type ManorCue,
-  type ManorMapHandle,
   type ManorWatch,
   manorPatchCue,
   manorStepCue,
@@ -60,14 +63,13 @@ import { manorPresentation, orderProjectRooms, projectRoomPurposes } from './sta
 import type { ExecutionBeat } from './state/manor-execution.ts';
 import { changedLines, frameLine } from './state/changed-lines.ts';
 import { openFileNotice } from './state/files/explorer-model.ts';
-import { unsavedDiskFiles } from './state/files/local-sources.ts';
 import { KEY } from './state/keys.ts';
 import { appendLiveSteps, functionsOf, liveNativeSession } from './state/native/to-session.ts';
 import {
   applyNativeResult, applySyntaxCheck, captureNativeSources, checkRequest, entryFileFor,
   markNativeRunning, nativeRequest, projectPath, projectRevision,
 } from './state/native/native-run.ts';
-import type { LiveCommand, LiveReenterTarget } from './state/native/protocol.ts';
+import type { LiveCommand, LiveReenterTarget, WorkingFolder } from './state/native/protocol.ts';
 import {
   buildProjectIndex,
   projectFileByPath,
@@ -77,6 +79,7 @@ import {
 import { activeDebugSession, atWorkspaceBreakpoint, openFile } from './state/session-actions.ts';
 import { acceptedSource, hasUnappliedEdits } from './state/source-history.ts';
 import type { Diagnostic, WorkspaceFile, WorkspaceState } from './state/types.ts';
+import { FLOW_MIN_PAUSE_MS, FLOW_STEP_MS, reenterStepFor, sessionMatchesCode } from './state/flow.ts';
 import type { Snapshot, SourceError } from './interp/types.ts';
 import type { ValueView } from './panels/editor/decorations/value-widgets.ts';
 import { functionRange, notExecutedLines } from './state/executed-lines.ts';
@@ -88,12 +91,12 @@ import {
   type Layout,
   type PanelName,
 } from './shell/layout.ts';
-import { Rail, ResizeHandle, type RunControls, TopBar, useLayout } from './shell/shell-parts.tsx';
+import {
+  type FlowControls, Rail, ResizeHandle, type RunControls, TopBar, useLayout,
+} from './shell/shell-parts.tsx';
 import { Timeline } from './panels/timeline/timeline.tsx';
 import { buildEvents, liveHeapBytes } from './state/timeline-events.ts';
 
-const MapView = lazy(async () => ({ default: (await import('./game/map-view.tsx')).MapView }));
-const GALLERY_URL = `${import.meta.env.BASE_URL}manor-assets.html`;
 const BENCH_COUNT = 100;
 const ZOOM_STEPS = [0.6, 0.75, 0.9, 1, 1.15, 1.3, 1.5];
 const ALL_PANELS: ReadonlySet<PanelName> = new Set(['files', 'code', 'inspector', 'console', 'timeline']);
@@ -101,6 +104,9 @@ const FILES_ONLY: ReadonlySet<PanelName> = new Set(['files']);
 
 // Closing a tab: a file whose edits are not on disk asks first (save, discard, cancel).
 // Other files close at once; their edits stay in the workspace (user files are autosaved).
+
+const TERMINAL_BRIDGE: TerminalBridge = { connect: connectTerminal, ...terminalBridge };
+
 function needsCloseQuestion(file: WorkspaceFile | undefined): file is WorkspaceFile {
   return file !== undefined && file.backing !== undefined && file.text !== file.savedText;
 }
@@ -136,16 +142,8 @@ export function App() {
     else actions.closeTab(id);
   }, []);
 
-  // Leaving the page with edits not written to disk asks the browser's "leave site?" question.
-  const unsaved = unsavedDiskFiles(state).length > 0;
-  useEffect(() => {
-    if (!unsaved) return undefined;
-    function onLeave(e: BeforeUnloadEvent): void {
-      e.preventDefault();
-    }
-    window.addEventListener('beforeunload', onLeave);
-    return () => window.removeEventListener('beforeunload', onLeave);
-  }, [unsaved]);
+  // No "leave site?" question on reload: edits not written to disk are kept in browser storage
+  // and come back after a reload (state/files/persistence.ts).
 
   // With no tab open the explorer is the way back in, so it stays visible.
   const explorer =
@@ -363,6 +361,7 @@ interface EditorPaneProps {
   runtimeError?: SourceError | null;
   jumpTo?: { line: number; request: number } | null;
   followLine?: { line: number; request: number } | null;
+  manorAim?: ManorAim | null;
   onRequestClose(id: string | null): void;
 }
 
@@ -372,6 +371,7 @@ type PaneFactory = (props: Omit<EditorPaneProps, 'state' | 'file' | 'onRequestCl
 function EditorPane(props: EditorPaneProps) {
   const { state, file, highlightLine, highlightKind, extra, onRequestClose } = props;
   const { notExecuted = null, changed = null, values = null, runtimeError = null, jumpTo = null, followLine = null } = props;
+  const { manorAim = null } = props;
   const [status, setStatus] = useState<EditorStatus>(() => ({
     line: 1,
     col: 1,
@@ -472,6 +472,7 @@ function EditorPane(props: EditorPaneProps) {
           values={values}
           jumpTo={jumpTo}
           followLine={followLine}
+          manorAim={manorAim}
           onCursor={actions.setCursor}
           onStatus={setStatus}
           onToggleBreakpoint={actions.toggleBreakpoint}
@@ -521,7 +522,6 @@ interface WorkbenchProps {
   pane: PaneFactory;
 }
 
-const EMPTY_PROGRAM = { functions: [] };
 function idleSnapshot(room: string): Snapshot {
   return {
     step: 0,
@@ -537,6 +537,9 @@ function idleSnapshot(room: string): Snapshot {
 function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchProps) {
   const { layout } = frame;
   const isDebug = state.mode === 'debug' && session !== null;
+  // A flow follows a recorded run like debug play, without breakpoints or debug controls.
+  const isFlow = state.mode === 'flow' && session !== null;
+  const tracing = isDebug || isFlow;
   const editorText = file.text;
   const sourceError = state.sourceError;
   const headerNotice = openFileNotice(file);
@@ -559,11 +562,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const [lastRewindMs, setLastRewindMs] = useState<number | null>(null);
   const [bench, setBench] = useState<RewindBench | null>(null);
   const [zoomIndex, setZoomIndex] = useState(ZOOM_STEPS.indexOf(1));
-  const [hover, setHover] = useState<string | null>(null);
-  // Manor (3D walk-through) or the call map (Phaser). Both show the same snapshot.
-  // The 2.5D call map is only a fallback when the 3D manor cannot start (no WebGL).
-  const [view, setView] = useState<'manor' | 'map'>('manor');
-  const [cue, setCue] = useState<ManorCue | null>(null);
+  // Last step cue. Only the removed 2.5D call map drew it; the debug handlers still set it.
+  const [, setCue] = useState<ManorCue | null>(null);
   const [execution, setExecution] = useState<{
     snapshot: Snapshot;
     beat: ExecutionBeat | null;
@@ -578,6 +578,26 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const [watch, setWatch] = useState<ManorWatch | null>(null);
   const [liveId, setLiveId] = useState<string | null>(null);
   const [liveBusy, setLiveBusy] = useState(false);
+  const [bottomTab, setBottomTab] = useState<'console' | 'terminal'>('console');
+  // The project folder open now, described so the bridge can find it on disk for the shell.
+  const workingFolder = useMemo<WorkingFolder | null>(() => {
+    if (!file.origin.startsWith('folder:')) return null;
+    const folder = state.folders.find((f) => `folder:${f.id}` === file.origin);
+    if (folder === undefined) return null;
+    const encoder = new TextEncoder();
+    const files = state.files
+      .filter((f) => f.origin === file.origin && f.path !== undefined)
+      .sort((a, b) => (a.path ?? '').localeCompare(b.path ?? ''))
+      .slice(0, 12)
+      .map((f) => ({ path: f.path as string, size: encoder.encode(f.savedText).length }));
+    return { name: folder.name, files };
+  }, [file.origin, state.folders, state.files]);
+  // The dev server allows the Shell terminal (BOOBUG_SHELL=1).
+  const [shellAvailable, setShellAvailable] = useState(false);
+  useEffect(() => {
+    if (!state.native.available) return;
+    void checkBridge().then((health) => setShellAvailable(health?.shell === true));
+  }, [state.native.available]);
   const liveGeneration = useRef(0);
   const liveRequestBusy = useRef(false);
   const liveCommandBusy = useRef(false);
@@ -587,12 +607,12 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const purposes = useMemo(() => projectRoomPurposes(project, state.files), [project, state.files]);
   const orderedRooms = useMemo(() => orderProjectRooms(project, state.files), [project, state.files]);
   const rooms = useMemo(() => {
-    if (project.isFolder || !isDebug) return orderedRooms;
+    if (project.isFolder || !tracing) return orderedRooms;
     if (session !== null && session.program.functions.length > 0) {
       return orderedRooms.filter(name => session.program.functions.some(fn => fn.name === name));
     }
     return orderedRooms;
-  }, [project, orderedRooms, isDebug, session]);
+  }, [project, orderedRooms, tracing, session]);
   const roomSources = useMemo<RoomSource[]>(() => {
     const byId = new Map(state.files.map((f) => [f.id, f]));
     const out: RoomSource[] = [];
@@ -622,12 +642,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     () => symbolAtCursor(project, file.id, state.cursor.line)?.room ?? null,
     [project, file.id, state.cursor.line],
   );
-  const links = useMemo(
-    () => roomLinks(session?.program ?? EMPTY_PROGRAM),
-    [session],
-  );
   const rewindStart = useRef<number | null>(null);
-  const scene = useRef<ManorMapHandle | null>(null);
   const upper = useRef<HTMLDivElement>(null);
   const bench_ = useRef<HTMLDivElement>(null);
   const dragStart = useRef(0);
@@ -642,7 +657,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const fallbackSnapshot = useMemo(() => idleSnapshot(rooms[0] ?? 'main'), [rooms]);
   const current = session !== null ? session.log[session.selected] : fallbackSnapshot;
   const isDebugFile =
-    isDebug &&
+    tracing &&
     (current.file !== undefined
       ? projectPath(file) === current.file || file.name === current.file
       : state.debugFileId === file.id);
@@ -665,11 +680,11 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   );
   const next = session !== null ? peekNextLine(current, session.program) : 'done';
   const nextLine = typeof next === 'number' ? next : null;
-  const runtimeError = isDebug && current.status === 'error' ? current.error : null;
+  const runtimeError = tracing && current.status === 'error' ? current.error : null;
   const draftError = session?.native && native.status !== 'failed' ? null : sourceError;
   // In Edit mode, only surface clang compile errors after an explicit Start Debug failure
   // (never spam TS-subset parse errors while browsing real C project files).
-  const shownError = isDebug
+  const shownError = tracing
     ? (draftError ?? runtimeError)
     : nativeHere && native.status === 'failed'
       ? sourceError
@@ -702,21 +717,9 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     return range === null ? null : { vars: topFrame.vars, ...range };
   }, [isDebugFile, session, current, topFrame, lineCount]);
   const hasBreakpoints = state.breakpoints.size > 0;
-  const visited = useMemo(() => {
-    const names = new Set<string>();
-    if (session === null) return names;
-    for (let i = 0; i <= session.selected; i += 1) {
-      for (const f of session.log[i].frames) names.add(f.fn);
-    }
-    return names;
-  }, [session]);
-  const manorMode = isDebug ? 'night' : 'day';
+  const manorMode = tracing ? 'night' : 'day';
   const atBreakpoint = isDebug && !dirty && nextLine !== null && state.breakpoints.has(nextLine);
   const watchValue = watchedValue(current, watch);
-  const watchInRoom = watch?.fn === topFn && watchValue !== undefined;
-  const statement = session === null || session.native ? undefined : peekNextStmt(current, session.program);
-  const route = statement?.kind === 'if' ? 'choice' : statement?.kind === 'while' ? 'loop' : null;
-  const patchState = shownError !== null ? 'rejected' : dirty ? 'proposed' : null;
   const consumedJump = useRef<number | undefined>(undefined);
   const jumpTo = useMemo(
     () =>
@@ -729,8 +732,6 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     if (layout.code) consumedJump.current = state.cursor.request;
   }, [layout.code, state.cursor.request]);
 
-  // An edit drops the last cue: the map shows the proposed patch instead.
-  useEffect(() => setCue(null), [editorText]);
 
   const onDrawn = useCallback(() => {
     if (rewindStart.current === null) return;
@@ -738,9 +739,6 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     rewindStart.current = null;
   }, []);
 
-  const onScene = useCallback((created: ManorMapHandle | null) => {
-    scene.current = created;
-  }, []);
   const onManorReady = useCallback((handle: typeof manorHandle.current) => {
     manorHandle.current = handle;
   }, []);
@@ -768,14 +766,14 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     const entering = isDebug && !wasDebug.current;
     const leaving = !isDebug && wasDebug.current;
     wasDebug.current = isDebug;
-    if (entering && view === 'manor' && !gameFocused) {
+    if (entering && !gameFocused) {
       focusedForDebug.current = true;
       focusGame();
     } else if (leaving && focusedForDebug.current) {
       focusedForDebug.current = false;
       if (gameFocused) focusGame();
     }
-  }, [isDebug, view, gameFocused, focusGame]);
+  }, [isDebug, gameFocused, focusGame]);
   const showPanel = useCallback((name: PanelName) => {
     const { layout: now, onToggle } = frameRef.current;
     if (!now[name]) onToggle(name);
@@ -818,6 +816,25 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     }
   }, []);
 
+  // The manor explorer's aim while editing, shown in the code panel (selected line, what X
+  // deletes, where new code goes).
+  const [aim, setAim] = useState<ManorAimTarget | null>(null);
+  const editorAim = useMemo<ManorAim | null>(() => {
+    if (tracing || aim === null) return null;
+    const sym = symbolByRoom(project, aim.room);
+    if (sym === null || sym.fileId !== file.id) return null;
+    const lines = file.text.split('\n');
+    const remove = aim.deletable ? deletionRange(lines, aim.line) : null;
+    const unwrap = aim.deletable ? unwrapPlan(lines, aim.line) : null;
+    return {
+      line: aim.line,
+      deleteFrom: remove?.startLine ?? null,
+      deleteTo: remove?.endLine ?? null,
+      unwrapLines: unwrap?.removed ?? null,
+      insertAfter: insertionPoint(lines, aim.line).index,
+    };
+  }, [tracing, aim, project, file.id, file.text]);
+
   const historyRef = useRef<CodeHistory>(EMPTY_HISTORY);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
@@ -839,8 +856,12 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
       nextText = deleteStatementAt(targetFile.text, op.line);
     } else if (op.kind === 'replace') {
       nextText = replaceLineAt(targetFile.text, op.line, op.code);
+    } else if (op.kind === 'unwrap') {
+      nextText = unwrapBlockAt(targetFile.text, op.line);
     } else if (op.kind === 'insert') {
-      if (op.wrap && op.wrap.count > 0) {
+      if (op.block) {
+        nextText = wrapSegmentsAfter(targetFile.text, op.afterLine, op.block).text;
+      } else if (op.wrap && op.wrap.count > 0) {
         nextText = wrapStatementsAfter(
           targetFile.text, op.afterLine, op.wrap.count, op.wrap.header, op.wrap.tail,
         ).text;
@@ -861,6 +882,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     if (nextText !== targetFile.text) {
       const label =
         op.kind === 'delete' ? `Deleted line ${op.line}`
+          : op.kind === 'unwrap' ? `Removed the block on line ${op.line} and kept its body`
           : op.kind === 'replace' ? `Changed line ${op.line}`
             : `Inserted after line ${op.afterLine}`;
       actions.editOpenFile(nextText);
@@ -874,7 +896,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
         setCanUndo(true);
         setCanRedo(false);
       }
-      if (op.kind === 'delete') {
+      if (op.kind === 'delete' || op.kind === 'unwrap') {
         actions.appendConsoleLine(`${label} in the manor. Press Ctrl/Cmd+Z in the manor (or Undo) to bring it back.`);
       }
     }
@@ -965,11 +987,10 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
       ? { ...previous, baseline: acceptedText } : previous);
   }, [acceptedText, codingVisible]);
 
-
-  const canAnimate = running && !dirty && !compiling && view === 'manor';
+  const canAnimate = running && !dirty && !compiling;
   const atLiveTail = liveId !== null && session !== null && session.selected === session.log.length - 1;
   const playsTrace = animating && canAnimate;
-  const visibleExecution = isDebug && !dirty && execution?.snapshot === current ? execution : null;
+  const visibleExecution = tracing && !dirty && execution?.snapshot === current ? execution : null;
   const visibleBeat = visibleExecution?.beat ?? null;
   const presented = useMemo(() => manorPresentation(world.project, current, visibleBeat),
     [world.project, current, visibleBeat]);
@@ -987,10 +1008,13 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const stepBlockedReason = compiling ? 'Preparing the debug trace…'
     : dirty ? 'Source changed. Use Resume with edits or restart debugging.' : undefined;
 
-  function captureBeat(before: Snapshot, after: Session | null, animate = false): void {
+  function captureBeat(
+    before: Snapshot, after: Session | null, animate = false,
+    atBreakpoint = stoppedAtBreakpoint(after),
+  ): void {
     if (after === null || after.selected === 0 || after.log[after.selected] === before) return;
     const next = after.log[after.selected];
-    const beat = describeExecutionBeat(after.log[after.selected - 1], next, after.program, stoppedAtBreakpoint(after));
+    const beat = describeExecutionBeat(after.log[after.selected - 1], next, after.program, atBreakpoint);
     setExecution({
       snapshot: next,
       beat,
@@ -1071,6 +1095,70 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   useEffect(() => {
     if (!canAnimate) setAnimating(false);
   }, [canAnimate]);
+
+  // Flow mode: each step takes about FLOW_STEP_MS (the manor shortens the walk and action to
+  // fit), then the next step. Breakpoints do not stop it; it waits at the end until STOP.
+  const flowPlaying = isFlow && current.status === 'running' && !compiling &&
+    state.openFileId === state.debugFileId;
+  const flowStepMs = FLOW_STEP_MS[state.flowSpeed];
+  const advanceFlow = useEffectEvent(() => {
+    if (!flowPlaying) return;
+    const before = current;
+    actions.stepIn();
+    const after = store.getState().session;
+    if (after === null) return;
+    captureBeat(before, after, true, false);
+  });
+  useEffect(() => {
+    if (!flowPlaying) return;
+    const startedAt = performance.now();
+    let readyAt: number | null = null;
+    let timer = 0;
+    const tick = () => {
+      const now = performance.now();
+      if (manorHandle.current?.isPresenting() === true) {
+        readyAt = null;
+        timer = window.setTimeout(tick, 30);
+        return;
+      }
+      readyAt ??= now;
+      const left = Math.max(flowStepMs - (now - startedAt), FLOW_MIN_PAUSE_MS - (now - readyAt));
+      if (left > 0) timer = window.setTimeout(tick, Math.min(left, 50));
+      else advanceFlow();
+    };
+    timer = window.setTimeout(tick, 30);
+    return () => window.clearTimeout(timer);
+  }, [flowPlaying, current, flowStepMs]);
+
+  const [flowStarting, setFlowStarting] = useState<'record' | 'update' | null>(null);
+  function onStartFlow(): void {
+    setAnimating(false);
+    setExecution(null);
+    setCue(null);
+    const s = store.getState();
+    const edited = s.flowResume !== null && s.session !== null && !sessionMatchesCode(s);
+    setFlowStarting(edited ? 'update' : 'record');
+    void actions.startFlow().finally(() => setFlowStarting(null));
+  }
+  function onStopFlow(): void {
+    setCue(null);
+    actions.stopFlow();
+    actions.appendConsoleLine(`Flow stopped at step ${store.getState().session?.selected ?? 0}. ` +
+      'Edit the code, then START to go on or START DEBUG to debug from here.');
+  }
+  const flowControls: FlowControls | null = file.kind !== 'c' ? null : {
+    canStart: state.native.available && !compiling,
+    startHint: !state.native.available
+      ? 'Flow needs the clang + lldb-dap bridge (pnpm dev with clang and lldb-dap installed)'
+      : state.flowResume !== null ? 'Go on following the code from where the flow stopped'
+        : 'Follow the code step by step without breakpoints',
+    onStart: onStartFlow,
+    speed: state.flowSpeed,
+    onSpeed: (speed) => actions.setFlowSpeed(speed),
+    status: current.status === 'terminated' ? 'Finished'
+      : current.status === 'error' ? 'Stopped on error' : 'Playing',
+    onStop: onStopFlow,
+  };
 
   function onStep(): void {
     if (!running || dirty || compiling) return;
@@ -1184,7 +1272,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   }
 
   function onBench(): void {
-    const target = view === 'manor' ? manorHandle.current : scene.current;
+    const target = manorHandle.current;
     if (target === null) return;
     setAnimating(false);
     setExecution(null);
@@ -1435,6 +1523,21 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     [startLiveAt],
   );
 
+  // START DEBUG after a flow stop with unchanged code debugs from the stopped step; otherwise
+  // it starts over as before.
+  const onStartDebugHere = useCallback(() => {
+    const s = store.getState();
+    const step = reenterStepFor(s);
+    if (step === null || hasUnappliedEdits(s, s.session)) {
+      onStartDebug();
+      return;
+    }
+    actions.appendConsoleLine(`Debugging from step ${step} where the flow stopped.`);
+    // A call and its return can produce two observations of the same source line
+    // without hitting a line breakpoint twice. Replay to the recorded step instead.
+    void startLiveAt({ targetStep: step });
+  }, [onStartDebug, startLiveAt]);
+
   const onConsoleCommand = useCallback(
     (raw: string) => {
       actions.appendConsoleLine(`> ${raw}`);
@@ -1517,7 +1620,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
 
   const run: RunControls = {
     running: running && !dirty && !compiling,
-    sceneTransport: view === 'manor',
+    sceneTransport: true,
     canStepBack: !dirty && !compiling && session !== null && session.selected > 0,
     dirty,
     debugView: state.debugView,
@@ -1556,9 +1659,10 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
       topbar={
         <TopBar
           mode={state.mode}
+          flow={flowControls}
           fileName={file.name}
           canDebug={file.kind === 'c'}
-          onStartDebug={file.kind === 'c' ? onStartDebug : null}
+          onStartDebug={file.kind === 'c' ? onStartDebugHere : null}
           onOpenHelp={frame.onOpenHelp}
           run={isDebug ? run : null}
           onReset={isDebug ? onReset : null}
@@ -1578,7 +1682,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                 <span className="live-dot" />
                 <span className="stage-title">Haunted manor</span>
                 <span className="chip">
-                  {!isDebug
+                  {!tracing
                     ? `${project.name} · ${rooms.length} room(s)`
                     : current.status === 'terminated' ? 'Execution finished'
                       : `${current.status === 'error' ? 'Stopped' : 'Next'}: ${topFn}() · line ${highlightLine ?? '—'}`}
@@ -1587,22 +1691,6 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
               <div className="group">
                 <button type="button" className="btn-chip" aria-pressed={gameFocused}
                   onClick={focusGame}>{gameFocused ? 'Restore panels' : 'Focus game'}</button>
-                {view === 'map' && (
-                  <>
-                    <a className="asset-gallery-link" href={GALLERY_URL} target="_blank" rel="noopener">
-                      Asset gallery
-                    </a>
-                    <span className="chip plain">{manorMode === 'day' ? 'Day' : 'Night'}</span>
-                    <div className="zoom" aria-label="Map rooms">
-                      <button type="button" aria-label="Pan map left" onClick={() => scene.current?.pan(-1)}>
-                        ‹
-                      </button>
-                      <button type="button" aria-label="Pan map right" onClick={() => scene.current?.pan(1)}>
-                        ›
-                      </button>
-                    </div>
-                  </>
-                )}
                 <button
                   type="button"
                   className="btn-chip"
@@ -1634,8 +1722,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   className="btn-icon boxed"
                   title="Reset view"
                   onClick={() => {
-                    if (view === 'map') scene.current?.resetView();
-                    else manorHandle.current?.resetView();
+                    manorHandle.current?.resetView();
                     setZoomIndex(ZOOM_STEPS.indexOf(1));
                   }}
                 >
@@ -1648,20 +1735,19 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
               <div className={`manor-map-frame ${
                 isDebug && state.debugView === 'explore' ? 'explore' : ''}`}
                 data-coding={codingVisible}>
-              {view === 'manor' ? (
                 <ManorPlay
                   rooms={world.rooms}
                   purposes={world.purposes}
                   roomSources={world.roomSources}
                   snapshot={presented.snapshot}
-                  activeLine={isDebug ? highlightLine : null}
+                  activeLine={tracing ? highlightLine : null}
                   execution={presented.beat}
                   nextInstruction={nextInstruction}
                   stepBlockedReason={stepBlockedReason}
                   sourcePreview={sourcePreview}
                   sourceName={state.files.find(item => item.id === state.debugFileId)?.name}
-                  progress={isDebug && session !== null ? {
-                    canStepBack: session.selected > 0 && !dirty && !compiling,
+                  progress={tracing && session !== null ? {
+                    canStepBack: isDebug && session.selected > 0 && !dirty && !compiling,
                     atBreakpoint,
                     reviewing: visibleExecution?.selection.kind === 'history',
                     advancedBy: visibleExecution?.selection.kind === 'advance'
@@ -1677,7 +1763,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                     onBack: () => rewindTo(session.selected - 1),
                   } : null}
                   canAnimate={canAnimate}
-                  animating={playsTrace}
+                  animating={isFlow ? flowPlaying : playsTrace}
                   animateTransition={visibleExecution?.selection.kind === 'advance' && visibleExecution.selection.animate}
                   onToggleAnimation={() => {
                     if (!canAnimate) return;
@@ -1690,11 +1776,13 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   mode={manorMode}
                   muted={muted}
                   zoom={ZOOM_STEPS[zoomIndex]}
-                  cursorRoom={isDebug && state.debugView === 'play' ? null : cursorRoom}
-                  cursorLine={isDebug && state.debugView === 'play' ? null : state.cursor.line}
-                  followExecution={isDebug && state.debugView === 'play'}
+                  cursorRoom={isFlow || isDebug && state.debugView === 'play' ? null : cursorRoom}
+                  cursorLine={isFlow || isDebug && state.debugView === 'play' ? null : state.cursor.line}
+                  followExecution={isFlow || isDebug && state.debugView === 'play'}
                   frameSource={frameSource}
                   firstPerson={isDebug}
+                  flow={isFlow}
+                  flowStepMs={flowStepMs}
                   onDrawn={onDrawn}
                   onReady={onManorReady}
                   onSource={onManorSource}
@@ -1704,33 +1792,12 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   onFollow={onManorFollow}
                   onPause={onManorPause}
                   onLocate={onManorLocate}
-                  onMutateCode={onManorMutateCode}
+                  onMutateCode={isFlow ? undefined : onManorMutateCode}
+                  onAim={setAim}
                   onUndoCode={canUndo ? onManorUndo : undefined}
                   onRedoCode={canRedo ? onManorRedo : undefined}
-                  onFallback={() => setView('map')}
                 />
-              ) : (
-                <Suspense fallback={<p className="manor-loading" role="status">Opening the call map…</p>}>
-                  <MapView
-                    rooms={rooms}
-                    links={links}
-                    visited={visited}
-                    snapshot={current}
-                    cue={cue}
-                    mode={manorMode}
-                    muted={muted}
-                    patchState={patchState}
-                    atBreakpoint={atBreakpoint}
-                    watching={watchInRoom}
-                    route={route}
-                    zoom={ZOOM_STEPS[zoomIndex]}
-                    onDrawn={onDrawn}
-                    onScene={onScene}
-                    onHover={setHover}
-                  />
-                </Suspense>
-              )}
-              {view === 'manor' && codingVisible && coding && <CodingWorkbench
+              {codingVisible && coding && <CodingWorkbench
                 key={coding.fileId + ':' + coding.room}
                 file={file} room={coding.room} selectedName={coding.name}
                 baseline={coding.baseline} native={true}
@@ -1758,7 +1825,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
               <div className="toasts">
                 {compiling && (
                   <div className="toast notice" data-testid="native-status">
-                    Compiling with clang and recording the run with LLDB…
+                    {flowStarting === 'update' ? 'Updating flow…'
+                      : 'Compiling with clang and recording the run with LLDB…'}
                   </div>
                 )}
                 {!compiling && nativeHere && native.status === 'failed' && native.message !== 'Compile failed' && (
@@ -1806,26 +1874,6 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                 )}
               </div>
 
-              {view === 'map' && (
-                <div className="legend">
-                  <div>
-                    <span className="dot green" />
-                    Lit room: the function running now
-                  </div>
-                  <div>
-                    <span className="dot purple" />
-                    Planks: allocated memory
-                  </div>
-                  <div>
-                    <span className="dot" />
-                    Outline: released memory
-                  </div>
-                  <div>
-                    <span className="dot orange" />
-                    Loose pile: a block still allocated at exit
-                  </div>
-                </div>
-              )}
               </div>
 
               {layout.inspector && (
@@ -1833,7 +1881,6 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   snapshot={current}
                   nextLine={nextLine}
                   frameLines={frameLines}
-                  hover={hover}
                   watch={watch}
                   watchValue={watchValue}
                   onWatch={(name) =>
@@ -1880,6 +1927,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   runtimeError: isDebugFile ? runtimeError : null,
                   jumpTo,
                   followLine: followEditor,
+                  manorAim: editorAim,
                   extra: (
                     <>
                       {isDebug && session !== null && (
@@ -1917,6 +1965,25 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
         </div>
 
         {layout.console && (
+          <div className="bottom-tabs" role="tablist" aria-label="Console and terminal">
+            <button type="button" role="tab" aria-selected={bottomTab === 'console'}
+              onClick={() => setBottomTab('console')}>Console</button>
+            <button type="button" role="tab" aria-selected={bottomTab === 'terminal'}
+              onClick={() => setBottomTab('terminal')}>Terminal</button>
+          </div>
+        )}
+        {layout.console && bottomTab === 'terminal' && (
+          <TerminalPanel
+            bridge={TERMINAL_BRIDGE}
+            nativeAvailable={state.native.available}
+            shellAvailable={shellAvailable}
+            live={isDebug && state.native.available && session?.native === true}
+            inputOpen={liveId !== null}
+            folder={workingFolder}
+            onClose={() => frame.onToggle('console')}
+          />
+        )}
+        {layout.console && bottomTab === 'console' && (
           <ConsolePanel
             snapshot={current}
             output={state.output}

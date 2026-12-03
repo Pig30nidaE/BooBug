@@ -91,15 +91,36 @@ export interface CursorState {
   readonly request?: number;
 }
 
-export type WorkspaceMode = 'edit' | 'debug';
+export type WorkspaceMode = 'edit' | 'debug' | 'flow';
 export type DebugView = 'play' | 'explore';
+// Time for one flow step (FLOW_STEP_MS).
+export type FlowSpeed = 'slow' | 'normal' | 'fast';
+
+// Where a flow was stopped, so START goes on from there (also after an edit).
+export interface FlowResume {
+  readonly fileId: string;
+  // Project path of the file of the stopped step and of the recording's first step.
+  readonly file?: string;
+  readonly mainFile?: string;
+  readonly fn: string;
+  readonly line: number;
+  // How many times the recording had reached this function line up to the stopped step.
+  readonly hitCount: number;
+  // The recorded source and the stopped step.
+  readonly source: string;
+  readonly step: number;
+}
 
 export interface WorkspaceState {
-  // App-wide mode: 'edit' (day, writing code) or 'debug' (night, running a session).
+  // App-wide mode: 'edit' (day, writing code), 'debug' (night, running a session) or 'flow'
+  // (a recorded run followed slowly, without breakpoints).
   readonly mode: WorkspaceMode;
+  readonly flowSpeed: FlowSpeed;
+  // Set by stopping a flow; cleared when a flow or debug session starts again.
+  readonly flowResume: FlowResume | null;
   // Sub-view inside debug mode: 'play' (map-focused) or 'explore' (editor-focused).
   readonly debugView: DebugView;
-  // The file being debugged while mode === 'debug' (null in edit mode).
+  // The file being debugged or followed while mode is 'debug' or 'flow' (null in edit mode).
   readonly debugFileId: string | null;
   readonly files: readonly WorkspaceFile[];
   // The active tab. Always one of openTabs, or null when no tab is open.

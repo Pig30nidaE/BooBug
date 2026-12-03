@@ -17,13 +17,13 @@
 |---|---|---|
 | 에디터 → 실행 | 코드를 고치고 **Resume with edits** | 고친 문장 앞까지 실행 기록을 유지하고, 새 코드로 이어서 실행한다. 이어 갈 수 없으면 처음부터 다시 실행한다 |
 | 실행 → 게임 | **Step**, **Run to end**, 시간 막대 | 같은 실행 기록을 에디터(다음 줄 강조), 인스펙터, 타임라인, 맵(주민 위치, 무덤, 유령)이 함께 본다 |
-| 게임 → 에디터 | 저택에서 문장을 겨냥해 핫바 1–6으로 넣기(`if`는 `else if`/`else`, `if`·`while`은 뒤 문장 N개 감싸기), Delete / Backspace로 지우기, Ctrl/Cmd+Z로 되돌리기 | 바로 에디터 코드가 바뀐다. 미리보기 → 확정은 예정 |
+| 게임 → 에디터 | 저택에서 문장을 겨냥해 핫바 1–7로 넣기(`if`는 `else if`/`else`, 7은 맨 블록 `{ }`). 블록은 범위 선택 화면에서 W/S·↑/↓로 감쌀 문장을 고르고 Enter로 다음 본문·넣기, Esc로 취소(0문장이면 빈 블록). X로 지우기(블록이면 블록 전체), Shift+X로 if·while·for·do·`{ }`만 지우고 안의 문장은 남기기(왼쪽 위에 선택된 줄, 코드 패널에 지울 줄이 빨갛게, Shift+X로 지울 줄이 주황 빗금, 넣을 자리가 청록 선으로 보임), Ctrl/Cmd+Z로 되돌리기 | 바로 에디터 코드가 바뀐다. 미리보기 → 확정은 예정 |
 | 게임 → 실행 | 맵에서 지금 상태만 바꾸는 행동 | 예정 |
 
 ```mermaid
 flowchart LR
   ED[panels/<br/>CodeMirror 6 에디터<br/>콘솔 · 수첩 · 타임라인] <-- 읽기 · 요청 --> ST[(state/<br/>공통 상태<br/>소스 · 실행 기록 · 선택)]
-  GM[game/<br/>Phaser 4 맵] <-- 읽기 · 요청 --> ST
+  GM[game/<br/>Three.js 3D 저택] <-- 읽기 · 요청 --> ST
   ST -- 파싱 · 한 단계 실행 --> IN[interp/<br/>TS C 해석기]
   IN -- 단계마다 상태 --> ST
   ST -- 실행 요청 · live 명령 --> BR[server/bridge/<br/>clang + lldb-dap]
@@ -48,10 +48,10 @@ flowchart LR
 | 해석기 | C 일부를 파싱하고 한 문장씩 실행한다. 단계마다 바뀌지 않는 상태(호출 스택, 변수, 힙)를 만든다 | `src/interp/` |
 | 브리지 | Vite 개발 서버 플러그인. `clang -g -O0`으로 컴파일하고 `lldb-dap`으로 한 줄씩 실행해 프레임, 변수, `malloc`/`free`, 출력을 기록한다. live LLDB 세션도 연다 | `server/bridge/` |
 | 공통 상태 | 소스, 실행 기록, 선택한 단계, 브레이크포인트, 출력을 한 곳에 둔다. 되감기와 이어서 실행을 한다. 게임이 붙는 연결 지점이다. 브리지 기록을 같은 세션 형식으로 바꾼다(`native/`) | `src/state/` |
-| 패널 | 에디터(CodeMirror 6), 툴바, 인스펙터(수첩), 타임라인, 콘솔(예정), 도움말(예정) | `src/panels/` |
-| 게임 | 2.5D 맵. 방, 주민, 무덤, 유령을 그린다 | `src/game/` |
+| 패널 | 에디터(CodeMirror 6), 툴바, 인스펙터(수첩), 타임라인, 콘솔, 터미널(xterm), 도움말(예정) | `src/panels/` |
+| 게임 | 3D 저택. 방, 주민, 무덤, 유령을 그린다 | `src/game/` |
 | 예제 | C 예제 파일 | `examples/` |
-| 스프라이트 | 저택 아틀라스·음원, 3D 모델 | `public/assets/` |
+| 에셋 | 3D 모델, 동작, 음원 | `public/assets/manor-3d/` |
 
 ### 게임 행동 두 가지
 
@@ -66,14 +66,14 @@ flowchart LR
 2. **패치와 런타임 행동을 나눈다.** 코드를 바꾸는 일과 지금만 바꾸는 일은 길이 다르다.
 3. **스냅샷 기반 되감기.** 해석기는 단계마다 상태를 저장한다. 되감기는 저장된 상태를 읽기만 하고 다시 실행하지 않는다. 코드를 고치면 고친 문장 앞까지 기록을 유지하고 이어서 실행한다.
 4. **안정 ID.** 편집해도 같은 함수·문장은 같은 ID를 유지해 화면이 깜빡이지 않는다. 지금은 줄 번호를 쓴다. 줄이 밀리는 편집은 처음부터 다시 실행한다. 안정 ID는 예정이다.
-5. **해석기와 상태는 화면을 모른다.** `interp/`와 `state/`는 React, Phaser, CodeMirror, DOM 없이 Node에서 테스트된다(A1).
+5. **해석기와 상태는 화면을 모른다.** `interp/`와 `state/`는 React, Three.js, CodeMirror, DOM 없이 Node에서 테스트된다(A1).
 
 ## 기술
 
 | 영역 | 선택 | 적용 |
 |---|---|---|
 | 앱 | React 19 + Vite 8, 웹 브라우저 | 저장소 루트. `pnpm build`는 정적 파일(`dist/`)을 만든다 |
-| 게임 | Three.js 0.187.0, Phaser 4.2.1 | 3D 저택과 2.5D 호출 맵. [에셋 라이선스](THIRD_PARTY_LICENSES.md) |
+| 게임 | Three.js 0.187.0 | 3D 저택. [에셋 라이선스](THIRD_PARTY_LICENSES.md) |
 | 에디터 | CodeMirror 6 (`@codemirror/lang-cpp`) | `src/panels/editor/`. 문법 색, 줄 번호, 실행 줄 강조 |
 | 실행 | 직접 짠 TypeScript C 해석기 (재귀 하강 파서, 명시적 호출 스택) | `src/interp/`. 단계마다 동결된 상태를 만든다 |
 | 실제 C 실행 | clang + `lldb-dap`(Debug Adapter Protocol) | `server/bridge/`. 개발 서버에서만 돈다. 같은 출처와 `X-BooBug` 헤더가 있는 요청만 받는다. 녹화는 최대 3,000단계 |
@@ -81,7 +81,8 @@ flowchart LR
 | 언어 | TypeScript 7 strict | `tsconfig.json` |
 | 테스트 | Node 내장 `node:test` + fast-check 속성 테스트 | `src/**/*.test.ts`, `server/**/*.test.ts`, `pnpm test`. 브리지 테스트는 clang이나 lldb-dap이 없으면 건너뛴다 |
 | 포맷·린트 | Biome 2.6.8 | `biome.json` 아직 없음 |
-| 패키지 | pnpm 12.23.0 (corepack) | `pnpm-lock.yaml` |
+| 터미널 | `@xterm/xterm` 6.0.0, `@xterm/addon-fit` 0.11.0, `node-pty` 1.1.0(개발 서버) | `src/panels/terminal/`, `server/bridge/terminal.ts` |
+| 패키지 | pnpm 12.23.0 (corepack) | `pnpm-lock.yaml`. `pnpm-workspace.yaml`은 node-pty 설치 스크립트 허용(`allowBuilds`)만 담는다 |
 
 패키지는 하나(저장소 루트)다. 모노레포는 쓰지 않는다. 폴더 경계는 협업 규칙 A1–A4로 지킨다.
 
@@ -94,9 +95,10 @@ flowchart LR
 | TypeScript | 7.0.2 |
 | Vite | 8.3.8 (`@vitejs/plugin-react` 6.3.0) |
 | React / react-dom | 19.3.1 |
-| Phaser | 4.2.1 |
 | CodeMirror | `codemirror` 6.0.2, `@codemirror/view` 6.43.15, `@codemirror/state` 6.7.6, `@codemirror/language` 6.13.1, `@codemirror/lang-cpp` 6.0.3 |
 | fast-check | 4.11.0 |
+| xterm | `@xterm/xterm` 6.0.0, `@xterm/addon-fit` 0.11.0 |
+| node-pty | 1.1.0 (devDependency, 셸 터미널) |
 | Biome | 2.6.8 |
 | clang, lldb-dap | 설치된 버전 (macOS는 Xcode Command Line Tools) |
 
@@ -147,7 +149,7 @@ pnpm dev                          # http://127.0.0.1:5173/
 |---|---|
 | 상단 바 | **Run to end**, **Step**, 한 단계 뒤로, **Reset**, **Resume with edits** |
 | 왼쪽 아이콘 바 | 코드 패널, 인스펙터, 타임라인을 켜고 끈다 |
-| 가운데 | 2.5D 맵. 확대·축소 버튼. 왼쪽 아래 범례 |
+| 가운데 | 3D 저택. 확대·축소 버튼, 미니맵 |
 | 오른쪽 | 코드 패널(CodeMirror). 아래 줄에 다음 줄, 함수, 호출 깊이, 살아 있는 힙 크기 |
 | 맵 위 카드 | 인스펙터: 다음 줄, 상태, Variables / Stack / Heap 탭 |
 | 아래 | 실행 타임라인: 시간 막대, 이벤트 표시, 단계별 로그 |
@@ -167,6 +169,21 @@ pnpm dev                          # http://127.0.0.1:5173/
 - 되감은 곳에서 **Step**을 누르면 그 뒤 기록을 버리고 새로 이어 간다.
 - **Run 100 rewinds**는 되감기를 100번 해서 걸린 시간을 보여 준다.
 - 브리지 실행은 기록한 테이프를 되감는다. 테이프의 한 단계에서 live LLDB로 다시 들어갈 수 있다(임시 브레이크포인트와 `hitCondition`으로 그 단계까지 실행).
+
+### 터미널
+
+- 아래 패널 위의 **Console / Terminal** 탭으로 바꾼다. Console은 LLDB 명령 콘솔 그대로다.
+- **Shell**(첫 화면): `BOOBUG_SHELL=1 pnpm dev`로 띄웠을 때만 열린다. 이 컴퓨터의 로그인 셸이 앱에서 연 프로젝트 폴더에서 뜨고(다른 폴더를 열면 `cd`), 탭을 닫아도 살아 있다. 브라우저는 폴더의 실제 경로를 알려 주지 않아서, 브리지가 Spotlight로 같은 이름과 같은 파일(크기)을 가진 폴더를 찾는다. 못 찾거나 예제·새 파일이면 개발 서버 폴더에서 뜬다. 이 셸은 브라우저에서 이 컴퓨터의 명령을 실행하므로 필요할 때만 켠다.
+- **Program**: START DEBUG(live LLDB) 중에만 나온다. 프로그램 출력이 바로 나오고, 친 줄이 Enter로 프로그램의 stdin에 간다(`scanf`, `getchar`). Ctrl+D는 입력 끝이다. Console의 Args / Stdin에 적은 stdin은 먼저 들어간다.
+
+### flow 모드
+
+- 수정 모드 상단 바의 **START**를 누르면 브리지가 녹화한 실행을 한 단계씩 천천히 따라간다. 모드 표시는 `FLOW`다. **START DEBUG**는 그 옆에 그대로 있다.
+- 한 단계는 걷는 거리와 상관없이 Slow 1.6 s, Normal 0.9 s, Fast 0.4 s 안에 끝난다. 먼 줄이나 반복문 헤더로 돌아가는 길은 그만큼 빨리 움직인다. 브레이크포인트에서는 멈추지 않고, 끝나면 Finished로 기다린다.
+- 함수를 부르면 주민이 호출 방 안의 호출 문으로 들어가 호출된 방 입구에서 나온다. return은 반대로 호출 문으로 돌아온다. 복도는 지나지 않는다.
+- **STOP**을 누르면 그 단계에서 수정 모드로 돌아오고, 탐험자가 주민이 있던 자리에 선다. 다시 **START**를 누르면 그 자리에서 이어 간다. 코드를 고쳤으면 다시 녹화하고("Updating flow…"), 같은 함수·줄(밀린 줄 번호 보정)·도달 횟수의 단계에서 이어 간다. 그런 단계가 없으면 고친 줄 직전 단계에서 이어 가고 콘솔에 알린다.
+- STOP 뒤 코드를 고치지 않고 **START DEBUG**를 누르면 그 단계에서 live LLDB로 들어간다. 고쳤으면 처음부터 시작한다.
+- flow 중에 코드를 고치거나 다른 탭을 열면 flow가 그 단계에서 멈춘다. 녹화는 최대 3,000단계다.
 
 ### 3D 저택
 
@@ -218,7 +235,7 @@ pnpm dev                          # http://127.0.0.1:5173/
 - `Follow execution`은 호출과 반환을 따라간다. 직접 움직이면 재생을 멈추고 현재 시점에서 자유 탐험으로 전환한다.
 - 정원 계단을 내려가면 묘지가 나온다. 무덤을 조사하면 할당 줄, 크기와 상태를 볼 수 있다.
 - 종료까지 남은 할당에는 유령이 나타난다. 되감으면 선택한 단계의 무덤이 복원된다.
-- 2.5D 호출 맵은 3D 저택을 띄울 수 없을 때(WebGL 없음)만 대신 나온다. 버튼으로는 열지 않는다.
+- WebGL이 없어 3D 저택을 띄울 수 없으면 안내만 나온다. 2.5D 호출 맵과 에셋 갤러리는 2026-12-02에 지웠다.
 
 ### 예정 (workspace-tools)
 
@@ -250,13 +267,13 @@ pnpm dev                          # http://127.0.0.1:5173/
 ```
 package.json, pnpm-lock.yaml, tsconfig.json, vite.config.ts, index.html
 examples/        interp/(해석기로 도는 예제와 기대 결과)
-public/assets/   저택 아틀라스·음원(haunted-manor/), 3D 모델(manor-3d/)
+public/assets/   manor-3d/(3D 모델, 동작, 음원 audio/)
 server/bridge/   clang + lldb-dap 브리지 (Vite 개발 서버 플러그인, Node)
 src/
   interp/        해석기: parser.ts, interpreter.ts, types.ts (순수 TS)
   state/         공통 상태: 소스, 실행 기록, 선택, 브레이크포인트, 출력. 되감기·이어서 실행. 게임 연결 지점
   panels/        React 패널: editor/(CodeMirror), 툴바, 콘솔, 수첩(인스펙터), 타임라인, 도움말
-  game/          맵 (Phaser 2.5D 호출 맵, Three.js 3D 저택): 씬, 맵 모델
+  game/          Three.js 3D 저택: 세계, 방 배치, 흐름 방, 코드 패치 (변경)
   shell/         상단 바, 왼쪽 아이콘 바, 크기 조절
   platform/      브라우저 디스크 접근, 브리지 클라이언트
   main.tsx, app.tsx   화면 조립
@@ -272,9 +289,9 @@ src/
 
 | ID | 규칙 | 적용 범위 | 자동 수정 |
 |---|---|---|---|
-| A1 | `interp/`와 `state/`는 `react`, `phaser`, `@codemirror/*`, DOM을 import하지 않는다 (변경) | `src/interp/**`, `src/state/**` | 아니요 |
+| A1 | `interp/`와 `state/`는 `react`, `three`, `@codemirror/*`, DOM을 import하지 않는다 (변경) | `src/interp/**`, `src/state/**` | 아니요 |
 | A2 | `game/`과 `panels/`는 서로 import하지 않는다. 둘 다 `state/`를 통해서만 읽고 바꾼다 (변경) | `src/game/**`, `src/panels/**` | 아니요 |
-| A3 | `phaser`는 `game/`에서만, `@codemirror/*`는 `panels/editor/`에서만 import한다 (변경) | `src/**` | 아니요 |
+| A3 | `three`는 `game/`에서만, `@codemirror/*`는 `panels/editor/`에서만 import한다 (변경) | `src/**` | 아니요 |
 | A4 | 두 폴더 이상이 쓰는 타입은 `state/`와 `interp/types.ts`에만 둔다. 같은 타입을 두 곳에 선언하지 않는다 (변경) | `src/**` | 예 (옮기고 import 수정) |
 
 위반:
@@ -283,7 +300,7 @@ src/
 // src/game/map-scene.ts
 import { highlightLine } from '../panels/editor/editor.tsx'; // A2
 // src/state/session.ts
-import Phaser from 'phaser'; // A1
+import { Scene } from 'three'; // A1
 ```
 
 수정:
@@ -327,7 +344,7 @@ Biome과 tsc로 바로 잡는 규칙이다. 표에 없는 규칙은 PRoof 모델
 | S10 | formatter, `javascript.formatter.quoteStyle: "single"` | 켜짐 (기본 들여쓰기는 탭, 큰따옴표) | `biome.json`에 2칸·작은따옴표를 꼭 적어야 함 |
 | A1 | `style/noRestrictedImports` + overrides (`src/interp/**`, `src/state/**`) | 꺼짐 | `import`와 `require()` 모두 잡힘 (변경) |
 | A2 | `style/noRestrictedImports` + overrides (`src/game/**` ↔ `src/panels/**`) | 꺼짐 | A1과 같은 방식 (변경) |
-| A3 | `style/noRestrictedImports` + overrides (`phaser`, `@codemirror/*`) | 꺼짐 | A1과 같은 방식 (변경) |
+| A3 | `style/noRestrictedImports` + overrides (`three`, `@codemirror/*`) | 꺼짐 | A1과 같은 방식 (변경) |
 
 | 도구로 안 되는 규칙 | 맡는 곳 |
 |---|---|

@@ -1,7 +1,8 @@
 // Parts every screen shares: the top bar, the left rail of panel toggles, and resize handles.
 import { type ReactNode, useEffect, useState } from 'react';
 import { KEY } from '../state/keys.ts';
-import type { DebugView, WorkspaceMode } from '../state/types.ts';
+import { FLOW_SPEEDS } from '../state/flow.ts';
+import type { DebugView, FlowSpeed, WorkspaceMode } from '../state/types.ts';
 import { GhostMark, icons } from './icons.tsx';
 import {
   DEFAULT_LAYOUT,
@@ -59,8 +60,24 @@ export interface RunControls {
   onStop(): void;
 }
 
+// START (flow mode) in edit mode, and the speed and STOP while a flow plays.
+export interface FlowControls {
+  // START is offered (a .c file and the clang + lldb-dap bridge); the hint says why not.
+  canStart: boolean;
+  startHint: string;
+  onStart(): void;
+  speed: FlowSpeed;
+  onSpeed(speed: FlowSpeed): void;
+  // 'Playing', 'Finished', 'Stopped on error' or 'Updating flow…'.
+  status: string;
+  onStop(): void;
+}
+
+const SPEED_LABEL: Record<FlowSpeed, string> = { slow: 'Slow', normal: 'Normal', fast: 'Fast' };
+
 interface TopBarProps {
   mode: WorkspaceMode;
+  flow?: FlowControls | null;
   fileName: string | null;
   canDebug: boolean;
   onStartDebug: (() => void) | null;
@@ -72,10 +89,13 @@ interface TopBarProps {
   args?: { value: string; enabled: boolean; onChange: (value: string) => void } | null;
 }
 
-export function TopBar({ mode, fileName, canDebug, onStartDebug, onOpenHelp, run, onReset, args = null }: TopBarProps) {
-  const modeLabel =
-    mode === 'edit' ? 'EDIT · DAY' : run?.debugView === 'explore' ? 'DEBUG · EXPLORE' : 'DEBUG · PLAY';
-  const modeTone = mode === 'edit' ? 'edit' : run?.debugView === 'explore' ? 'explore' : 'play';
+export function TopBar({
+  mode, flow = null, fileName, canDebug, onStartDebug, onOpenHelp, run, onReset, args = null,
+}: TopBarProps) {
+  const modeLabel = mode === 'edit' ? 'EDIT · DAY' : mode === 'flow' ? 'FLOW'
+    : run?.debugView === 'explore' ? 'DEBUG · EXPLORE' : 'DEBUG · PLAY';
+  const modeTone = mode === 'edit' ? 'edit' : mode === 'flow' ? 'flow'
+    : run?.debugView === 'explore' ? 'explore' : 'play';
 
   return (
     <header className="topbar">
@@ -123,6 +143,18 @@ export function TopBar({ mode, fileName, canDebug, onStartDebug, onOpenHelp, run
               />
             </label>
           )}
+          {flow !== null && (
+            <button
+              type="button"
+              className="btn-run btn-flow"
+              onClick={flow.onStart}
+              disabled={!flow.canStart}
+              title={flow.startHint}
+            >
+              {icons.play}
+              <span>START</span>
+            </button>
+          )}
           <button
             type="button"
             className="btn-run"
@@ -132,6 +164,34 @@ export function TopBar({ mode, fileName, canDebug, onStartDebug, onOpenHelp, run
           >
             {icons.play}
             <span>START DEBUG</span>
+          </button>
+        </div>
+      ) : mode === 'flow' ? (
+        <div className="deck">
+          <span className="flow-status" role="status" aria-live="polite">{flow?.status ?? 'Playing'}</span>
+          <div className="flow-speed" role="group" aria-label="Flow speed">
+            {FLOW_SPEEDS.map((speed) => (
+              <button
+                key={speed}
+                type="button"
+                className={`btn-mode ${flow?.speed === speed ? 'on' : ''}`}
+                aria-pressed={flow?.speed === speed}
+                disabled={flow === null}
+                onClick={() => flow?.onSpeed(speed)}
+              >
+                <span>{SPEED_LABEL[speed]}</span>
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="btn-stop"
+            onClick={flow?.onStop}
+            disabled={flow === null}
+            title="Stop here and edit the code (START goes on from this step)"
+          >
+            {icons.stop}
+            <span>STOP</span>
           </button>
         </div>
       ) : (

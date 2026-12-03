@@ -15,10 +15,11 @@ inclusion: always
 | TypeScript | 7.0.2 (strict) |
 | Vite | 8.3.8 (`@vitejs/plugin-react` 6.3.0) |
 | React / react-dom | 19.3.1 |
-| Phaser | 4.2.1 |
 | Three.js | `three` 0.187.0, `@types/three` 0.187.0 (3D 저택) |
 | CodeMirror | `codemirror` 6.0.2, `@codemirror/view` 6.43.15, `@codemirror/state` 6.7.6, `@codemirror/language` 6.13.1, `@codemirror/lang-cpp` 6.0.3, `@lezer/highlight` 1.2.5 |
 | fast-check | 4.11.0 (속성 테스트) |
+| xterm | `@xterm/xterm` 6.0.0, `@xterm/addon-fit` 0.11.0 (터미널 화면) |
+| node-pty | 1.1.0 (devDependency, `BOOBUG_SHELL=1`일 때 셸 터미널) |
 | Biome | 2.6.8 (아직 `package.json`에 없음) |
 | clang, lldb-dap | 설치된 버전 (실제 C 실행, 개발 서버에서만) |
 

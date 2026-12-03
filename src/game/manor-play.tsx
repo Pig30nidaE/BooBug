@@ -17,9 +17,11 @@ import { ManorMinimap } from './manor-minimap.tsx';
 import type { Layout } from './manor-layout.ts';
 import { manorLayout } from './manor-layout.ts';
 import { ManorWorld } from './manor-world.ts';
-import type { InspectedStation, ManorHud } from './manor-world.ts';
+import type { InspectedStation, ManorAimTarget, ManorHud } from './manor-world.ts';
 import { buildRoomPlan, type RoomPlan, type RoomSource } from './room-plan.ts';
-import { CODE_SNIPPETS, type CodeMutation, type SnippetId, type WrapSpec } from './code-patch.ts';
+import { CODE_SNIPPETS, type CodeMutation, type SnippetId, unwrapPlan } from './code-patch.ts';
+import { ManorRangePicker, type RangeRequest } from './manor-range-picker.tsx';
+import { ManorCodeView } from './manor-code-view.tsx';
 import './manor-play.css';
 
 export interface ManorPlayHandle extends Pick<ManorMapHandle, 'resetView' | 'showSnapshot'> {
@@ -70,6 +72,9 @@ interface Props {
   // Automatically follows execution while in debug play view.
   followExecution?: boolean;
   firstPerson: boolean;
+  // A flow plays without trace controls; stopping hands the guide's place to the explorer.
+  flow?: boolean;
+  flowStepMs?: number;
   onDrawn: () => void;
   onSource: (fn: string, line?: number, file?: string) => void;
   onEdit: (room: string, name?: string, file?: string) => void;
@@ -79,11 +84,12 @@ interface Props {
   onPause: () => void;
   onLocate?: (fn: string, line?: number) => void;
   onMutateCode?: (op: CodeMutation) => void;
+  // The statement the explorer aims at while editing (null when not aiming).
+  onAim?: (aim: ManorAimTarget | null) => void;
   // Undo / redo of edits made in the manor; undefined when there is nothing to undo / redo.
   onUndoCode?: () => void;
   onRedoCode?: () => void;
   onReady: (handle: ManorPlayHandle | null) => void;
-  onFallback: () => void;
 }
 
 export function ManorPlay({
@@ -91,7 +97,8 @@ export function ManorPlay({
   nextInstruction, animateTransition, frameSource, stepBlockedReason, sourcePreview, sourceName,
   progress, canAnimate, animating, onToggleAnimation,
   zoom, mode, muted, cursorRoom = null, cursorLine = null, followExecution = false, firstPerson,
-  onDrawn, onSource, onPause, onFollow, onLocate, onMutateCode, onUndoCode, onRedoCode, onReady, onFallback,
+  flow = false, flowStepMs = 900,
+  onDrawn, onSource, onPause, onFollow, onLocate, onMutateCode, onAim, onUndoCode, onRedoCode, onReady,
   playbackRate, onPlaybackRate, executionMode, onEdit, onDismissEdit, onExplore,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
@@ -142,14 +149,14 @@ export function ManorPlay({
   const [cCond, setCCond] = useState('x > 0');
   const [cElseIfs, setCElseIfs] = useState<string[]>([]);
   const [cElse, setCElse] = useState(true);
-  const [cWrap, setCWrap] = useState(0);
+  const [rangeRequest, setRangeRequest] = useState<RangeRequest | null>(null);
   const [cLoopKind, setCLoopKind] = useState<'while' | 'for'>('while');
   const [cCallee, setCCallee] = useState('');
   const [cArgs, setCArgs] = useState('');
   const [cAssignTo, setCAssignTo] = useState('');
   const [hud, setHud] = useState<ManorHud>({
     phase: 'ready', paused: false, shownStep: 0, where: '', wing: 0, room: undefined, destination: '', offer: '', page: 0, pages: 1, heaps: 0,
-    executionDestination: '', shownExecution: null, lookingAround: false, overflow: '',
+    executionDestination: '', shownExecution: null, lookingAround: false, overflow: '', aim: null,
     map: { player: { x: 0, z: 0 }, guide: null, heading: 0, route: [], hazard: null },
   });
   const planCacheRef = useRef(new Map<string, { sig: string; plan: RoomPlan }>());
@@ -176,8 +183,31 @@ export function ManorPlay({
     }
     return [...seen];
   }, [hud.room, roomPlans]);
+  const focusManor = () => host.current?.focus({ preventScroll: true });
+  // Opens the range picker for a block with these bodies at the explorer's aim. Without a
+  // room source (no flow plan) the block goes in empty.
+  const openRange = (headers: readonly string[], labels: readonly string[], closing: string) => {
+    const target = scene.current?.editTarget() ?? null;
+    if (target === null) return;
+    const source = roomSources.find(src => src.room === target.room);
+    if (!source) {
+      scene.current?.summonBlock({ segments: headers.map(header => ({ header, count: 0 })), closing }, target);
+      return;
+    }
+    setActiveSnippet(null);
+    setRangeRequest({
+      room: target.room, afterLine: target.line, lines: source.lines, startLine: source.startLine,
+      headers, labels, closing,
+    });
+  };
   const openComposerRef = useRef<(id: SnippetId) => void>(() => {});
   const openComposer = (id: SnippetId) => {
+    if (rangeRequest !== null || !onMutateRef.current) return;
+    if (id === 'block') {
+      setActiveSnippet(null);
+      openRange(['{'], ['block'], '}');
+      return;
+    }
     if (activeSnippet === id) {
       setActiveSnippet(null);
       host.current?.focus({ preventScroll: true });
@@ -198,11 +228,9 @@ export function ManorPlay({
       setCCond(`${firstVar} > 0`);
       setCElseIfs([]);
       setCElse(true);
-      setCWrap(0);
     } else if (id === 'while') {
       setCLoopKind('while');
       setCCond(`${firstVar} < 5`);
-      setCWrap(0);
     } else if (id === 'call') {
       setCCallee(otherFn.includes(':') ? otherFn.slice(otherFn.indexOf(':') + 1) : otherFn);
       setCArgs('');
@@ -213,39 +241,40 @@ export function ManorPlay({
   };
   openComposerRef.current = openComposer;
 
-  const composed = useMemo<{ lines: string[]; wrap?: WrapSpec }>(() => {
+  // Bodies of the block an if / loop composer makes; the range picker sets what each wraps.
+  const composedBlock = useMemo<{ headers: string[]; labels: string[] } | null>(() => {
+    const cond = cCond.trim() || '1';
+    if (activeSnippet === 'if') {
+      const headers = [`if (${cond}) {`];
+      const labels = ['if body'];
+      cElseIfs.forEach((ei, i) => {
+        headers.push(`} else if (${ei.trim() || '1'}) {`);
+        labels.push(cElseIfs.length > 1 ? `else if ${i + 1} body` : 'else if body');
+      });
+      if (cElse) {
+        headers.push('} else {');
+        labels.push('else body');
+      }
+      return { headers, labels };
+    }
+    if (activeSnippet === 'while') {
+      return cLoopKind === 'for'
+        ? { headers: ['for (int i = 0; i < 5; i++) {'], labels: ['for body'] }
+        : { headers: [`while (${cond}) {`], labels: ['while body'] };
+    }
+    return null;
+  }, [activeSnippet, cCond, cElseIfs, cElse, cLoopKind]);
+
+  const composed = useMemo<{ lines: string[] }>(() => {
     if (!activeSnippet) return { lines: [] };
     const name = cName.trim() || 'x';
     const expr = cExpr.trim() || '0';
-    const cond = cCond.trim() || '1';
+    if (composedBlock) return { lines: [...composedBlock.headers, '}'] };
     switch (activeSnippet) {
       case 'var':
         return { lines: [`${cType} ${name} = ${expr};`] };
       case 'set':
         return { lines: [`${name} ${cOp} ${expr};`] };
-      case 'if': {
-        const tail: string[] = [];
-        for (const ei of cElseIfs) {
-          tail.push(`} else if (${ei.trim() || '1'}) {`, `  ${name} = ${name};`);
-        }
-        if (cElse) tail.push(`} else {`, `  ${name} = 0;`);
-        tail.push(`}`);
-        const header = `if (${cond}) {`;
-        if (cWrap > 0) {
-          return { lines: [header, `  /* wrap ${cWrap} */`, ...tail], wrap: { count: cWrap, header, tail } };
-        }
-        return { lines: [header, `  ${name} = ${name};`, ...tail] };
-      }
-      case 'while': {
-        const header = cLoopKind === 'for'
-          ? `for (int i = 0; i < 5; i++) {`
-          : `while (${cond}) {`;
-        const tail = [`}`];
-        if (cWrap > 0) {
-          return { lines: [header, `  /* wrap ${cWrap} */`, ...tail], wrap: { count: cWrap, header, tail } };
-        }
-        return { lines: [header, `  ${name} = ${name} + 1;`, ...tail] };
-      }
       case 'call': {
         const fn = cCallee.trim() || 'helper';
         const call = `${fn}(${cArgs.trim()})`;
@@ -254,8 +283,10 @@ export function ManorPlay({
       }
       case 'return':
         return { lines: [`return ${expr};`] };
+      default:
+        return { lines: [] };
     }
-  }, [activeSnippet, cType, cName, cOp, cExpr, cCond, cElseIfs, cElse, cWrap, cLoopKind, cCallee, cArgs, cAssignTo]);
+  }, [activeSnippet, composedBlock, cType, cName, cOp, cExpr, cCallee, cArgs, cAssignTo]);
   const layoutRef = useRef<Layout | undefined>(undefined);
   const map = useMemo(() => {
     const next = manorLayout(rooms, layoutRef.current, roomPlans);
@@ -385,7 +416,7 @@ export function ManorPlay({
         soundTimes.current.set(cue, now);
         let sample = samples.get(cue);
         if (!sample) {
-          sample = new Audio(import.meta.env.BASE_URL + 'assets/haunted-manor/audio/' + cue + '.wav');
+          sample = new Audio(import.meta.env.BASE_URL + 'assets/manor-3d/audio/' + cue + '.wav');
           sample.volume = cue === 'wood-step' ? 0.18 : 0.32;
           samples.set(cue, sample);
         }
@@ -467,6 +498,16 @@ export function ManorPlay({
     return saveWardrobeDocument(document);
   };
 
+  // Hand off before showSnapshot clears the guide when a flow stops.
+  const wasFlow = useRef(flow);
+  useEffect(() => {
+    if (wasFlow.current && !flow) {
+      scene.current?.handoffExplorer();
+      lastCursor.current = cursorRoom === null ? null : { room: cursorRoom, line: cursorLine };
+    }
+    wasFlow.current = flow;
+  }, [flow, cursorRoom, cursorLine]);
+
   useEffect(() => {
     if (state !== 'ready') return;
     scene.current?.setRooms(rooms, purposes, roomPlans);
@@ -476,16 +517,34 @@ export function ManorPlay({
       execution,
       animate: animateTransition && !reviewing,
       activeLine: activeLine ?? progress?.nextLine ?? null,
+      instant: reviewing,
     });
   }, [state, rooms, purposes, roomPlans, snapshot, onDrawn, execution, hasTrace,
     reviewing, animateTransition, activeLine, progress?.nextLine]);
   useEffect(() => {
-    if (state !== 'ready') return;
-    scene.current?.setPresentation(follow, zoom, mode, firstPerson);
-  }, [state, follow, zoom, mode, firstPerson]);
+    if (follow || flow) setRangeRequest(null);
+  }, [follow, flow]);
+
+  // The aimed statement is an if / while / for / do / { } that Shift+X can unwrap.
+  const aimUnwraps = useMemo(() => {
+    const aim = hud.aim;
+    if (aim === null || !aim.deletable) return false;
+    const source = roomSources.find(src => src.room === aim.room);
+    return source !== undefined && unwrapPlan(source.lines, aim.line - source.startLine + 1) !== null;
+  }, [hud.aim, roomSources]);
+  const aimKey = hud.aim && !follow && !flow && onMutateCode ? `${hud.aim.room}:${hud.aim.line}:${hud.aim.deletable}` : '';
+  useEffect(() => {
+    onAim?.(aimKey === '' ? null : hud.aim);
+    // hud.aim is read through aimKey so a new object with the same aim does not report again.
+  }, [aimKey, onAim]);
 
   useEffect(() => {
-    if (state !== 'ready' || follow || cursorRoom === null) return;
+    if (state !== 'ready') return;
+    scene.current?.setPresentation(follow, zoom, mode, firstPerson, flow, flowStepMs / 1000);
+  }, [state, follow, zoom, mode, firstPerson, flow, flowStepMs]);
+
+  useEffect(() => {
+    if (state !== 'ready' || follow || flow || cursorRoom === null) return;
     if (lastCursor.current?.room === cursorRoom && lastCursor.current?.line === cursorLine) return;
     if (lastLocated.current?.room === cursorRoom && lastLocated.current?.line === cursorLine) {
       lastCursor.current = { room: cursorRoom, line: cursorLine };
@@ -493,7 +552,7 @@ export function ManorPlay({
     }
     lastCursor.current = { room: cursorRoom, line: cursorLine };
     scene.current?.walkToRoom(cursorRoom, cursorLine ?? undefined);
-  }, [state, follow, cursorRoom, cursorLine, rooms]);
+  }, [state, follow, flow, cursorRoom, cursorLine, rooms]);
 
   const adjustView = (yaw: number, pitch: number) => {
     scene.current?.turnCamera(yaw, pitch);
@@ -527,11 +586,11 @@ export function ManorPlay({
       {state === 'loading' && <p className="manor-loading" role="status">{loading}</p>}
       {state === 'error' && (
         <div className="manor-loading" role="alert">
-          The 3D manor could not open.
+          The 3D manor could not open. It needs WebGL; try another browser or turn on hardware
+          acceleration.
           <button type="button" onClick={() => {
             setState('loading'); setAttempt(value => value + 1);
           }}>Try again</button>
-          <button type="button" onClick={onFallback}>Open call map</button>
         </div>
       )}
       {state === 'ready' && (
@@ -546,7 +605,7 @@ export function ManorPlay({
               setPreview(mode); scene.current?.previewCharacter(mode);
             }} />}
           {loading && <small className="manor-load-note" role="status">{loading}</small>}
-          {progress && <section className="manor-stack" aria-label="Call stack and camera">
+          {progress && !flow && <section className="manor-stack" aria-label="Call stack and camera">
             <div className="manor-view-status"
               title={`Viewing ${hud.viewedRoom ?? (hud.where || 'the manor')}${runningRoom ? `; execution in ${runningRoom}()` : ''}`}>
               <strong>{follow ? hud.lookingAround ? 'Looking around' : 'Following execution' : 'Free exploration'}</strong>
@@ -584,7 +643,7 @@ export function ManorPlay({
           {progress && <section ref={actionDock} className="manor-action" aria-label="Current action" data-phase={hud.phase}
             data-event={shownExecution?.kind ?? (shownSnapshot.status === 'error' ? 'fault' : undefined)} tabIndex={0}>
             <div className="manor-action-meta" aria-live="polite">
-              <span>{shownSnapshot.step === 0 ? 'Ready to debug' : shownExecution?.title ??
+              <span>{shownSnapshot.step === 0 ? (flow ? 'Ready to play' : 'Ready to debug') : shownExecution?.title ??
                 (shownSnapshot.status === 'error' ? 'Stopped on error' : shownSnapshot.status === 'terminated' ? 'Program finished' : 'Current event')}</span>
               <span>Showing step {shownSnapshot.step}{progress.total === null ? '' : ' / ' + progress.total}</span>
               {shownSnapshot !== snapshot && <span>Selected step {snapshot.step}</span>}
@@ -594,7 +653,7 @@ export function ManorPlay({
               {presentationBusy && <span>Scene: {hud.paused ? 'Paused' : hud.phase === 'travel' ? 'Moving' : 'Applying step'}</span>}
             </div>
             <div className="manor-action-content">
-              {shownSnapshot.step === 0 ? <span>Step in enters calls; Step over runs the next statement. Manual steps are immediate.</span> : <>
+              {shownSnapshot.step === 0 ? <span>{flow ? 'The flow is starting.' : 'Step in enters calls; Step over runs the next statement. Manual steps are immediate.'}</span> : <>
                 <div className="manor-code-row">
                   <span>{shownExecution ? 'Last event' : 'Recorded state'}</span>
                   {shownExecution ? <>
@@ -613,11 +672,11 @@ export function ManorPlay({
                       <b>{change.name}</b> {change.before !== undefined ? change.before + ' → ' : ''}{change.after}
                     </span>
                   ))}
-                  {shownExecution.changes.length > (compact ? 1 : 3) && <button type="button"
+                  {!flow && shownExecution.changes.length > (compact ? 1 : 3) && <button type="button"
                     onClick={() => openInspection()}>All {shownExecution.changes.length} changes</button>}
                 </div>}
               </>}
-              {safeNext ? <div className="manor-code-row manor-next-line">
+              {!flow && (safeNext ? <div className="manor-code-row manor-next-line">
                 <span>Next to execute</span>
                 <button className="manor-action-source" type="button"
                   onClick={() => onSource(safeNext.room, safeNext.line, safeNext.file)}
@@ -630,18 +689,18 @@ export function ManorPlay({
                   : shownSnapshot.status === 'error' ? 'Rewind or open the failing line.'
                   : shownSnapshot.status === 'terminated' ? 'Rewind to review the trace.'
                   : stepBlockedReason ?? (!canAnimate ? 'Execution is unavailable.' : 'Next instruction location is unavailable.')}
-              </span>}
-              <button ref={inspectionButton} type="button" className="manor-values-toggle"
+              </span>)}
+              {!flow && <button ref={inspectionButton} type="button" className="manor-values-toggle"
                 aria-label="Inspect values" aria-expanded={details} aria-controls="manor-inspection"
-                onClick={() => details ? closeInspection() : openInspection()}>Inspect values{hud.overflow && ` · ${hud.overflow}`}</button>
+                onClick={() => details ? closeInspection() : openInspection()}>Inspect values{hud.overflow && ` · ${hud.overflow}`}</button>}
             </div>
             {hazard && <div className="manor-action-error" role="alert">
               <strong>{hazard.title}</strong><span>{hazard.detail}</span>
-              <button type="button" onClick={progress.onBack}>Rewind before fault</button>
+              {!flow && <button type="button" onClick={progress.onBack}>Rewind before fault</button>}
               <button type="button" onClick={() => onSource(runningRoom ?? 'main', shownSnapshot.error?.line,
                 shownSnapshot.error?.file ?? shownSnapshot.file)}>Open failing line</button>
             </div>}
-            <div className="manor-transport" aria-label="Trace playback">
+            {!flow && <div className="manor-transport" aria-label="Trace playback">
               <button type="button" disabled={!progress.canStepBack} onClick={progress.onBack}>Back one step</button>
               <button className="manor-next-step" type="button" disabled={!canAnimate}
                 onClick={() => { focusExecution(); progress.onStepIn(); }}>Step in</button>
@@ -669,14 +728,19 @@ export function ManorPlay({
                   requestAnimationFrame(() => actionDock.current?.focus({ preventScroll: true }));
                 }}>Skip animation</button>
               </>}
-            </div>
+            </div>}
           </section>}
           <div className="manor-heading">
             {!progress && hud.destination && <span className="manor-location">{hud.where}</span>}
-            {progress && details && <ManorInspectionPanel snapshot={shownSnapshot} execution={shownExecution}
+            {progress && !flow && details && <ManorInspectionPanel snapshot={shownSnapshot} execution={shownExecution}
               selection={selectedInspection} source={frameSource(shownSnapshot, selectedInspection.frameIndex)}
               onSelect={target => setInspection({ snapshot: shownSnapshot, target })}
               onClose={closeInspection} onSource={onSource} onEdit={onEdit} />}
+            {!follow && !flow && onMutateCode && !rangeRequest && !mapOpen && hud.aim && (() => {
+              const aim = hud.aim;
+              const source = roomSources.find(src => src.room === aim.room);
+              return source ? <ManorCodeView source={source} line={aim.line} deletable={aim.deletable} /> : null;
+            })()}
             {inspectedStation && (
               <form
                 className="manor-code-peek manor-code-edit"
@@ -699,7 +763,7 @@ export function ManorPlay({
                     host.current?.focus({ preventScroll: true });
                   }}>×</button>
                 </div>
-                {!follow && onMutateCode ? (
+                {!follow && !flow && onMutateCode ? (
                   <>
                     <input
                       type="text"
@@ -741,7 +805,7 @@ export function ManorPlay({
             )}
           </div>
           <div className="manor-tools">
-            {firstPerson && progress && <button type="button" onClick={focusExecution}>Focus execution</button>}
+            {firstPerson && progress && !flow && <button type="button" onClick={focusExecution}>Focus execution</button>}
             <button ref={toolsButton} type="button" aria-expanded={tools} aria-controls="manor-view-tools"
               onClick={() => {
                 setTools(value => !value); setStackOpen(false); setMapOpen(false); setDetails(false); setMinimap(false);
@@ -750,7 +814,7 @@ export function ManorPlay({
               <header><strong>View tools</strong><button type="button" onClick={() => {
                 setTools(false); toolsButton.current?.focus({ preventScroll: true });
               }}>Close</button></header>
-              {progress && <>
+              {progress && !flow && <>
                 <button type="button" aria-expanded={details} aria-label="Show execution details"
                   onClick={() => openInspection(undefined, toolsButton.current)}>Execution details</button>
                 <label className="manor-speed">Playback speed <select aria-label="Playback speed"
@@ -761,7 +825,7 @@ export function ManorPlay({
                   {PLAYBACK_RATES.map(rate => <option key={rate} value={rate}>{rate}×</option>)}
                 </select></label>
               </>}
-              <button ref={wardrobeButton} type="button" aria-haspopup="dialog" onClick={() => {
+              {!flow && <><button ref={wardrobeButton} type="button" aria-haspopup="dialog" onClick={() => {
                 if (animating) onToggleAnimation();
                 onDismissEdit(); setMapOpen(false); setMinimap(false); setDetails(false);
                 setActiveSnippet(null); setInspectedStation(null);
@@ -772,15 +836,15 @@ export function ManorPlay({
                 scene.current?.setPaused(true); onExplore();
                 setMapOpen(false); setMinimap(false); setDetails(false); setTools(false);
                 onEdit(hud.viewedRoom ?? hud.room ?? runningRoom ?? rooms[0] ?? 'main');
-              }}>Edit room</button>
+              }}>Edit room</button></>}
               <button type="button" aria-expanded={mapOpen} aria-controls="manor-floor-plan" onClick={() => {
                 onDismissEdit(); setMapOpen(value => !value); setDetails(false); setMinimap(false); setTools(false);
               }}>Floor plan</button>
               <button type="button" aria-pressed={minimap} onClick={() => {
                 onDismissEdit(); setMinimap(value => !value); setMapOpen(false); setDetails(false); setTools(false);
               }}>Minimap</button>
-              <button type="button" aria-pressed={follow} onClick={() => follow ? onExplore() : focusExecution()}>
-                Follow execution</button>
+              {!flow && <button type="button" aria-pressed={follow} onClick={() => follow ? onExplore() : focusExecution()}>
+                Follow execution</button>}
               <button type="button" onClick={() => {
                 scene.current?.goToGraveyard(); setTools(false);
               }}>Graveyard{hud.heaps ? ' · ' + hud.heaps : ''}</button>
@@ -801,16 +865,35 @@ export function ManorPlay({
             onRoom={name => scene.current?.goTo(name)}
             onGraveyard={() => scene.current?.goToGraveyard()}
             onClose={() => { setMinimap(false); toolsButton.current?.focus({ preventScroll: true }); }} />}
-          {!wardrobe && !follow && hud.room && onMutateCode && !mapOpen && !details && !tools && !stackOpen && !minimap && (
+          {!wardrobe && !follow && !flow && hud.room && onMutateCode && !mapOpen && !details && !tools && !stackOpen && !minimap && (
             <>
-              {activeSnippet && (
+              {rangeRequest && (
+                <ManorRangePicker
+                  key={`${rangeRequest.room}:${rangeRequest.afterLine}:${rangeRequest.headers.join('|')}`}
+                  request={rangeRequest}
+                  onConfirm={block => {
+                    scene.current?.summonBlock(block, { room: rangeRequest.room, line: rangeRequest.afterLine });
+                    setRangeRequest(null);
+                    focusManor();
+                  }}
+                  onCancel={() => {
+                    setRangeRequest(null);
+                    focusManor();
+                  }}
+                />
+              )}
+              {activeSnippet && !rangeRequest && (
                 <form
                   className="manor-composer"
                   onSubmit={event => {
                     event.preventDefault();
-                    if (composed.lines.length > 0) scene.current?.summonLines(composed.lines, composed.wrap);
+                    if (composedBlock) {
+                      openRange(composedBlock.headers, composedBlock.labels, '}');
+                      return;
+                    }
+                    if (composed.lines.length > 0) scene.current?.summonLines(composed.lines);
                     setActiveSnippet(null);
-                    host.current?.focus({ preventScroll: true });
+                    focusManor();
                   }}
                   onKeyDown={event => {
                     if (event.key === 'Escape') {
@@ -852,18 +935,6 @@ export function ManorPlay({
                         <span>if (</span>
                         <input autoFocus value={cCond} onChange={e => setCCond(e.target.value)} placeholder="condition" aria-label="Condition" />
                         <span>)</span>
-                        <label className="manor-composer-check" title="Number of following statements to wrap inside this if block">
-                          Wrap
-                          <input
-                            type="number"
-                            min={0}
-                            max={12}
-                            value={cWrap}
-                            onChange={e => setCWrap(Math.max(0, Math.min(12, Number(e.target.value) || 0)))}
-                            className="manor-composer-num"
-                            aria-label="Statements to wrap"
-                          />
-                        </label>
                         <button
                           type="button"
                           className="manor-composer-add"
@@ -905,18 +976,6 @@ export function ManorPlay({
                             <span>)</span>
                           </>
                         )}
-                        <label className="manor-composer-check" title="Number of following statements to wrap inside this loop">
-                          Wrap
-                          <input
-                            type="number"
-                            min={0}
-                            max={12}
-                            value={cWrap}
-                            onChange={e => setCWrap(Math.max(0, Math.min(12, Number(e.target.value) || 0)))}
-                            className="manor-composer-num"
-                            aria-label="Statements to wrap"
-                          />
-                        </label>
                       </>
                     )}
                     {activeSnippet === 'call' && (
@@ -948,13 +1007,15 @@ export function ManorPlay({
                   <div className="manor-composer-foot">
                     <code>{composed.lines.join(' ')}</code>
                     <div className="manor-composer-btns">
-                      <button type="submit" className="manor-code-save">Place</button>
+                      <button type="submit" className="manor-code-save">
+                        {composedBlock ? 'Choose range' : 'Place'}
+                      </button>
                       <button type="button" onClick={() => { setActiveSnippet(null); host.current?.focus({ preventScroll: true }); }}>Cancel</button>
                     </div>
                   </div>
                 </form>
               )}
-              <div className="manor-hotbar" role="toolbar" aria-label="Code spell hotbar">
+              {!rangeRequest && <div className="manor-hotbar" role="toolbar" aria-label="Code spell hotbar">
                 {CODE_SNIPPETS.map(spec => (
                   <button
                     key={spec.id}
@@ -972,15 +1033,29 @@ export function ManorPlay({
                 <button
                   type="button"
                   className="manor-hotbar-attack"
-                  title="Delete the targeted statement (Delete / Backspace)"
+                  title="Delete the targeted statement (X)"
                   onClick={() => {
                     scene.current?.attackTarget();
                     host.current?.focus({ preventScroll: true });
                   }}
                 >
-                  <kbd>Del</kbd>
+                  <kbd>X</kbd>
                   <strong>⚔</strong>
                   <span>Delete</span>
+                </button>
+                <button
+                  type="button"
+                  className="manor-hotbar-attack manor-hotbar-unwrap"
+                  title="Remove only the if / while / for of the targeted block and keep its body (Shift+X)"
+                  disabled={!aimUnwraps}
+                  onClick={() => {
+                    scene.current?.attackTarget(true);
+                    host.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  <kbd>⇧X</kbd>
+                  <strong>{'{·}'}</strong>
+                  <span>Unwrap</span>
                 </button>
                 <button
                   type="button"
@@ -1010,7 +1085,7 @@ export function ManorPlay({
                   <strong>↷</strong>
                   <span>Redo</span>
                 </button>
-              </div>
+              </div>}
             </>
           )}
           {mapOpen && (

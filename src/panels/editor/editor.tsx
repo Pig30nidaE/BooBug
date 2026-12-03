@@ -18,6 +18,9 @@ import type { LineEdit } from '../../state/breakpoints.ts';
 import { variableAtColumn } from '../../state/changed-lines.ts';
 import { breakpointGutter, setBreakpoints } from './decorations/breakpoint-gutter.ts';
 import { changedLinesExtension, setChangedLines } from './decorations/changed-lines.ts';
+import { type ManorAim, manorAimExtension, setManorAim } from './decorations/manor-aim.ts';
+
+export type { ManorAim };
 import { diagnosticsExtension, setDiagnostics } from './decorations/diagnostics-field.ts';
 import { executedLinesExtension, setNotExecuted } from './decorations/executed-lines.ts';
 import { setValueView, type ValueView, valueWidgetsExtension } from './decorations/value-widgets.ts';
@@ -186,6 +189,8 @@ export interface EditorProps {
   jumpTo?: { line: number; request: number } | null;
   // Passive scroll/cursor sync when walking in the 3D manor: moves without stealing focus.
   followLine?: { line: number; request: number } | null;
+  // The line the manor explorer aims at while editing, and what X would delete.
+  manorAim?: ManorAim | null;
   onCursor?: (line: number, selection: SelectionTarget | null) => void;
   onStatus?: (status: EditorStatus) => void;
   onToggleBreakpoint: (line: number) => void;
@@ -238,6 +243,7 @@ export function Editor(props: EditorProps) {
       diagnosticsExtension,
       executedLinesExtension,
       changedLinesExtension,
+      manorAimExtension,
       valueWidgetsExtension,
       CRYPT_THEME,
       lock.of(lockFor(false)),
@@ -336,6 +342,16 @@ export function Editor(props: EditorProps) {
   useEffect(() => {
     view.current?.dispatch({ effects: setBreakpoints.of(breakpoints) });
   }, [fileId, breakpoints]);
+  const manorAim = props.manorAim ?? null;
+  useEffect(() => {
+    const current = view.current;
+    if (current === null) return;
+    current.dispatch({ effects: setManorAim.of(manorAim) });
+    if (manorAim !== null && manorAim.line <= current.state.doc.lines) {
+      const pos = current.state.doc.line(manorAim.line).from;
+      current.dispatch({ effects: EditorView.scrollIntoView(pos, { y: 'nearest' }) });
+    }
+  }, [fileId, manorAim]);
 
   useEffect(() => {
     view.current?.dispatch({ effects: setValueView.of(values) });

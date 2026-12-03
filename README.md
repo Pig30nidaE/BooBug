@@ -23,7 +23,7 @@ A game that moves through code. First language: **C**.
 ```mermaid
 flowchart LR
   ED[panels/<br/>CodeMirror 6 editor<br/>console · notebook · timeline] <-- read · request --> ST[(state/<br/>shared state<br/>source · run history · selection)]
-  GM[game/<br/>Phaser 4 map] <-- read · request --> ST
+  GM[game/<br/>Three.js 3D manor] <-- read · request --> ST
   ST -- parse · run one step --> IN[interp/<br/>TS C interpreter]
   IN -- state per step --> ST
   ST -- run request · live commands --> BR[server/bridge/<br/>clang + lldb-dap]
@@ -68,7 +68,7 @@ Try **manor-asset-tour.c** or **readable-flow.c** to see calls and memory events
 
 The garden stairs lead to the heap graveyard. Inspect a grave to find its
 allocation line, size and state. Rewind restores the graves at the selected
-step. The 2.5D call map only appears as a fallback when the 3D manor cannot start (no WebGL).
+step.
 
 ## What you learn
 
@@ -89,7 +89,7 @@ See bugs such as memory leaks, and fix them inside the game.
 | Bridge | Vite dev server plugin. Compiles with `clang -g -O0`, runs line by line under `lldb-dap` and records frames, variables, `malloc`/`free` and output. Also opens live LLDB sessions | `server/bridge/` |
 | Shared state | Holds the source, run history, selected step, breakpoints and output. Does rewind and resume. The game attaches here. Turns bridge recordings into the same session format (`native/`) | `src/state/` |
 | Panels | Editor (CodeMirror 6), toolbar, inspector (notebook), timeline, console (planned), help (planned) | `src/panels/` |
-| Game | 2.5D map with rooms, inhabitant, graves and ghosts | `src/game/` |
+| Game | 3D manor with rooms, inhabitant, graves and ghosts | `src/game/` |
 | Examples | C example files | `examples/` |
 | Sprites | Manor atlas, audio and 3D models | `public/assets/` |
 
@@ -106,14 +106,14 @@ See bugs such as memory leaks, and fix them inside the game.
 2. **Patches and runtime actions are separate.** Changing code and changing only the current state take different paths.
 3. **Snapshot-based rewind.** The interpreter saves the state at every step. Rewind only reads saved state and never re-runs. After an edit, history is kept up to the changed statement and the run continues.
 4. **Stable IDs.** The same function or statement keeps its ID across edits so the view does not flicker. Line numbers are used today; an edit that shifts lines restarts the run. Stable IDs are planned.
-5. **The interpreter and state know nothing about the screen.** `interp/` and `state/` are tested in Node without React, Phaser, CodeMirror or the DOM (A1).
+5. **The interpreter and state know nothing about the screen.** `interp/` and `state/` are tested in Node without React, Three.js, CodeMirror or the DOM (A1).
 
 ## Tech stack
 
 | Area | Choice | Notes |
 |---|---|---|
 | App | React 19 + Vite 8 in the browser | Repository root. `pnpm build` produces static files in `dist/` |
-| Game | Three.js 0.187.0 and Phaser 4.2.1 | 3D manor and 2.5D call map. See [asset licenses](THIRD_PARTY_LICENSES.md) |
+| Game | Three.js 0.187.0 | 3D manor. See [asset licenses](THIRD_PARTY_LICENSES.md) |
 | Editor | CodeMirror 6 (`@codemirror/lang-cpp`) | `src/panels/editor/`. Syntax colors, line numbers, current-line highlight |
 | Execution | Hand-written TypeScript C interpreter (recursive-descent parser, explicit call stack) | `src/interp/`. Frozen state per step |
 | Real C execution | clang + `lldb-dap` (Debug Adapter Protocol) | `server/bridge/`. Dev server only. Serves only same-origin requests with the `X-BooBug` header. Records up to 3,000 steps |
@@ -134,7 +134,6 @@ One package at the repository root, no monorepo. Folder boundaries are enforced 
 | TypeScript | 7.0.2 |
 | Vite | 8.3.8 (`@vitejs/plugin-react` 6.3.0) |
 | React / react-dom | 19.3.1 |
-| Phaser | 4.2.1 |
 | CodeMirror | `codemirror` 6.0.2, `@codemirror/view` 6.43.15, `@codemirror/state` 6.7.6, `@codemirror/language` 6.13.1, `@codemirror/lang-cpp` 6.0.3 |
 | fast-check | 4.11.0 |
 | Biome | 2.6.8 |

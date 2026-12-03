@@ -187,6 +187,8 @@ export function applyNativeResult(
   entry: WorkspaceFile,
   result: NativeRunResult,
   sources: readonly RecordedSource[],
+  // A good recording starts a debug session, or a flow (flow mode).
+  startMode: 'debug' | 'flow' = 'debug',
 ): WorkspaceState {
   const text = entry.text;
   const filesByPath = new Map<string, string>();
@@ -238,17 +240,18 @@ export function applyNativeResult(
       breakpoints: previous?.breakpoints ?? new Set<number>(),
       cursor: previous?.cursor ?? { line: 1, selection: null }, output: previous?.output ?? [],
     });
-    return { ...state, native, mode: 'debug', debugView: 'play', debugFileId: entry.id,
-      sourceError: null, parked,
+    return { ...state, native, mode: startMode, debugView: 'play', debugFileId: entry.id,
+      sourceError: null, parked, flowResume: null,
       openTabs: state.openTabs.includes(entry.id) ? state.openTabs : [...state.openTabs, entry.id],
     };
   }
   return {
     ...state,
     native,
-    mode: 'debug',
+    mode: startMode,
     debugView: 'play',
     debugFileId: entry.id,
+    flowResume: null,
     session,
     sourceError: null,
   };

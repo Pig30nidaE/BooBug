@@ -359,7 +359,11 @@ async function trace(
       program: binary, cwd: work, args: [...args], env: { BOOBUG_HEAP: heapFile },
       stopOnEntry: false,
       stdio: [stdinFile, null, null],
-      initCommands: ['settings set target.process.thread.step-avoid-regexp ^(bb_|__)'],
+      // This lldb-dap ignores `stdio`; target.input-path gives the program its stdin.
+      initCommands: [
+        'settings set target.process.thread.step-avoid-regexp ^(bb_|__)',
+        `settings set target.input-path "${stdinFile}"`,
+      ],
     });
     await initialized;
     await dap.request('setFunctionBreakpoints', { breakpoints: [{ name: 'main' }] });

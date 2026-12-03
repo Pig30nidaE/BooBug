@@ -1,0 +1,36 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "3.1 파일 모델, 예제, 새 파일, 파일 닫기": [
+      {
+        "executionId": "91af5033-bb2a-41a5-8540-453af4ea15d0",
+        "chatSessionId": "sess_8be08a8e-6afc-4723-a2e7-67aaeeaee47d",
+        "timestamp": 1795592692523
+      },
+      {
+        "executionId": "91af5033-bb2a-41a5-8540-453af4ea15d0",
+        "chatSessionId": "sess_8be08a8e-6afc-4723-a2e7-67aaeeaee47d",
+        "timestamp": 1795592980642
+      }
+    ],
+    "3.3 IndexedDB 저장과 복원 (자동 저장 500 ms)": [
+      {
+        "executionId": "91af5033-bb2a-41a5-8540-453af4ea15d0",
+        "chatSessionId": "sess_8be08a8e-6afc-4723-a2e7-67aaeeaee47d",
+        "timestamp": 1795592980684
+      },
+      {
+        "executionId": "91af5033-bb2a-41a5-8540-453af4ea15d0",
+        "chatSessionId": "sess_8be08a8e-6afc-4723-a2e7-67aaeeaee47d",
+        "timestamp": 1795593280918
+      }
+    ],
+    "3.5 탐색기 패널": [
+      {
+        "executionId": "91af5033-bb2a-41a5-8540-453af4ea15d0",
+        "chatSessionId": "sess_8be08a8e-6afc-4723-a2e7-67aaeeaee47d",
+        "timestamp": 1795593280962
+      }
+    ]
+  }
+}
