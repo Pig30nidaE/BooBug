@@ -19,7 +19,6 @@
     "@codemirror/view": "6.43.15",
     "@lezer/highlight": "1.2.5",
     "codemirror": "6.0.2",
-    "phaser": "4.2.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "three": "0.187.0"

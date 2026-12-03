@@ -17,7 +17,7 @@ function importsOf(path: string): string[] {
   return [...text.matchAll(/(?:from|import)\s*\(?\s*'([^']+)'/g)].map((m) => m[1]);
 }
 
-const UI_PACKAGE = /^(react|react-dom|phaser|codemirror|@codemirror\/)/;
+const UI_PACKAGE = /^(react|react-dom|three|codemirror|@codemirror\/)/;
 
 test('A1: interp/ and state/ import no UI packages or DOM', () => {
   for (const file of [...sourceFiles('interp'), ...sourceFiles('state')]) {
@@ -40,12 +40,14 @@ test('A2: game/ and panels/ do not import each other', () => {
   }
 });
 
-test('A3: phaser only in game/, @codemirror and codemirror only in panels/editor/', () => {
+test('A3: three only in game/, @codemirror and codemirror only in panels/editor/', () => {
   const all = ['interp', 'state', 'panels', 'game'].flatMap(sourceFiles);
   assert.ok(all.length > 10);
   for (const file of all) {
     for (const spec of importsOf(file)) {
-      if (spec === 'phaser') assert.ok(file.startsWith('game/'), `${file} imports phaser`);
+      if (spec === 'three' || spec.startsWith('three/')) {
+        assert.ok(file.startsWith('game/'), `${file} imports ${spec}`);
+      }
       if (/^(codemirror|@codemirror\/)/.test(spec)) {
         assert.ok(file.startsWith('panels/editor/'), `${file} imports ${spec}`);
       }

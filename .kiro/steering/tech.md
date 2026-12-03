@@ -15,7 +15,6 @@ inclusion: always
 | TypeScript | 7.0.2 (strict) |
 | Vite | 8.3.8 (`@vitejs/plugin-react` 6.3.0) |
 | React / react-dom | 19.3.1 |
-| Phaser | 4.2.1 |
 | Three.js | `three` 0.187.0, `@types/three` 0.187.0 (3D 저택) |
 | CodeMirror | `codemirror` 6.0.2, `@codemirror/view` 6.43.15, `@codemirror/state` 6.7.6, `@codemirror/language` 6.13.1, `@codemirror/lang-cpp` 6.0.3, `@lezer/highlight` 1.2.5 |
 | fast-check | 4.11.0 (속성 테스트) |

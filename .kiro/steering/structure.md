@@ -13,7 +13,7 @@ workspace-tools 작업 1에서 이 구조로 나눴다. `shell/`, `platform/`, `
 ```
 package.json, pnpm-lock.yaml, tsconfig.json, vite.config.ts, index.html
 examples/        interp/(해석기로 도는 예제와 기대 결과)
-public/assets/   Pixelbolt 아틀라스, haunted-manor/, manor-3d/ 에셋
+public/assets/   manor-3d/ 에셋 (모델, 동작, audio/)
 scripts/         examples-regression.ts, e2e.sh, prepare-manor-assets.py
 server/bridge/   Vite dev 서버 플러그인: clang + lldb-dap 실행·녹화, live LLDB 세션 (Node)
 src/
@@ -21,7 +21,7 @@ src/
   state/         공통 상태: 소스, 실행 기록, 선택, 브레이크포인트, 출력, 파일(files/),
                  native/(브리지 결과를 Session으로), game-api.ts(게임 연결 지점)
   panels/        editor/(CodeMirror), explorer, console, notebook, timeline, toolbar, help (React)
-  game/          Phaser 2.5D 호출 맵(map-*), Three.js 3D 저택(manor-*), house-layout
+  game/          Three.js 3D 저택(manor-*), 흐름 방, 코드 패치
   shell/         상단 바, 왼쪽 아이콘 바, 크기 조절, 레이아웃 저장 (React)
   platform/      브라우저 디스크 접근(File System Access), 브리지 클라이언트. DOM은 여기서만
   test-support/  테스트 도우미
@@ -34,9 +34,9 @@ src/
 
 ## 주요 경계 규칙
 
-- `interp/`와 `state/`는 `react`, `phaser`, `@codemirror/*`, DOM을 import하지 않는다 (A1)
+- `interp/`와 `state/`는 `react`, `three`, `@codemirror/*`, DOM을 import하지 않는다 (A1)
 - `game/`과 `panels/`는 서로 import하지 않는다. 둘 다 `state/`로만 읽고 바꾼다 (A2)
-- `phaser`는 `game/`에서만, `@codemirror/*`는 `panels/editor/`에서만 import한다 (A3). `three`도 지금은 `game/`에서만 쓰지만 A3에 적혀 있지는 않다
+- `three`는 `game/`에서만, `@codemirror/*`는 `panels/editor/`에서만 import한다 (A3)
 - 두 폴더 이상이 쓰는 타입은 `state/`와 `interp/types.ts`에만 둔다 (A4)
 
 ## Spec
