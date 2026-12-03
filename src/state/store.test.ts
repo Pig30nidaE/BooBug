@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { EXAMPLE_SOURCE } from '../example-program.ts';
+import { createController } from './session.ts';
 import { createSessionActions, openFile } from './session-actions.ts';
 import { createStore, initialWorkspace } from './store.ts';
 
@@ -9,8 +10,18 @@ function fresh() {
   return { store, actions: createSessionActions(store) };
 }
 
+// A recorded run to step through. The app gets these from clang + lldb-dap; tests build one with
+// the controller so they need no toolchain.
+function running() {
+  const t = fresh();
+  const made = createController().createSession(EXAMPLE_SOURCE);
+  if (!made.ok) throw new Error(made.error.message);
+  t.actions.replaceSession(made.value);
+  return t;
+}
+
 test('subscribe fires on change and stops after unsubscribe', () => {
-  const { store, actions } = fresh();
+  const { store, actions } = running();
   let calls = 0;
   const stop = store.subscribe(() => {
     calls += 1;
@@ -38,29 +49,21 @@ test('editOpenFile with the same text does not notify', () => {
   assert.equal(file?.savedText, EXAMPLE_SOURCE);
 });
 
-test('runToEnd, select and resumeWithEdits go through the controller', () => {
-  const { store, actions } = fresh();
+test('runToEnd and select move through the run', () => {
+  const { store, actions } = running();
   actions.runToEnd();
   assert.equal(store.getState().session?.log.length, 31);
   actions.select(5);
   assert.equal(store.getState().session?.selected, 5);
-  actions.editOpenFile(EXAMPLE_SOURCE.replace('sum = sum + sq;', 'sum = sum + sq + 1;'));
-  actions.resumeWithEdits();
-  assert.equal(
-    store.getState().session?.notice,
-    'Kept 10 snapshots, dropped 21 (first changed line 13).',
-  );
 });
 
-test('a parse error on reset is kept as sourceError and the session stays', () => {
-  const { store, actions } = fresh();
+test('without clang + lldb-dap, Reset and Resume with edits run nothing and report no C errors', () => {
+  const { store, actions } = running();
   const before = store.getState().session;
   actions.editOpenFile(EXAMPLE_SOURCE.replace('sum = sum + sq;', 'sum = sum +;'));
   actions.reset();
-  assert.deepEqual(store.getState().sourceError, {
-    line: 13,
-    message: 'Expected an expression but found ";"',
-  });
+  actions.resumeWithEdits();
+  assert.equal(store.getState().sourceError, null);
   assert.equal(store.getState().session, before);
 });
 
@@ -107,8 +110,10 @@ test('startDebug, toggleDebugView, editing in debug, and stopDebug manage app-wi
   const { store, actions } = fresh();
   assert.equal(store.getState().mode, 'edit');
   assert.equal(store.getState().debugFileId, null);
-
-  actions.startDebug();
+  // The app enters debug mode when live LLDB hands over its first steps.
+  const made = createController().createSession(EXAMPLE_SOURCE);
+  if (!made.ok) throw new Error(made.error.message);
+  actions.replaceSession(made.value);
   assert.equal(store.getState().mode, 'debug');
   assert.equal(store.getState().debugView, 'play');
   assert.equal(store.getState().debugFileId, store.getState().openFileId);
@@ -133,7 +138,7 @@ test('startDebug, toggleDebugView, editing in debug, and stopDebug manage app-wi
 });
 
 test('stepIn enters calls, stepOver returns to start depth, stepOut returns to caller', () => {
-  const { store, actions } = fresh();
+  const { store, actions } = running();
   // Step 0 is `int total = fill(3);` in main (depth 1).
   actions.stepIn();
   const s1 = store.getState().session!;
@@ -147,10 +152,39 @@ test('stepIn enters calls, stepOver returns to start depth, stepOut returns to c
   assert.equal(s2.log[s2.selected].frames.length, 1);
 
   // From step 0, stepOver executes fill(3) as a single step and stays in main.
-  actions.reset();
+  actions.select(0);
   actions.stepOver();
   const s3 = store.getState().session!;
   assert.equal(s3.log[s3.selected].frames.at(-1)?.fn, 'main');
   assert.equal(s3.log[s3.selected].frames.length, 1);
   assert.ok(s3.selected > 1);
+});
+
+const REAL_C = 'int main(int argc, char **argv) {\n  if (!argv[0]) return 1;\n  return 0;\n}\n';
+
+test('C never goes through the built-in interpreter: no session or C error until a real run', () => {
+  const { store, actions } = fresh();
+  assert.equal(store.getState().session, null, 'startup');
+  actions.editOpenFile(REAL_C);
+  actions.startDebug();
+  assert.equal(store.getState().sourceError, null, 'Start Debug');
+  assert.equal(store.getState().session, null);
+  assert.equal(store.getState().mode, 'edit');
+  actions.reset();
+  actions.resumeWithEdits();
+  assert.equal(store.getState().sourceError, null, 'Reset and Resume');
+});
+
+test('without clang + lldb-dap, Start Debug says what is needed', () => {
+  const { store, actions } = fresh();
+  actions.startDebug();
+  assert.match(store.getState().output.at(-1) ?? '', /clang \+ lldb-dap/);
+});
+
+test('with the bridge connected, Start Debug leaves the start to live LLDB', () => {
+  const { store, actions } = fresh();
+  actions.setNativeAvailable(true);
+  actions.startDebug();
+  assert.deepEqual(store.getState().output, []);
+  assert.equal(store.getState().session, null);
 });

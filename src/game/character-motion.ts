@@ -3,13 +3,16 @@ import type { AnimationAction, AnimationClip, Object3D } from 'three';
 import { GAITS } from './manor-locomotion.ts';
 
 export type CharacterMotionName = 'idle' | 'walk' | 'run' | 'resident' | 'residentWalk' |
-  'interact' | 'inscribe' | 'gather' | 'dispel' | 'signal' | 'flinch';
+  'interact' | 'inscribe' | 'gather' | 'dispel' | 'signal' | 'flinch' |
+  'openChest' | 'knockback' | 'toss' | 'affirm' | 'refuse' | 'wait';
 
 const CLIP_NAMES: Record<CharacterMotionName, string> = {
   idle: 'Idle_Loop', walk: 'Walk_Loop', run: 'Jog_Fwd_Loop',
   resident: 'Idle_Lantern_Loop', residentWalk: 'Walk_Carry_Loop',
   interact: 'Interact', inscribe: 'Spell_Simple_Shoot', gather: 'PickUp_Table',
   dispel: 'Spell_Simple_Exit', signal: 'Idle_Rail_Call', flinch: 'Hit_Chest',
+  openChest: 'Chest_Open', knockback: 'Hit_Knockback', toss: 'OverhandThrow',
+  affirm: 'Yes', refuse: 'Idle_No_Loop', wait: 'Idle_FoldArms_Loop',
 };
 const FADE_SECONDS = 0.14;
 const CLIP_REPLACEMENT_SECONDS = 0.18;

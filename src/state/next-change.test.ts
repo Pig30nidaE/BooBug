@@ -117,7 +117,10 @@ test('next change stops when a native variable is no longer observed', () => {
 });
 
 test('interpreter next change preserves every snapshot and stops at semantic events', () => {
-  const store = createStore(initialWorkspace([{ name: 'main.c', text: SOURCE }]));
+  const initial = initialWorkspace([{ name: 'main.c', text: SOURCE }]);
+  const created = createController().createSession(SOURCE);
+  assert.ok(created.ok);
+  const store = createStore({ ...initial, session: created.value });
   const actions = createSessionActions(store);
   let notifications = 0;
   store.subscribe(() => notifications++);
@@ -165,7 +168,10 @@ test('interpreter history navigation reuses snapshots and honors breakpoints', (
 
 test('interpreter next change stops at a real runtime error', () => {
   const source = 'int main() {\n  int n = 3;\n  n = n / 0;\n  return n;\n}\n';
-  const store = createStore(initialWorkspace([{ name: 'fault.c', text: source }]));
+  const initial = initialWorkspace([{ name: 'fault.c', text: source }]);
+  const created = createController().createSession(source);
+  assert.ok(created.ok);
+  const store = createStore({ ...initial, session: created.value });
   const actions = createSessionActions(store);
   actions.nextChange();
   actions.nextChange();

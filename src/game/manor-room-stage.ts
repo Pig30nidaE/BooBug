@@ -113,6 +113,8 @@ export class ManorRoomStage {
     ]);
     const shown = selection.values;
     const blocks = selection.blocks;
+    const plan = room.plan;
+    const currentLine = beat?.line ?? snapshot.line ?? frame?.line ?? null;
     if (selection.hiddenValues > 0 || selection.hiddenBlocks > 0) {
       const text = [selection.hiddenValues ? '+' + selection.hiddenValues + ' values' : '',
         selection.hiddenBlocks ? '+' + selection.hiddenBlocks + ' blocks' : ''
@@ -127,7 +129,17 @@ export class ManorRoomStage {
       const name = selection.name;
       const value = values[name];
       const card = this.cards[i];
-      card.group.position.set(i % 2 ? 1.65 : -1.65, 1.08, -7.2 - Math.floor(i / 2) * 1.55);
+      const matching = plan?.stations.filter(s => s.varName === name) ?? [];
+      const station = currentLine !== null
+        ? matching.findLast(s => s.line <= currentLine) ?? matching[0]
+        : matching[0];
+      if (station) {
+        card.group.position.set(station.prop.x, 0.08, station.prop.z);
+      } else if (plan) {
+        card.group.position.set(i % 2 ? 1.45 : -1.45, 0.08, -2.8 - Math.floor(i / 2) * 1.15);
+      } else {
+        card.group.position.set(i % 2 ? 1.65 : -1.65, 1.08, -7.2 - Math.floor(i / 2) * 1.55);
+      }
       const change = changed.find(change => change.name === name || change.name.startsWith(name + '[') || change.name.startsWith(name + '.'));
       card.active = change !== undefined;
       card.selection = selection;
@@ -138,10 +150,16 @@ export class ManorRoomStage {
           : change ? (change.before ?? 'Observed') + ' → ' + change.after
             : 'Recorded · select to inspect', value);
     });
+    const allocStations = plan?.stations.filter(s => s.kind === 'alloc') ?? [];
     blocks.forEach(({ selection, slot: i }) => {
       const block = snapshot.heap.find(item => item.id === selection.blockId)!;
       const card = this.cards[4 + i];
-      card.group.position.set(i ? 2.65 : -2.65, 0.08, -3.7);
+      const allocSt = allocStations.find(s => s.line === block.allocLine) ?? allocStations[i];
+      if (allocSt) {
+        card.group.position.set(allocSt.prop.x, 0.08, allocSt.prop.z);
+      } else {
+        card.group.position.set(i ? 2.65 : -2.65, 0.08, -3.7);
+      }
       card.active = beat?.changes.some(change => change.blockId === block.id) ?? false;
       card.selection = selection;
       const appearance = heapAppearance(block, snapshot.status);

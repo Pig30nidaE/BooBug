@@ -10,3 +10,5 @@
 - [x] 7. Run targeted/full tests, typecheck, build and real browser flows.
 - [x] 8. Record verified outcomes and remaining limits (results.md).
 - [ ] 9. Human comprehension trial (requires actual participants).
+
+- [x] 10. Integrate main live LLDB and flow rooms with the coding loop and full wardrobe.

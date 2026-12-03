@@ -20,21 +20,26 @@ export function buildFirstPersonInterior(layout: Layout) {
     const at = (list: Box[], x: number, bottom: number, z: number, width: number, h: number, depth: number) =>
       box(list, room.x - room.side * x, bottom, hall - room.side * z, width, h, depth);
 
+    const half = room.half;
+    const depth = room.depth;
+    const mid = -2 - depth / 2;
+    const back = -2 - depth;
+    const frontPiece = Math.max(0.2, half - 1.435 + 0.03);
     // The two side walls have different cutaway heights; meet each without a seam.
-    at(masonry, -3.8, 1.12, -5.9, 0.37, height - 1.12, 7.8);
-    at(masonry, 3.8, 0.85, -5.9, 0.37, height - 0.85, 7.8);
-    at(masonry, -2.59, 0.6, -2, 2.32, height - 0.6, 0.37);
-    at(masonry, 2.59, 0.6, -2, 2.32, height - 0.6, 0.37);
+    at(masonry, -half, 1.12, mid, 0.37, height - 1.12, depth);
+    at(masonry, half, 0.85, mid, 0.37, height - 0.85, depth);
+    at(masonry, -1.435 - frontPiece / 2 + 0.03, 0.6, -2, frontPiece, height - 0.6, 0.37);
+    at(masonry, 1.435 + frontPiece / 2 - 0.03, 0.6, -2, frontPiece, height - 0.6, 0.37);
     // Leave the doorway and its existing pointed arch unobstructed.
     at(masonry, 0, 3.4, -2, 2.86, height - 3.4, 0.37);
-    at(masonry, 0, 2.9, -9.8, 7.6, height - 2.9, 0.37);
-    at(masonry, 0, height, -5.9, 7.6, 0.18, 7.8);
-    for (const z of [-3.6, -6.2, -8.8]) {
-      at(timber, 0, 3.48, z, 7.6, 0.27, 0.2);
+    at(masonry, 0, 2.9, back, half * 2, height - 2.9, 0.37);
+    at(masonry, 0, height, mid, half * 2, 0.18, depth);
+    for (let z = -3.6; z > back + 0.5; z -= 2.6) {
+      at(timber, 0, 3.48, z, half * 2, 0.27, 0.2);
     }
     // Uprights frame the work area without intruding into the desk or its approach.
-    for (const x of [-3.62, 3.62]) {
-      at(timber, x, 1.2, -9.55, 0.22, 2.55, 0.22);
+    for (const x of [-half + 0.18, half - 0.18]) {
+      at(timber, x, 1.2, back + 0.25, 0.22, 2.55, 0.22);
     }
   }
 
@@ -48,7 +53,7 @@ export function buildFirstPersonInterior(layout: Layout) {
       // Room fronts, cross-wing passages, and the garden exit must remain open.
       const openings: [number, number][] = layout.rooms
         .filter(room => room.wing === wing.index && room.side === side)
-        .map(room => [room.x - 3.8, room.x + 3.8]);
+        .map(room => [room.x - room.half, room.x + room.half]);
       const hasSpine = side === -1 ? wing.index < layout.wings.length - 1 : wing.index > 0;
       if (hasSpine) {
         for (const x of [layout.west, layout.east]) openings.push([x - HALL_HALF, x + HALL_HALF]);
@@ -115,7 +120,9 @@ export function buildFirstPersonInterior(layout: Layout) {
   for (const room of layout.rooms) {
     for (const back of [false, true]) {
       transform.makeScale(back ? 1.47 : 1, back ? 1.07 : 1, 1);
-      transform.setPosition(room.x, 0, back ? room.bench.z + 2.18 * room.side : room.door.z);
+      transform.setPosition(room.x, 0, back
+        ? layout.wings[room.wing].z + room.side * (2 + room.depth - 0.12)
+        : room.door.z);
       arches.setMatrixAt(archIndex++, transform);
     }
   }

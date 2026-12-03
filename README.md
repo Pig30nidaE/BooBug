@@ -4,21 +4,20 @@ A game that moves through code. First language: **C**.
 
 - Code is the game map. Functions become **rooms**, and the execution point is an **inhabitant**.
 - Stepping through the code moves the inhabitant between rooms. `malloc` and `free` make objects appear and disappear.
-- A **C interpreter** runs in the browser. It saves the state at every step, so you can rewind and resume after an edit.
+- C is compiled by the **clang + LLDB bridge** on the dev server and run line by line under LLDB. The same screens rewind that recording.
 
 > **Requirements**
-> - Development needs Node.js 24 and pnpm (via corepack). The app runs in a current web browser.
-> - The browser C subset needs no native toolchain.
-> - Full C examples on the local development server need clang and lldb-dap. The program is recorded first; the game replays that recording.
-> - The interpreter supports a subset of C. See [Language](#language).
-
+> - Development needs Node.js 24 and pnpm (via corepack). The app is shown in a current web browser.
+> - Running real C needs `clang` and `lldb-dap`. On macOS install the Xcode Command Line Tools (`xcrun -f lldb-dap`). Only macOS has been tested. Linux should work with LLVM on `PATH` but is untested; Windows is not supported. The bridge runs only under `pnpm dev`. Details are in `.kiro/specs/native-bridge/`.
+> - Without clang or lldb-dap, or in the static `pnpm build` output, C does not run. The screens and editor still open.
+> - No Electron.
 ## Editor and game
 
 | Direction | Action | What happens |
 |---|---|---|
 | Editor → Run | Edit code, then **Resume with edits** | The history up to the first changed statement is kept and the new code continues from there. If it cannot continue, it restarts from the beginning |
 | Run → Game | **Step**, **Run to end**, timeline | The editor (next-line highlight), inspector, timeline and map (inhabitant, graves, ghosts) all read the same run history |
-| Game → Editor | Pick a room and confirm a patch | Planned |
+| Game → Editor | In the manor, aim at a statement and insert with hotbar 1–6 (`if` with `else if`/`else`; `if` and `while` can wrap the next N statements) or delete with Delete / Backspace; Ctrl/Cmd+Z undoes | The editor text changes at once. Preview then confirm is planned |
 | Game → Run | An in-map action that changes only the current state | Planned |
 
 ```mermaid
@@ -27,6 +26,8 @@ flowchart LR
   GM[game/<br/>Phaser 4 map] <-- read · request --> ST
   ST -- parse · run one step --> IN[interp/<br/>TS C interpreter]
   IN -- state per step --> ST
+  ST -- run request · live commands --> BR[server/bridge/<br/>clang + lldb-dap]
+  BR -- recording per line --> ST
 ```
 
 ## Exploring the manor
@@ -67,7 +68,7 @@ Try **manor-asset-tour.c** or **readable-flow.c** to see calls and memory events
 
 The garden stairs lead to the heap graveyard. Inspect a grave to find its
 allocation line, size and state. Rewind restores the graves at the selected
-step. Use **Call map** to switch to the 2.5D overview.
+step. The 2.5D call map only appears as a fallback when the 3D manor cannot start (no WebGL).
 
 ## What you learn
 
@@ -85,7 +86,8 @@ See bugs such as memory leaks, and fix them inside the game.
 | Part | Role | Folder |
 |---|---|---|
 | Interpreter | Parses a subset of C and runs one statement at a time. Produces an immutable state per step (call stack, variables, heap) | `src/interp/` |
-| Shared state | Holds the source, run history, selected step, breakpoints and output. Does rewind and resume. The game attaches here | `src/state/` |
+| Bridge | Vite dev server plugin. Compiles with `clang -g -O0`, runs line by line under `lldb-dap` and records frames, variables, `malloc`/`free` and output. Also opens live LLDB sessions | `server/bridge/` |
+| Shared state | Holds the source, run history, selected step, breakpoints and output. Does rewind and resume. The game attaches here. Turns bridge recordings into the same session format (`native/`) | `src/state/` |
 | Panels | Editor (CodeMirror 6), toolbar, inspector (notebook), timeline, console (planned), help (planned) | `src/panels/` |
 | Game | 2.5D map with rooms, inhabitant, graves and ghosts | `src/game/` |
 | Examples | C example files | `examples/` |
@@ -114,9 +116,10 @@ See bugs such as memory leaks, and fix them inside the game.
 | Game | Three.js 0.187.0 and Phaser 4.2.1 | 3D manor and 2.5D call map. See [asset licenses](THIRD_PARTY_LICENSES.md) |
 | Editor | CodeMirror 6 (`@codemirror/lang-cpp`) | `src/panels/editor/`. Syntax colors, line numbers, current-line highlight |
 | Execution | Hand-written TypeScript C interpreter (recursive-descent parser, explicit call stack) | `src/interp/`. Frozen state per step |
+| Real C execution | clang + `lldb-dap` (Debug Adapter Protocol) | `server/bridge/`. Dev server only. Serves only same-origin requests with the `X-BooBug` header. Records up to 3,000 steps |
 | Rewind and resume | Snapshot history | `src/state/`. Up to 10,000 steps |
 | Language | TypeScript 7 strict | `tsconfig.json` |
-| Tests | Node `node:test` + fast-check properties | `src/**/*.test.ts`, `pnpm test` |
+| Tests | Node `node:test` + fast-check properties | `src/**/*.test.ts`, `server/**/*.test.ts`, `pnpm test`. Bridge tests are skipped without clang or lldb-dap |
 | Format/lint | Biome 2.6.8 | `biome.json` not written yet |
 | Package | pnpm 12.23.0 (corepack) | `pnpm-lock.yaml` |
 
@@ -135,10 +138,11 @@ One package at the repository root, no monorepo. Folder boundaries are enforced 
 | CodeMirror | `codemirror` 6.0.2, `@codemirror/view` 6.43.15, `@codemirror/state` 6.7.6, `@codemirror/language` 6.13.1, `@codemirror/lang-cpp` 6.0.3 |
 | fast-check | 4.11.0 |
 | Biome | 2.6.8 |
+| clang, lldb-dap | Installed version (Xcode Command Line Tools on macOS) |
 
 ## Language
 
-The C subset the interpreter supports today. Plans to extend it are in the interpreter-pointers spec.
+C runs as clang compiles it (since 2026-11-29 the interpreter no longer runs C). The table below is the scope of the `src/interp/` interpreter, now only used by tests to build recordings.
 
 | Supported | Details |
 |---|---|
@@ -162,7 +166,7 @@ The app lives at the repository root. It was moved from the prototype (`spike/co
 ```sh
 corepack enable pnpm              # pnpm 12.23.0 from package.json
 pnpm install --frozen-lockfile
-pnpm dev                          # http://127.0.0.1:5173/
+pnpm dev                          # dev server and bridge, http://127.0.0.1:5173/
 pnpm test                         # node --test, no watch mode
 pnpm exec tsc --noEmit            # strict type check
 pnpm build                        # static build into dist/
@@ -203,8 +207,10 @@ LLDB bridge. This example intentionally crashes. Zero-valued variables and
 
 - **Step** runs one statement. **Run to end** runs until exit or an error. Both are disabled after the run ends. **Reset** restarts with the code in the editor.
 - The next line to run has a green band; a line with a runtime error has an orange band.
+- With the bridge available, **Start Debug** on a C file starts a live LLDB session. Step in, Step over, Step out, Continue and breakpoints go to LLDB. The console accepts `c`, `n`, `s`, `finish`, `jump`, `until`, `return` and `expr`.
+- Reset and Resume with edits compile and run again from the start.
 - After an edit, "Editor has unapplied edits" appears. **Resume with edits** keeps history up to the changed statement and continues, then reports, for example, "Kept 10 snapshots, dropped 21 (first changed line 13)." A syntax error is shown and the history stays as it is.
-- Drag the timeline, or click an event marker (malloc purple, free green, error or leak at exit orange `!`) or a log row, to jump to that step without re-running. **Step** from a rewound point drops the later history.
+- Drag the timeline, or click an event marker (malloc purple, free green, error or leak at exit orange `!`) or a log row, to jump to that step without re-running. **Step** from a rewound point drops the later history. A bridge run rewinds its recorded tape, and you can re-enter live LLDB at a tape step (a temporary breakpoint with `hitCondition` runs to it).
 - On the map, the running room has a green label and floor. The inhabitant walks the corridor on each call. A grave is a live `malloc` block in the room that allocated it; a ghost is a block never freed at exit. Hover a ghost to see its block number, size and line in the inspector.
 - The left icon bar shows or hides the code panel, inspector and timeline.
 

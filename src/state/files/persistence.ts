@@ -74,7 +74,7 @@ export function parseStoredFile(value: unknown): WorkspaceFile | null {
   if (typeof value !== 'object' || value === null) return null;
   const r = value as Record<string, unknown>;
   if (typeof r.id !== 'string' || typeof r.name !== 'string') return null;
-  if (!isOrigin(r.origin) || (r.kind !== 'c' && r.kind !== 'h')) return null;
+  if (!isOrigin(r.origin) || (r.kind !== 'c' && r.kind !== 'h' && r.kind !== 'text')) return null;
   if (typeof r.text !== 'string' || typeof r.savedText !== 'string') return null;
   const disk = r.origin !== 'user';
   let file: WorkspaceFile = {

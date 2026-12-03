@@ -68,6 +68,16 @@ function errorSpan(line: string, message: string): [number, number] {
   return end > start ? [start, end] : [0, line.length];
 }
 
+// Whether the built-in interpreter can read this C text. When it cannot and the clang + lldb-dap
+// bridge is there, the file runs on the bridge and clang (not this parser) reports problems.
+export function interpreterAccepts(text: string): boolean {
+  try {
+    return parseProgram(skipDirectives(text)).ok;
+  } catch {
+    return false;
+  }
+}
+
 // All problems of a text, sorted by position. A parse error on a line that already has an
 // unsupported-feature warning turns that warning red (it is what stops the run) instead of
 // adding a second message.

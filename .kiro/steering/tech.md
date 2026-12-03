@@ -16,11 +16,15 @@ inclusion: always
 | Vite | 8.3.8 (`@vitejs/plugin-react` 6.3.0) |
 | React / react-dom | 19.3.1 |
 | Phaser | 4.2.1 |
-| CodeMirror | `codemirror` 6.0.2, `@codemirror/view` 6.43.15, `@codemirror/state` 6.7.6, `@codemirror/language` 6.13.1, `@codemirror/lang-cpp` 6.0.3 |
+| Three.js | `three` 0.187.0, `@types/three` 0.187.0 (3D 저택) |
+| CodeMirror | `codemirror` 6.0.2, `@codemirror/view` 6.43.15, `@codemirror/state` 6.7.6, `@codemirror/language` 6.13.1, `@codemirror/lang-cpp` 6.0.3, `@lezer/highlight` 1.2.5 |
 | fast-check | 4.11.0 (속성 테스트) |
-| Biome | 2.6.8 |
+| Biome | 2.6.8 (아직 `package.json`에 없음) |
+| clang, lldb-dap | 설치된 버전 (실제 C 실행, 개발 서버에서만) |
 
-clang, LLDB, Xcode Command Line Tools, Electron, VSCodium은 쓰지 않는다.
+Electron, VSCodium은 쓰지 않는다.
+
+clang과 lldb-dap은 실제 C 실행에 쓴다(2026-11-29 결정). `server/bridge/`가 `pnpm dev`에서 `clang`과 `xcrun -f lldb-dap` 또는 `PATH`의 `lldb-dap`을 찾는다. 없으면 C를 돌리지 않는다(해석기는 C 실행에 쓰지 않는다). macOS는 Xcode Command Line Tools를 설치한다. Linux는 확인 안 함, Windows는 지원 안 함(`native-bridge` N3).
 
 ## 도구 검사 현황
 
@@ -36,7 +40,9 @@ clang, LLDB, Xcode Command Line Tools, Electron, VSCodium은 쓰지 않는다.
 corepack enable pnpm
 pnpm install --frozen-lockfile
 pnpm dev          # http://127.0.0.1:5173/
-pnpm test         # node --test, 감시 모드 없음
+pnpm test         # node --test (src/, server/), 감시 모드 없음
+pnpm typecheck    # tsc --noEmit
+pnpm test:e2e     # scripts/e2e.sh, .githooks/pre-push에서도 돈다 (pnpm hooks:install)
 pnpm exec tsc --noEmit
 pnpm build        # dist/
 ```

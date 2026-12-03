@@ -125,7 +125,9 @@ def main():
     notices.mkdir(exist_ok=True)
     clips = {'ual1': {'Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Interact',
                       'Spell_Simple_Shoot', 'Spell_Simple_Exit', 'PickUp_Table', 'Hit_Chest'},
-             'ual2': {'Idle_Lantern_Loop', 'Walk_Carry_Loop', 'Idle_Rail_Call'}}
+             'ual2': {'Idle_Lantern_Loop', 'Walk_Carry_Loop', 'Idle_Rail_Call',
+                      'Chest_Open', 'Hit_Knockback', 'OverhandThrow', 'Yes', 'Idle_No_Loop',
+                      'Idle_FoldArms_Loop'}}
     keys = (*MODELS, *clips, 'character')
     if unknown := set(args.packs).difference(keys):
         parser.error(f'Unknown packs: {", ".join(sorted(unknown))}')

@@ -1,3 +1,5 @@
+import type { NativeRunRequest, NativeRunResult } from './native/protocol.ts';
+import { hasUnappliedEdits } from './source-history.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { listCodingTargets, replaceCodingTarget } from './coding-targets.ts';
@@ -60,9 +62,28 @@ test('replacement rejects stale files, forged ranges and values outside the supp
   }
 });
 
-test('structured editing uses the same example-copy draft and keeps the trace until apply', () => {
+// The product uses clang. A controlled bridge response exercises the draft/accept contract.
+function codingStore() {
   const store = createStore(initialWorkspace([{ name: 'coding.c', text: SOURCE }]));
-  const actions = createSessionActions(store);
+  const actions = createSessionActions(store, undefined, null, null, {
+    async run(request: NativeRunRequest): Promise<NativeRunResult> {
+      if (request.main.text.includes('count = ;')) {
+        return { ok: false, stage: 'compile', message: 'expected expression', diagnostics: [
+          { line: 2, column: 15, severity: 'error', message: 'expected expression' },
+        ] };
+      }
+      const value = request.main.text.includes('count = 4') ? 5 : 4;
+      return { ok: true, ms: 1, warnings: [], steps: [2, 3, 4].map(line => ({
+        frames: [{ fn: 'main', file: request.main.path, line, vars: {} }], heap: [], output: '',
+      })), end: { status: 'terminated', exitCode: value, message: null, line: null } };
+    },
+  });
+  actions.setNativeAvailable(true);
+  return { store, actions };
+}
+test('structured editing uses the same example-copy draft and keeps the trace until apply', async () => {
+  const { store, actions } = codingStore();
+  await actions.runNative();
   const original = openFile(store.getState());
   assert.ok(original);
   const before = store.getState().session;
@@ -78,34 +99,34 @@ test('structured editing uses the same example-copy draft and keeps the trace un
   assert.equal(store.getState().files.find(f => f.id === original.id)?.text, SOURCE);
   assert.equal(copy.text, edit.text);
   assert.equal(store.getState().session, before);
-  actions.resumeWithEdits();
+  assert.equal(hasUnappliedEdits(store.getState(), before), true);
+  await actions.runNative();
   assert.equal(store.getState().session?.source, edit.text);
   assert.equal(store.getState().session?.log.at(-1)?.returnValue, 5);
 });
 
-test('invalid direct edits retain the accepted interpreter trace', () => {
-  const store = createStore(initialWorkspace([{ name: 'coding.c', text: SOURCE }]));
-  const actions = createSessionActions(store);
+test('invalid direct edits retain the accepted native trace', async () => {
+  const { store, actions } = codingStore();
+  await actions.runNative();
   actions.runToEnd();
   const previous = store.getState().session;
   const invalid = SOURCE.replace('count = 3', 'count = ');
   actions.editOpenFile(invalid);
-  actions.resumeWithEdits();
+  await actions.runNative();
   assert.equal(store.getState().session, previous);
   assert.equal(openFile(store.getState())?.text, invalid);
   assert.ok(store.getState().sourceError);
 });
 
-test('discarding an invalid draft clears its error without replacing the accepted trace', () => {
-  const store = createStore(initialWorkspace([{ name: 'coding.c', text: SOURCE }]));
-  const actions = createSessionActions(store);
-  actions.startDebug();
+test('discarding an invalid draft clears its error without replacing the accepted trace', async () => {
+  const { store, actions } = codingStore();
+  await actions.runNative();
   actions.runToEnd();
   actions.select(2);
   const accepted = store.getState().session;
   assert.ok(accepted);
   actions.editOpenFile(SOURCE.replace('count = 3', 'count = '));
-  actions.resumeWithEdits();
+  await actions.runNative();
   assert.ok(store.getState().sourceError);
   actions.editOpenFile(accepted.source);
   assert.equal(store.getState().sourceError, null);
@@ -113,4 +134,5 @@ test('discarding an invalid draft clears its error without replacing the accepte
   assert.equal(store.getState().session?.selected, 2);
   assert.equal(openFile(store.getState())?.text, accepted.source);
   assert.equal(store.getState().mode, 'debug');
+  assert.equal(hasUnappliedEdits(store.getState(), accepted), false);
 });

@@ -20,18 +20,30 @@ import { CodingWorkbench } from './panels/editor/coding-workbench.tsx';
 import type { PlaybackRate } from './state/manor-presentation.ts';
 import { HelpModal } from './panels/help/help.tsx';
 import {
+  createFileInFolder,
+  deleteFileInFolder,
   downloadText,
   openDropped,
   openFiles,
   openFolder,
   reconnectFolder,
 } from './platform/local-files.ts';
+import { checkSyntax, sendLiveLldbCommand, startLiveLldb, stopLiveLldb } from './platform/bridge.ts';
+import { matchDebuggerShortcut } from './panels/toolbar/shortcuts.ts';
 import { Explorer } from './panels/explorer/explorer.tsx';
 import { Notebook } from './panels/notebook/notebook.tsx';
 import { peekNextLine, peekNextStmt } from './interp/interpreter.ts';
 import { roomLinks } from './game/map-model.ts';
 import { ManorPlay } from './game/manor-play.tsx';
 import type { ManorPlayHandle } from './game/manor-play.tsx';
+import type { RoomSource } from './game/room-plan.ts';
+import {
+  CODE_SNIPPETS, deleteStatementAt, insertSnippetAfter, replaceLineAt, wrapStatementsAfter,
+  type CodeMutation,
+} from './game/code-patch.ts';
+import {
+  type CodeHistory, EMPTY_HISTORY, recordEdit, redoEdit, type Step, undoEdit,
+} from './state/code-history.ts';
 import { firstChangedLine, type Session } from './state/session.ts';
 import {
   type ManorCue,
@@ -48,11 +60,14 @@ import { manorPresentation, orderProjectRooms, projectRoomPurposes } from './sta
 import type { ExecutionBeat } from './state/manor-execution.ts';
 import { changedLines, frameLine } from './state/changed-lines.ts';
 import { openFileNotice } from './state/files/explorer-model.ts';
-import { computeDiagnostics } from './state/diagnostics.ts';
 import { unsavedDiskFiles } from './state/files/local-sources.ts';
 import { KEY } from './state/keys.ts';
-import { functionsOf } from './state/native/to-session.ts';
-import { projectPath } from './state/native/native-run.ts';
+import { appendLiveSteps, functionsOf, liveNativeSession } from './state/native/to-session.ts';
+import {
+  applyNativeResult, applySyntaxCheck, captureNativeSources, checkRequest, entryFileFor,
+  markNativeRunning, nativeRequest, projectPath, projectRevision,
+} from './state/native/native-run.ts';
+import type { LiveCommand, LiveReenterTarget } from './state/native/protocol.ts';
 import {
   buildProjectIndex,
   projectFileByPath,
@@ -82,7 +97,6 @@ const GALLERY_URL = `${import.meta.env.BASE_URL}manor-assets.html`;
 const BENCH_COUNT = 100;
 const ZOOM_STEPS = [0.6, 0.75, 0.9, 1, 1.15, 1.3, 1.5];
 const ALL_PANELS: ReadonlySet<PanelName> = new Set(['files', 'code', 'inspector', 'console', 'timeline']);
-const EDIT_PANELS: ReadonlySet<PanelName> = new Set(['files', 'code']);
 const FILES_ONLY: ReadonlySet<PanelName> = new Set(['files']);
 
 // Closing a tab: a file whose edits are not on disk asks first (save, discard, cancel).
@@ -326,6 +340,8 @@ function FilesPanel({ state, onClose }: { state: WorkspaceState; onClose: () => 
       onClose={onClose}
       onOpenFiles={() => void openFiles()}
       onOpenFolder={() => void openFolder()}
+      onCreateInFolder={createFileInFolder}
+      onDeleteInFolder={deleteFileInFolder}
       onCloseFolder={actions.closeFolder}
       onGrantAccess={(id) => void reconnectFolder(id, true)}
       onDownload={(f) => downloadText(f.name, f.text)}
@@ -346,6 +362,7 @@ interface EditorPaneProps {
   values?: ValueView | null;
   runtimeError?: SourceError | null;
   jumpTo?: { line: number; request: number } | null;
+  followLine?: { line: number; request: number } | null;
   onRequestClose(id: string | null): void;
 }
 
@@ -354,7 +371,7 @@ type PaneFactory = (props: Omit<EditorPaneProps, 'state' | 'file' | 'onRequestCl
 // Tabs, then the editor of the active tab.
 function EditorPane(props: EditorPaneProps) {
   const { state, file, highlightLine, highlightKind, extra, onRequestClose } = props;
-  const { notExecuted = null, changed = null, values = null, runtimeError = null, jumpTo = null } = props;
+  const { notExecuted = null, changed = null, values = null, runtimeError = null, jumpTo = null, followLine = null } = props;
   const [status, setStatus] = useState<EditorStatus>(() => ({
     line: 1,
     col: 1,
@@ -373,12 +390,9 @@ function EditorPane(props: EditorPaneProps) {
       ),
     [state.native.diagnostics, state.native.fileId, file.id, fileRel, file.name],
   );
-  const nativeMode =
-    state.session?.native === true ||
-    compiler.length > 0 ||
-    (state.native.available && state.sourceError !== null && state.session === null);
+  // clang reports every C file's problems (checked as you type). Nothing else checks C.
   const diagnostics = useMemo(() => {
-    const found = file.kind !== 'c' ? [] : nativeMode ? [...compiler] : computeDiagnostics(file.text);
+    const found = file.kind !== 'c' ? [] : [...compiler];
     if (runtimeError === null) return found;
     const line = file.text.split('\n')[runtimeError.line - 1] ?? '';
     const indent = line.length - line.trimStart().length;
@@ -391,7 +405,7 @@ function EditorPane(props: EditorPaneProps) {
       source: 'runtime',
     };
     return [...found, runtime];
-  }, [file.kind, file.text, runtimeError, nativeMode, compiler]);
+  }, [file.kind, file.text, runtimeError, compiler]);
   const errorList = diagnostics.filter((d) => d.severity === 'error');
   const warningList = diagnostics.filter((d) => d.severity === 'warning');
   const errors = errorList.length;
@@ -457,6 +471,7 @@ function EditorPane(props: EditorPaneProps) {
           breakpoints={state.breakpoints}
           values={values}
           jumpTo={jumpTo}
+          followLine={followLine}
           onCursor={actions.setCursor}
           onStatus={setStatus}
           onToggleBreakpoint={actions.toggleBreakpoint}
@@ -477,7 +492,19 @@ function EditorPane(props: EditorPaneProps) {
           <span>2 spaces</span>
         </span>
         <span className="group">
-          <span>{file.kind === 'h' ? 'C Header' : 'C'}</span>
+          <span>
+            {file.kind === 'h'
+              ? 'C Header'
+              : file.kind === 'c'
+                ? 'C'
+                : /\.md$/i.test(file.name) || /^readme/i.test(file.name)
+                  ? 'Markdown'
+                  : /makefile$/i.test(file.name) || /\.mk$/i.test(file.name)
+                    ? 'Makefile'
+                    : /\.json$/i.test(file.name)
+                      ? 'JSON'
+                      : 'Text'}
+          </span>
           <span className={unsaved ? 'unsaved' : 'saved'}>{unsaved ? 'Unsaved' : 'Saved'}</span>
         </span>
       </div>
@@ -515,12 +542,26 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const headerNotice = openFileNotice(file);
   const native = state.native;
   const nativeHere = native.available && native.fileId === file.id;
+  // With the bridge, clang checks the open C file 500 ms after typing stops, so the editor
+  // shows clang's compile errors and warnings.
+  useEffect(() => {
+    if (!native.available || file.kind !== 'c') return;
+    const fileId = file.id;
+    const text = file.text;
+    const timer = window.setTimeout(() => {
+      void checkSyntax(checkRequest(store.getState(), file)).then((result) => {
+        if (result.ok) store.update((cur) => applySyntaxCheck(cur, fileId, text, result.diagnostics));
+      });
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [native.available, file]);
   const compiling = native.available && native.status === 'running';
   const [lastRewindMs, setLastRewindMs] = useState<number | null>(null);
   const [bench, setBench] = useState<RewindBench | null>(null);
   const [zoomIndex, setZoomIndex] = useState(ZOOM_STEPS.indexOf(1));
   const [hover, setHover] = useState<string | null>(null);
   // Manor (3D walk-through) or the call map (Phaser). Both show the same snapshot.
+  // The 2.5D call map is only a fallback when the 3D manor cannot start (no WebGL).
   const [view, setView] = useState<'manor' | 'map'>('manor');
   const [cue, setCue] = useState<ManorCue | null>(null);
   const [execution, setExecution] = useState<{
@@ -535,6 +576,11 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   } | null>(null);
   const [muted, setMuted] = useState(true);
   const [watch, setWatch] = useState<ManorWatch | null>(null);
+  const [liveId, setLiveId] = useState<string | null>(null);
+  const [liveBusy, setLiveBusy] = useState(false);
+  const liveGeneration = useRef(0);
+  const liveRequestBusy = useRef(false);
+  const liveCommandBusy = useRef(false);
   const manorHandle = useRef<ManorPlayHandle | null>(null);
   const project = useMemo(() => buildProjectIndex(state, file), [state.files, state.folders, file]);
   const projectRef = useRef(project);
@@ -547,10 +593,27 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     }
     return orderedRooms;
   }, [project, orderedRooms, isDebug, session]);
+  const roomSources = useMemo<RoomSource[]>(() => {
+    const byId = new Map(state.files.map((f) => [f.id, f]));
+    const out: RoomSource[] = [];
+    for (const sym of project.symbols) {
+      const srcFile = byId.get(sym.fileId);
+      if (!srcFile) continue;
+      const allLines = srcFile.text.split('\n');
+      out.push({
+        room: sym.room,
+        fn: sym.fn,
+        startLine: sym.line,
+        endLine: sym.endLine,
+        lines: allLines.slice(sym.line - 1, sym.endLine),
+      });
+    }
+    return out;
+  }, [project.symbols, state.files]);
   // A draft may be incomplete. Keep the accepted run's world until Apply succeeds.
-  const acceptedWorld = useRef({ program: session?.program, project, rooms, purposes });
+  const acceptedWorld = useRef({ program: session?.program, project, rooms, purposes, roomSources });
   if (!isDebug || acceptedWorld.current.program !== session?.program) {
-    acceptedWorld.current = { program: session?.program, project, rooms, purposes };
+    acceptedWorld.current = { program: session?.program, project, rooms, purposes, roomSources };
   }
   const world = acceptedWorld.current;
   projectRef.current = world.project;
@@ -731,6 +794,114 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     }
     if (state.debugView === 'explore') showPanel('code');
   }, [isDebug, state.debugView, showPanel, onResize]);
+  const [followEditor, setFollowEditor] = useState<{ line: number; request: number } | null>(null);
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+
+  const onManorLocate = useCallback((fn: string, line?: number) => {
+    if (!layoutRef.current.code) return;
+    const s = store.getState();
+    const sym = symbolByRoom(projectRef.current, fn);
+    if (sym !== null) {
+      if (sym.fileId !== s.openFileId) actions.openFile(sym.fileId);
+      const targetLine = line ?? sym.line;
+      setFollowEditor((prev) => ({ line: targetLine, request: (prev?.request ?? 0) + 1 }));
+      return;
+    }
+    const text = openFile(s)?.text ?? '';
+    const target =
+      line ??
+      functionsOf(text).find((f) => f.name === fn)?.line ??
+      s.session?.program.functions.find((f) => f.name === fn)?.line;
+    if (target !== undefined) {
+      setFollowEditor((prev) => ({ line: target, request: (prev?.request ?? 0) + 1 }));
+    }
+  }, []);
+
+  const historyRef = useRef<CodeHistory>(EMPTY_HISTORY);
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+  const onManorMutateCode = useCallback((op: CodeMutation) => {
+    const s = store.getState();
+    const sym = symbolByRoom(projectRef.current, op.room);
+    if (sym === null) return;
+    if (sym.fileId !== s.openFileId) actions.openFile(sym.fileId);
+    const latest = store.getState();
+    const targetFile = openFile(latest);
+    if (targetFile === null) return;
+    const accepted = acceptedSource(latest, targetFile);
+    if (latest.mode === 'debug' && accepted !== null && targetFile.text !== accepted) {
+      actions.appendConsoleLine('Apply or discard the draft before editing a recorded station.');
+      return;
+    }
+    let nextText = targetFile.text;
+    if (op.kind === 'delete') {
+      nextText = deleteStatementAt(targetFile.text, op.line);
+    } else if (op.kind === 'replace') {
+      nextText = replaceLineAt(targetFile.text, op.line, op.code);
+    } else if (op.kind === 'insert') {
+      if (op.wrap && op.wrap.count > 0) {
+        nextText = wrapStatementsAfter(
+          targetFile.text, op.afterLine, op.wrap.count, op.wrap.header, op.wrap.tail,
+        ).text;
+      } else {
+        let lines = op.lines;
+        if (!lines) {
+          const spec = CODE_SNIPPETS.find((item) => item.id === op.snippetId);
+          if (!spec) return;
+          lines = spec.lines;
+          if (op.snippetId === 'call') {
+            const callee = projectRef.current.symbols.find((item) => item.room !== op.room)?.fn ?? 'helper';
+            lines = [`${callee}();`];
+          }
+        }
+        nextText = insertSnippetAfter(targetFile.text, op.afterLine, lines).text;
+      }
+    }
+    if (nextText !== targetFile.text) {
+      const label =
+        op.kind === 'delete' ? `Deleted line ${op.line}`
+          : op.kind === 'replace' ? `Changed line ${op.line}`
+            : `Inserted after line ${op.afterLine}`;
+      actions.editOpenFile(nextText);
+      // Editing a built-in example opens an editable copy, so record against the file that
+      // actually holds the new text now.
+      const edited = openFile(store.getState());
+      if (edited !== null && edited.text === nextText) {
+        historyRef.current = recordEdit(historyRef.current, {
+          fileId: edited.id, before: targetFile.text, after: nextText, label,
+        });
+        setCanUndo(true);
+        setCanRedo(false);
+      }
+      if (op.kind === 'delete') {
+        actions.appendConsoleLine(`${label} in the manor. Press Ctrl/Cmd+Z in the manor (or Undo) to bring it back.`);
+      }
+    }
+  }, []);
+
+  // Undo / redo for edits made from the manor. Text typed in the editor keeps CodeMirror's own
+  // undo; an entry whose file was edited since is skipped instead of overwriting that typing.
+  const applyHistoryStep = useCallback((step: Step, verb: string) => {
+    historyRef.current = step.history;
+    setCanUndo(step.history.undo.length > 0);
+    setCanRedo(step.history.redo.length > 0);
+    if (step.apply === null) {
+      actions.appendConsoleLine(`Nothing to ${verb.toLowerCase()} in the manor.`);
+      return;
+    }
+    if (step.apply.fileId !== store.getState().openFileId) actions.openFile(step.apply.fileId);
+    actions.editOpenFile(step.apply.text);
+    actions.appendConsoleLine(`${verb}: ${step.apply.label}.`);
+  }, []);
+  const textOfFile = (id: string) => store.getState().files.find((f) => f.id === id)?.text;
+  const onManorUndo = useCallback(() => {
+    applyHistoryStep(undoEdit(historyRef.current, textOfFile), 'Undo');
+  }, [applyHistoryStep]);
+  const onManorRedo = useCallback(() => {
+    applyHistoryStep(redoEdit(historyRef.current, textOfFile), 'Redo');
+  }, [applyHistoryStep]);
+
   const onManorSource = useCallback(
     (fn: string, line?: number, path?: string) => {
       const s = store.getState();
@@ -782,7 +953,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   }, []);
   const onManorExplore = useCallback(() => {
     setAnimating(false);
-    actions.setDebugView('explore');
+    if (store.getState().mode === 'debug') actions.setDebugView('explore');
   }, []);
   const onManorFollow = useCallback(() => actions.setDebugView('play'), []);
   const onManorPause = useCallback(() => setAnimating(false), []);
@@ -794,7 +965,9 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
       ? { ...previous, baseline: acceptedText } : previous);
   }, [acceptedText, codingVisible]);
 
+
   const canAnimate = running && !dirty && !compiling && view === 'manor';
+  const atLiveTail = liveId !== null && session !== null && session.selected === session.log.length - 1;
   const playsTrace = animating && canAnimate;
   const visibleExecution = isDebug && !dirty && execution?.snapshot === current ? execution : null;
   const visibleBeat = visibleExecution?.beat ?? null;
@@ -832,7 +1005,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     setCue(null);
     rewindStart.current = performance.now();
     actions.select(step);
-    const after = store.getState().session;
+    const after = activeDebugSession(store.getState());
     if (after === null) return;
     const snapshot = after.log[after.selected];
     const before = after.log[after.selected - 1];
@@ -847,7 +1020,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   function stepWithCue(runAction: () => void, animate = false): void {
     const before = current;
     runAction();
-    const after = store.getState().session;
+    const after = activeDebugSession(store.getState());
     if (after === null) return;
     captureBeat(before, after, animate);
     setCue(
@@ -857,12 +1030,28 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     );
   }
 
+  // Collects breakpoints across all files of the current project for LLDB setBreakpoints.
+  function projectBreakpoints(s: WorkspaceState, active: WorkspaceFile): Record<string, number[]> {
+    const out: Record<string, number[]> = {};
+    for (const f of s.files) {
+      if (f.kind !== 'c') continue;
+      if (active.origin.startsWith('folder:') ? f.origin !== active.origin : f.id !== active.id) continue;
+      const bps = f.id === s.openFileId ? s.breakpoints : s.parked.get(f.id)?.breakpoints;
+      if (bps !== undefined && bps.size > 0) out[projectPath(f)] = [...bps].sort((a, b) => a - b);
+    }
+    return out;
+  }
+
   const advanceTrace = useEffectEvent(() => {
     if (!playsTrace) return true;
     if (manorHandle.current === null || manorHandle.current.isPresenting()) return false;
+    if (atLiveTail) {
+      if (!liveCommandBusy.current) void runLiveCommand({ kind: 'step', mode: 'in' }, 'play', true);
+      return true;
+    }
     const before = current;
     stepWithCue(actions.stepIn, true);
-    const after = store.getState().session;
+    const after = activeDebugSession(store.getState());
     if (after === null || after.log[after.selected] === before ||
         stoppedAtBreakpoint(after) || after.log[after.selected].status !== 'running') {
       setAnimating(false);
@@ -887,6 +1076,10 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     if (!running || dirty || compiling) return;
     actions.setDebugView('play');
     setAnimating(false);
+    if (atLiveTail) {
+      void runLiveCommand({ kind: 'step', mode: 'over' }, 'step over');
+      return;
+    }
     stepWithCue(actions.stepOver);
   }
 
@@ -894,6 +1087,10 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     if (!running || dirty || compiling) return;
     actions.setDebugView('play');
     setAnimating(false);
+    if (atLiveTail) {
+      void runLiveCommand({ kind: 'step', mode: 'in' }, 'step in');
+      return;
+    }
     stepWithCue(actions.stepIn);
   }
 
@@ -901,15 +1098,23 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     if (!running || dirty || compiling) return;
     actions.setDebugView('play');
     setAnimating(false);
+    if (atLiveTail) {
+      void nextLiveChange();
+      return;
+    }
     const before = current;
     actions.nextChange();
-    captureBeat(before, store.getState().session);
+    captureBeat(before, activeDebugSession(store.getState()));
   }
 
   function onStepOut(): void {
     if (!running || dirty || compiling) return;
     actions.setDebugView('play');
     setAnimating(false);
+    if (atLiveTail) {
+      void runLiveCommand({ kind: 'step', mode: 'out' }, 'step out');
+      return;
+    }
     stepWithCue(actions.stepOut);
   }
 
@@ -917,6 +1122,10 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     if (!running || dirty || compiling) return;
     actions.setDebugView('play');
     setAnimating(false);
+    if (atLiveTail) {
+      void runLiveCommand({ kind: 'step', mode: 'continue' }, 'continue');
+      return;
+    }
     if (hasBreakpoints) actions.continueRun();
     else actions.runToEnd();
     captureBeat(current, store.getState().session);
@@ -927,14 +1136,24 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     if (!running || dirty || compiling) return;
     actions.setDebugView('play');
     setAnimating(false);
+    if (atLiveTail) {
+      void runLiveCommand({ kind: 'breakpoints', breakpoints: {} }, 'clear breakpoints').then(() =>
+        runLiveCommand({ kind: 'step', mode: 'continue' }, 'run to end'),
+      );
+      return;
+    }
     actions.runToEnd();
-    captureBeat(current, store.getState().session);
+    captureBeat(current, activeDebugSession(store.getState()));
     setCue(null);
   }
 
   function onReset(): void {
     setAnimating(false);
     setExecution(null);
+    if (liveIdRef.current !== null || session?.native || state.native.available) {
+      void startLiveAt({ targetStep: 0 });
+      return;
+    }
     actions.reset();
     setCue(store.getState().sourceError !== null ? { kind: 'patch-rejected' } : null);
   }
@@ -942,6 +1161,11 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   function onResume(): void {
     setAnimating(false);
     setExecution(null);
+    // On clang + LLDB an edited program is compiled and started again from the beginning.
+    if (state.native.available) {
+      void startLiveAt({ targetStep: 0 });
+      return;
+    }
     const before = session;
     actions.resumeWithEdits();
     const after = store.getState();
@@ -970,6 +1194,327 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     if (after !== null) target.showSnapshot(after.log[after.selected]);
   }
 
+  // Global debugger F-key shortcuts (F5, F10, F11, Shift+F11, F2) active in Debug mode (O6).
+  const shortcutRef = useRef({
+    isDebug,
+    running,
+    onRun,
+    onStep,
+    onStepIn,
+    onStepOut,
+  });
+  shortcutRef.current = { isDebug, running, onRun, onStep, onStepIn, onStepOut };
+  useEffect(() => {
+    function onKey(e: KeyboardEvent): void {
+      const { isDebug: dbg, running: canStep, onRun: run_, onStep: over, onStepIn: into, onStepOut: out } =
+        shortcutRef.current;
+      if (!dbg) return;
+      const action = matchDebuggerShortcut(e);
+      if (action === null) return;
+      e.preventDefault();
+      if (action === 'toggleView') {
+        actions.toggleDebugView();
+        return;
+      }
+      if (!canStep) return;
+      if (action === 'continue') run_();
+      else if (action === 'stepOver') over();
+      else if (action === 'stepIn') into();
+      else if (action === 'stepOut') out();
+    }
+    window.addEventListener('keydown', onKey, { capture: true });
+    return () => window.removeEventListener('keydown', onKey, { capture: true });
+  }, []);
+
+  // Clean up any live interactive LLDB process when leaving the workbench.
+  const liveIdRef = useRef<string | null>(null);
+  liveIdRef.current = liveId;
+  useEffect(() => () => {
+    liveGeneration.current++;
+    if (liveIdRef.current !== null) void stopLiveLldb(liveIdRef.current);
+  }, []);
+
+  const startLiveAt = useCallback(
+    async (opts: { targetStep?: number; target?: LiveReenterTarget } = {}): Promise<string | null> => {
+      const s = store.getState();
+      const active = openFile(s);
+      if (active === null || entryFileFor(s, active).kind !== 'c') {
+        actions.appendConsoleLine('Open a C project to start live LLDB.');
+        return null;
+      }
+      if (!s.native.available) {
+        actions.appendConsoleLine('Local clang + lldb-dap bridge is not available.');
+        return null;
+      }
+      if (liveRequestBusy.current) return null;
+      const entry = entryFileFor(s, active);
+      const sources = captureNativeSources(s, entry);
+      const revision = projectRevision(s, active);
+      const generation = ++liveGeneration.current;
+      const req = nativeRequest(s, active);
+      const breakpoints = projectBreakpoints(s, active);
+      liveRequestBusy.current = true;
+      setLiveBusy(true);
+      setLiveId(null);
+      liveIdRef.current = null;
+      store.update((cur) => markNativeRunning(cur, active));
+      try {
+        const res = await startLiveLldb(req, { ...opts, breakpoints });
+        const latest = store.getState();
+        const currentFile = latest.files.find(item => item.id === active.id);
+        if (generation !== liveGeneration.current || currentFile === undefined ||
+            projectRevision(latest, currentFile) !== revision || latest.openFileId !== active.id) {
+          if (res.ok) void stopLiveLldb(res.sessionId);
+          if (generation === liveGeneration.current) {
+            store.update(cur => ({ ...cur, native: { ...cur.native, status: 'failed',
+              message: 'Source or tab changed during startup. Apply again.' } }));
+          }
+          return null;
+        }
+        if (!res.ok) {
+          if (res.stage === 'compile') {
+            store.update((cur) => applyNativeResult(cur, active, entry, res, sources));
+          } else {
+            store.update((cur) => applyNativeResult(cur, active, entry, { ok: false, stage: 'bridge', message: res.message }, sources));
+          }
+          actions.appendConsoleLine(`LLDB error: ${res.message}`);
+          return null;
+        }
+        const id = res.end === null ? res.sessionId : null;
+        setLiveId(id);
+        liveIdRef.current = id;
+        const nextSession = { ...liveNativeSession(req.main.text, req.main.path, res.steps, res.end),
+          entryFileId: entry.id, sourceFiles: sources };
+        store.update((cur) => ({
+          ...cur,
+          native: { ...cur.native, status: 'idle', fileId: active.id, message: null, diagnostics: [] },
+        }));
+        actions.replaceSession(nextSession, entry.id);
+        return id;
+      } catch (error) {
+        if (generation === liveGeneration.current) {
+          const message = error instanceof Error ? error.message : String(error);
+          store.update(cur => applyNativeResult(cur, active, entry,
+            { ok: false, stage: 'bridge', message }, sources));
+        }
+        return null;
+      } finally {
+        liveRequestBusy.current = false;
+        setLiveBusy(false);
+      }
+    },
+    [],
+  );
+
+  // Sync user breakpoint changes to the active live LLDB session.
+  useEffect(() => {
+    const sid = liveIdRef.current;
+    if (sid === null) return;
+    const s = store.getState();
+    const active = openFile(s);
+    if (active === null) return;
+    void sendLiveLldbCommand(sid, { kind: 'breakpoints', breakpoints: projectBreakpoints(s, active) });
+  }, [state.breakpoints, state.openFileId]);
+
+  // C runs on live LLDB (clang + lldb-dap). Without the bridge, startDebug only tells the user
+  // what is needed; nothing else runs C.
+  const onStartDebug = useCallback(() => {
+    const s = store.getState();
+    if (s.native.available) {
+      void startLiveAt({ targetStep: 0 });
+      return;
+    }
+    actions.startDebug();
+  }, [startLiveAt]);
+
+  const ensureLiveLldb = useCallback(
+    async (targetStep?: number): Promise<string | null> => {
+      if (liveIdRef.current !== null && targetStep === undefined) return liveIdRef.current;
+      return startLiveAt({ targetStep: targetStep ?? store.getState().session?.selected ?? 0 });
+    },
+    [startLiveAt],
+  );
+
+  const runLiveCommand = useCallback(
+    async (cmd: LiveCommand, label: string, animate = false): Promise<Session | null> => {
+      if (liveCommandBusy.current || liveRequestBusy.current) return null;
+      const initial = store.getState();
+      if (hasUnappliedEdits(initial, activeDebugSession(initial))) {
+        actions.appendConsoleLine('Apply or discard source edits before continuing LLDB.');
+        return null;
+      }
+      liveCommandBusy.current = true;
+      setLiveBusy(true);
+      try {
+        const sid = await ensureLiveLldb();
+        if (sid === null) return null;
+        const res = await sendLiveLldbCommand(sid, cmd);
+        if (liveIdRef.current !== sid) return null;
+        if (!res.ok) {
+          actions.appendConsoleLine(`${label} failed: ${res.message}`);
+          return null;
+        }
+        const s = store.getState();
+        const curSession = activeDebugSession(s);
+        const entry = s.files.find(item => item.id === s.debugFileId);
+        let updated: Session | null = null;
+        if (curSession !== null && entry !== undefined && (res.steps.length > 0 || res.end !== null)) {
+          const tail = curSession.log.length - 1;
+          const recordedPath = curSession.sourceFiles?.find(source =>
+            source.fileId === curSession.entryFileId)?.path ?? projectPath(entry);
+          updated = appendLiveSteps({ ...curSession, selected: tail }, recordedPath, res.steps, res.end);
+          actions.replaceSession(updated, entry.id);
+          captureBeat(curSession.log[tail], updated, animate);
+        }
+        if (res.reply) actions.appendConsoleLine(res.reply);
+        if (res.end !== null) {
+          setLiveId(null);
+          liveIdRef.current = null;
+          actions.appendConsoleLine(
+            res.end.status === 'terminated'
+              ? `Process exited (${res.end.exitCode ?? 0}).`
+              : `Process stopped: ${res.end.message ?? 'error'}`,
+          );
+        }
+        return updated;
+      } catch (error) {
+        actions.appendConsoleLine(`${label} failed: ${error instanceof Error ? error.message : String(error)}`);
+        return null;
+      } finally {
+        liveCommandBusy.current = false;
+        setLiveBusy(false);
+      }
+    },
+    [ensureLiveLldb],
+  );
+
+  async function nextLiveChange(): Promise<void> {
+    // Each step must be a real LLDB observation. Bound a continuous request.
+    for (let count = 0; count < 100; count++) {
+      const before = activeDebugSession(store.getState());
+      if (before === null || liveIdRef.current === null) return;
+      const after = await runLiveCommand({ kind: 'step', mode: 'in' }, 'next change');
+      if (after === null || after.selected <= before.selected) return;
+      if (atWorkspaceBreakpoint(store.getState(), after) || after.log[after.selected].status !== 'running') return;
+      const beat = describeExecutionBeat(after.log[after.selected - 1], after.log[after.selected], after.program);
+      if (beat !== null && (beat.kind !== 'line' || beat.changes.length > 0)) return;
+    }
+    actions.appendConsoleLine('Next change paused after 100 LLDB steps.');
+  }
+
+  const onReenter = useCallback(
+    async (step: number): Promise<void> => {
+      const s = store.getState();
+      const recorded = activeDebugSession(s);
+      if (!s.native.available || recorded?.native !== true) {
+        actions.select(step);
+        actions.appendConsoleLine(`Re-entered built-in session at step ${step}.`);
+        return;
+      }
+      if (hasUnappliedEdits(s, recorded)) {
+        actions.appendConsoleLine('Apply or discard source edits before re-entering LLDB.');
+        return;
+      }
+      const snap = recorded.log[step];
+      const fileRel = snap?.file ?? snap?.frames.at(-1)?.file;
+      const lineNo = snap?.line ?? snap?.frames.at(-1)?.line;
+      if (fileRel !== undefined && lineNo !== undefined) {
+        let hitCount = 0;
+        for (let i = 0; i <= step; i += 1) {
+          const item = recorded.log[i];
+          const f = item.file ?? item.frames.at(-1)?.file;
+          const l = item.line ?? item.frames.at(-1)?.line;
+          if (f === fileRel && l === lineNo) hitCount += 1;
+        }
+        actions.appendConsoleLine(`Re-entering live LLDB at ${fileRel}:${lineNo} (hit #${Math.max(1, hitCount)})…`);
+        await startLiveAt({ target: { file: fileRel, line: lineNo, hitCount: Math.max(1, hitCount) } });
+        return;
+      }
+      await startLiveAt({ targetStep: step });
+    },
+    [startLiveAt],
+  );
+
+  const onConsoleCommand = useCallback(
+    (raw: string) => {
+      actions.appendConsoleLine(`> ${raw}`);
+      const trimmed = raw.trim();
+      const [head, ...rest] = trimmed.split(/\s+/);
+      const arg = rest.join(' ').trim();
+      const lower = head.toLowerCase();
+
+      if (lower === 'help' || lower === '?') {
+        actions.appendConsoleLine(
+          'Commands: c (continue) | n (step over) | s (step in) | finish (step out) | jump <line> | until <line> | return [val] | expr <C expr>',
+        );
+        return;
+      }
+      if (lower === 'c' || lower === 'continue') {
+        if (liveIdRef.current !== null) void runLiveCommand({ kind: 'step', mode: 'continue' }, 'continue');
+        else actions.continueRun();
+        return;
+      }
+      if (lower === 'n' || lower === 'next') {
+        if (liveIdRef.current !== null) void runLiveCommand({ kind: 'step', mode: 'over' }, 'next');
+        else actions.stepOver();
+        return;
+      }
+      if (lower === 's' || lower === 'step') {
+        if (liveIdRef.current !== null) void runLiveCommand({ kind: 'step', mode: 'in' }, 'step');
+        else actions.stepIn();
+        return;
+      }
+      if (lower === 'finish' || lower === 'out') {
+        if (liveIdRef.current !== null) void runLiveCommand({ kind: 'step', mode: 'out' }, 'finish');
+        else actions.stepOut();
+        return;
+      }
+      if (lower === 'jump' || lower === 'j') {
+        const line = Number(arg);
+        if (!Number.isInteger(line) || line < 1) {
+          actions.appendConsoleLine('Usage: jump <line> (e.g. jump 24)');
+          return;
+        }
+        void runLiveCommand({ kind: 'jump', line }, `jump ${line}`);
+        return;
+      }
+      if (lower === 'until' || lower === 'u') {
+        const line = Number(arg);
+        if (!Number.isInteger(line) || line < 1) {
+          actions.appendConsoleLine('Usage: until <line> (e.g. until 30)');
+          return;
+        }
+        void runLiveCommand({ kind: 'until', line }, `until ${line}`);
+        return;
+      }
+      if (lower === 'return' || lower === 'ret') {
+        void runLiveCommand({ kind: 'return', value: arg || undefined }, 'return');
+        return;
+      }
+      if (lower === 'expr' || lower === 'e' || lower === 'p' || lower === 'set') {
+        if (arg.length === 0) {
+          actions.appendConsoleLine('Usage: expr <C expression> (e.g. expr n = 5)');
+          return;
+        }
+        void runLiveCommand({ kind: 'expr', expression: arg }, 'expr');
+        return;
+      }
+      void runLiveCommand({ kind: 'expr', expression: trimmed }, 'expr');
+    },
+    [runLiveCommand],
+  );
+
+  const onStopDebug = useCallback(() => {
+    liveGeneration.current++;
+    setAnimating(false);
+    if (liveIdRef.current !== null) {
+      void stopLiveLldb(liveIdRef.current);
+      setLiveId(null);
+      liveIdRef.current = null;
+    }
+    actions.stopDebug();
+  }, []);
+
   const run: RunControls = {
     running: running && !dirty && !compiling,
     sceneTransport: view === 'manor',
@@ -994,7 +1539,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     onStop: () => {
       setAnimating(false);
       setExecution(null);
-      actions.stopDebug();
+      onStopDebug();
     },
   };
 
@@ -1007,16 +1552,21 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   return (
     <Frame
       frame={frame}
-      available={isDebug ? ALL_PANELS : EDIT_PANELS}
+      available={ALL_PANELS}
       topbar={
         <TopBar
           mode={state.mode}
           fileName={file.name}
           canDebug={file.kind === 'c'}
-          onStartDebug={file.kind === 'c' ? actions.startDebug : null}
+          onStartDebug={file.kind === 'c' ? onStartDebug : null}
           onOpenHelp={frame.onOpenHelp}
           run={isDebug ? run : null}
           onReset={isDebug ? onReset : null}
+          args={file.kind === 'c' ? {
+            value: state.runArgs,
+            enabled: state.native.available,
+            onChange: (value) => actions.setRunConfig({ args: value }),
+          } : null}
         />
       }
     >
@@ -1037,18 +1587,6 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
               <div className="group">
                 <button type="button" className="btn-chip" aria-pressed={gameFocused}
                   onClick={focusGame}>{gameFocused ? 'Restore panels' : 'Focus game'}</button>
-                <button
-                  type="button"
-                  className="btn-chip"
-                  onClick={() => {
-                    setAnimating(false);
-                    setExecution(null);
-                    setView(view === 'manor' ? 'map' : 'manor');
-                    setHover(null);
-                  }}
-                >
-                  {view === 'manor' ? 'Call map' : 'Explore manor'}
-                </button>
                 {view === 'map' && (
                   <>
                     <a className="asset-gallery-link" href={GALLERY_URL} target="_blank" rel="noopener">
@@ -1114,7 +1652,9 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                 <ManorPlay
                   rooms={world.rooms}
                   purposes={world.purposes}
+                  roomSources={world.roomSources}
                   snapshot={presented.snapshot}
+                  activeLine={isDebug ? highlightLine : null}
                   execution={presented.beat}
                   nextInstruction={nextInstruction}
                   stepBlockedReason={stepBlockedReason}
@@ -1146,11 +1686,12 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   }}
                   playbackRate={playbackRate}
                   onPlaybackRate={setPlaybackRate}
-                  executionMode={session?.native ? 'Recorded C' : 'C interpreter'}
+                  executionMode={liveId ? 'Live LLDB' : session?.native ? 'Recorded C' : 'C · clang'}
                   mode={manorMode}
                   muted={muted}
                   zoom={ZOOM_STEPS[zoomIndex]}
                   cursorRoom={isDebug && state.debugView === 'play' ? null : cursorRoom}
+                  cursorLine={isDebug && state.debugView === 'play' ? null : state.cursor.line}
                   followExecution={isDebug && state.debugView === 'play'}
                   frameSource={frameSource}
                   firstPerson={isDebug}
@@ -1162,6 +1703,10 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   onExplore={onManorExplore}
                   onFollow={onManorFollow}
                   onPause={onManorPause}
+                  onLocate={onManorLocate}
+                  onMutateCode={onManorMutateCode}
+                  onUndoCode={canUndo ? onManorUndo : undefined}
+                  onRedoCode={canRedo ? onManorRedo : undefined}
                   onFallback={() => setView('map')}
                 />
               ) : (
@@ -1188,8 +1733,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
               {view === 'manor' && codingVisible && coding && <CodingWorkbench
                 key={coding.fileId + ':' + coding.room}
                 file={file} room={coding.room} selectedName={coding.name}
-                baseline={coding.baseline} native={session?.native === true}
-                busy={compiling} error={draftError?.message ??
+                baseline={coding.baseline} native={true}
+                busy={compiling || liveBusy} error={draftError?.message ??
                   (nativeHere && native.status === 'failed' ? native.message : null)}
                 onEdit={text => {
                   const priorView = store.getState().debugView;
@@ -1199,7 +1744,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                 onCode={line => onManorSource(coding.room, line, file.path ?? file.name)}
                 onApply={() => {
                   if (isDebug) onResume();
-                  else actions.startDebug();
+                  else onStartDebug();
                 }}
                 onCancel={() => {
                   actions.editOpenFile(coding.baseline);
@@ -1283,7 +1828,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
               )}
               </div>
 
-              {isDebug && layout.inspector && (
+              {layout.inspector && (
                 <Notebook
                   snapshot={current}
                   nextLine={nextLine}
@@ -1334,6 +1879,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   values,
                   runtimeError: isDebugFile ? runtimeError : null,
                   jumpTo,
+                  followLine: followEditor,
                   extra: (
                     <>
                       {isDebug && session !== null && (
@@ -1370,19 +1916,29 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
           )}
         </div>
 
-        {isDebug && layout.console && (
+        {layout.console && (
           <ConsolePanel
             snapshot={current}
             output={state.output}
+            cursorLine={state.cursor.line}
+            isDebug={isDebug}
+            liveActive={liveId !== null}
+            nativeAvailable={state.native.available}
+            runArgs={state.runArgs}
+            runStdin={state.runStdin}
+            onChangeRunConfig={actions.setRunConfig}
+            busy={liveBusy}
+            onCommand={onConsoleCommand}
             onJumpToLine={(line) => {
               actions.setCursor(line, null, true);
               showPanel('code');
             }}
+            onClear={actions.clearConsole}
             onClose={() => frame.onToggle('console')}
           />
         )}
 
-        {isDebug && session !== null && layout.timeline && (
+        {layout.timeline && (
           <>
             <ResizeHandle
               axis="y"
@@ -1399,13 +1955,15 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
             <Timeline
               height={timelineHeight}
               events={events}
-              log={session.log}
-              selected={session.selected}
+              log={session !== null ? session.log : [fallbackSnapshot]}
+              selected={session !== null ? session.selected : 0}
               pcLine={highlightLine}
               lastRewindMs={lastRewindMs}
               bench={bench}
               onSelect={rewindTo}
               onBench={onBench}
+              onReenter={state.native.available || session !== null ? (step) => void onReenter(step) : undefined}
+              reentering={liveBusy}
               onClose={() => frame.onToggle('timeline')}
             />
           </>
