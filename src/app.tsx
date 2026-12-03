@@ -12,6 +12,7 @@ import {
 import type { RewindBench } from './state/bench.ts';
 import { CloseDialog } from './panels/editor/close-dialog.tsx';
 import { ConsolePanel } from './panels/console/console.tsx';
+import { type TerminalBridge, TerminalPanel } from './panels/terminal/terminal-panel.tsx';
 import { Editor, type EditorStatus, type ManorAim } from './panels/editor/editor.tsx';
 import { EditorTabs, isTabDrag } from './panels/editor/editor-tabs.tsx';
 import { CodingWorkbench } from './panels/editor/coding-workbench.tsx';
@@ -26,7 +27,10 @@ import {
   openFolder,
   reconnectFolder,
 } from './platform/local-files.ts';
-import { checkSyntax, sendLiveLldbCommand, startLiveLldb, stopLiveLldb } from './platform/bridge.ts';
+import {
+  checkBridge, checkSyntax, sendLiveLldbCommand, startLiveLldb, stopLiveLldb,
+} from './platform/bridge.ts';
+import { connectTerminal, terminalBridge } from './platform/terminal-client.ts';
 import { matchDebuggerShortcut } from './panels/toolbar/shortcuts.ts';
 import { Explorer } from './panels/explorer/explorer.tsx';
 import { Notebook } from './panels/notebook/notebook.tsx';
@@ -58,14 +62,13 @@ import { manorPresentation, orderProjectRooms, projectRoomPurposes } from './sta
 import type { ExecutionBeat } from './state/manor-execution.ts';
 import { changedLines, frameLine } from './state/changed-lines.ts';
 import { openFileNotice } from './state/files/explorer-model.ts';
-import { unsavedDiskFiles } from './state/files/local-sources.ts';
 import { KEY } from './state/keys.ts';
 import { appendLiveSteps, functionsOf, liveNativeSession } from './state/native/to-session.ts';
 import {
   applyNativeResult, applySyntaxCheck, captureNativeSources, checkRequest, entryFileFor,
   markNativeRunning, nativeRequest, projectPath, projectRevision,
 } from './state/native/native-run.ts';
-import type { LiveCommand, LiveReenterTarget } from './state/native/protocol.ts';
+import type { LiveCommand, LiveReenterTarget, WorkingFolder } from './state/native/protocol.ts';
 import {
   buildProjectIndex,
   projectFileByPath,
@@ -100,6 +103,9 @@ const FILES_ONLY: ReadonlySet<PanelName> = new Set(['files']);
 
 // Closing a tab: a file whose edits are not on disk asks first (save, discard, cancel).
 // Other files close at once; their edits stay in the workspace (user files are autosaved).
+
+const TERMINAL_BRIDGE: TerminalBridge = { connect: connectTerminal, ...terminalBridge };
+
 function needsCloseQuestion(file: WorkspaceFile | undefined): file is WorkspaceFile {
   return file !== undefined && file.backing !== undefined && file.text !== file.savedText;
 }
@@ -135,16 +141,8 @@ export function App() {
     else actions.closeTab(id);
   }, []);
 
-  // Leaving the page with edits not written to disk asks the browser's "leave site?" question.
-  const unsaved = unsavedDiskFiles(state).length > 0;
-  useEffect(() => {
-    if (!unsaved) return undefined;
-    function onLeave(e: BeforeUnloadEvent): void {
-      e.preventDefault();
-    }
-    window.addEventListener('beforeunload', onLeave);
-    return () => window.removeEventListener('beforeunload', onLeave);
-  }, [unsaved]);
+  // No "leave site?" question on reload: edits not written to disk are kept in browser storage
+  // and come back after a reload (state/files/persistence.ts).
 
   // With no tab open the explorer is the way back in, so it stays visible.
   const explorer =
@@ -580,6 +578,26 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const [watch, setWatch] = useState<ManorWatch | null>(null);
   const [liveId, setLiveId] = useState<string | null>(null);
   const [liveBusy, setLiveBusy] = useState(false);
+  const [bottomTab, setBottomTab] = useState<'console' | 'terminal'>('console');
+  // The project folder open now, described so the bridge can find it on disk for the shell.
+  const workingFolder = useMemo<WorkingFolder | null>(() => {
+    if (!file.origin.startsWith('folder:')) return null;
+    const folder = state.folders.find((f) => `folder:${f.id}` === file.origin);
+    if (folder === undefined) return null;
+    const encoder = new TextEncoder();
+    const files = state.files
+      .filter((f) => f.origin === file.origin && f.path !== undefined)
+      .sort((a, b) => (a.path ?? '').localeCompare(b.path ?? ''))
+      .slice(0, 12)
+      .map((f) => ({ path: f.path as string, size: encoder.encode(f.savedText).length }));
+    return { name: folder.name, files };
+  }, [file.origin, state.folders, state.files]);
+  // The dev server allows the Shell terminal (BOOBUG_SHELL=1).
+  const [shellAvailable, setShellAvailable] = useState(false);
+  useEffect(() => {
+    if (!state.native.available) return;
+    void checkBridge().then((health) => setShellAvailable(health?.shell === true));
+  }, [state.native.available]);
   const liveGeneration = useRef(0);
   const liveRequestBusy = useRef(false);
   const liveCommandBusy = useRef(false);
@@ -1884,6 +1902,25 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
         </div>
 
         {layout.console && (
+          <div className="bottom-tabs" role="tablist" aria-label="Console and terminal">
+            <button type="button" role="tab" aria-selected={bottomTab === 'console'}
+              onClick={() => setBottomTab('console')}>Console</button>
+            <button type="button" role="tab" aria-selected={bottomTab === 'terminal'}
+              onClick={() => setBottomTab('terminal')}>Terminal</button>
+          </div>
+        )}
+        {layout.console && bottomTab === 'terminal' && (
+          <TerminalPanel
+            bridge={TERMINAL_BRIDGE}
+            nativeAvailable={state.native.available}
+            shellAvailable={shellAvailable}
+            live={isDebug && state.native.available && session?.native === true}
+            inputOpen={liveId !== null}
+            folder={workingFolder}
+            onClose={() => frame.onToggle('console')}
+          />
+        )}
+        {layout.console && bottomTab === 'console' && (
           <ConsolePanel
             snapshot={current}
             output={state.output}

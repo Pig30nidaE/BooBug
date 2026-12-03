@@ -1,6 +1,7 @@
 // Live interactive LLDB-DAP session for jump, until, thread return, expr (variable edits),
 // and tape re-entry (boobug-game-concept.md §6-1, §6-2, §6-5).
-import { mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { type FileHandle, mkdtemp, open, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type {
@@ -14,7 +15,19 @@ import type {
   NativeValue,
 } from '../../src/state/native/protocol.ts';
 import { DapClient } from './dap.ts';
+import { TerminalHub } from './terminal.ts';
 import { compileProject, tools, toValue } from './trace.ts';
+
+// A FIFO for the program's stdin. The bridge holds it open read-write, so the program's open
+// for reading does not wait and the program sees end of input only when the bridge closes it.
+async function openStdinPipe(file: string, initial: string): Promise<FileHandle> {
+  await new Promise<void>((resolve, reject) => {
+    execFile('mkfifo', ['-m', '600', file], (error) => (error ? reject(error) : resolve()));
+  });
+  const handle = await open(file, 'r+');
+  if (initial.length > 0) await handle.write(initial);
+  return handle;
+}
 
 interface DapFrame {
   id: number;
@@ -43,12 +56,16 @@ interface ActiveSession {
   ended: NativeEnd | null;
   lastFrames: DapFrame[];
   breakpointFiles: Set<string>;
+  // The write end of the program's stdin, null after end of input.
+  stdin: FileHandle | null;
 }
 
 const IDLE_MS = 10 * 60_000;
 
 export class LiveLldbManager {
   private current: ActiveSession | null = null;
+  // Output of the live program for the Program terminal; cleared when a session starts.
+  readonly program = new TerminalHub();
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private counter = 0;
 
@@ -64,6 +81,8 @@ export class LiveLldbManager {
     if (sessionId !== undefined && this.current.id !== sessionId) return;
     const target = this.current;
     this.current = null;
+    await target.stdin?.close().catch(() => {});
+    target.stdin = null;
     if (this.idleTimer !== null) {
       clearTimeout(this.idleTimer);
       this.idleTimer = null;
@@ -182,7 +201,14 @@ export class LiveLldbManager {
     const heapFile = path.join(work, 'heap.log');
     const stdinFile = path.join(work, 'stdin.txt');
     await writeFile(heapFile, '');
-    await writeFile(stdinFile, req.request.stdin);
+    this.program.reset();
+    let stdin: FileHandle;
+    try {
+      stdin = await openStdinPipe(stdinFile, req.request.stdin);
+    } catch (error) {
+      await rm(work, { recursive: true, force: true }).catch(() => {});
+      return { ok: false, stage: 'bridge', message: `Could not make the stdin pipe: ${String(error)}` };
+    }
 
     const dap = new DapClient(lldbDap);
     const id = `live-${++this.counter}`;
@@ -200,12 +226,18 @@ export class LiveLldbManager {
       ended: null,
       lastFrames: [],
       breakpointFiles: new Set(),
+      stdin,
     };
     dap.on('event', (name: string, body: Record<string, unknown>) => {
       if (name === 'output' && (body.category === 'stdout' || body.category === 'stderr')) {
-        session.output += String(body.output ?? '');
+        const text = String(body.output ?? '');
+        session.output += text;
+        if (this.current === session) this.program.write(text);
       }
-      if (name === 'exited') session.exitCode = Number(body.exitCode);
+      if (name === 'exited') {
+        session.exitCode = Number(body.exitCode);
+        if (this.current === session) this.program.exit(session.exitCode);
+      }
     });
     this.current = session;
     this.touch();
@@ -227,7 +259,11 @@ export class LiveLldbManager {
         env: { BOOBUG_HEAP: heapFile },
         stopOnEntry: false,
         stdio: [stdinFile, null, null],
-        initCommands: ['settings set target.process.thread.step-avoid-regexp ^(bb_|__)'],
+        // This lldb-dap ignores `stdio`; target.input-path gives the program its stdin.
+        initCommands: [
+          'settings set target.process.thread.step-avoid-regexp ^(bb_|__)',
+          `settings set target.input-path "${stdinFile}"`,
+        ],
       });
       await initialized;
       if (req.target !== undefined) {
@@ -274,6 +310,27 @@ export class LiveLldbManager {
       await this.stop(id);
       return { ok: false, stage: 'bridge', message: error instanceof Error ? error.message : String(error) };
     }
+  }
+
+  // Keyboard input from the Program terminal. Not queued behind LLDB commands: a step may be
+  // waiting for exactly this input.
+  async input(data: string): Promise<{ ok: boolean; message?: string }> {
+    const s = this.current;
+    if (s === null || s.ended !== null) return { ok: false, message: 'No live program is running.' };
+    if (s.stdin === null) return { ok: false, message: 'Input was already closed (Ctrl+D).' };
+    this.touch();
+    await s.stdin.write(data);
+    return { ok: true };
+  }
+
+  // Ctrl+D: the program reads end of input.
+  async endInput(): Promise<{ ok: boolean }> {
+    const s = this.current;
+    if (s === null || s.stdin === null) return { ok: false };
+    const handle = s.stdin;
+    s.stdin = null;
+    await handle.close().catch(() => {});
+    return { ok: true };
   }
 
   private async applyBreakpoints(
