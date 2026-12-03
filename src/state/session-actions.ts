@@ -337,7 +337,10 @@ export function createSessionActions(
         return { ...s, native: { ...s.native, status: 'failed',
           message: 'Source changed during recording. Apply again to record this draft.' } };
       }
-      return applyNativeResult(s, active, entry, result, sources, startMode);
+      const next = applyNativeResult(s, active, entry, result, sources, startMode);
+      // A flow follows the run in its entry file (main), so that file becomes the open tab.
+      return next.mode === 'flow' && next.debugFileId !== null && next.debugFileId !== next.openFileId
+        ? openFileById(next, ctrl, next.debugFileId) : next;
     });
   }
 
