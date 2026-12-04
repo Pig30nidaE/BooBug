@@ -12,9 +12,10 @@ workspace-tools 작업 1에서 이 구조로 나눴다. `shell/`, `platform/`, `
 
 ```
 package.json, pnpm-lock.yaml, tsconfig.json, vite.config.ts, index.html
-examples/        interp/(해석기로 도는 예제와 기대 결과)
+examples/        c/(내장 C 예제), native/(clang + LLDB 예제), interp/(해석기 예제와 기대 결과)
 public/assets/   manor-3d/ 에셋 (모델, 동작, audio/)
-scripts/         examples-regression.ts, e2e.sh, prepare-manor-assets.py
+scripts/         examples-regression.ts, e2e.sh, prepare-manor-assets.py,
+                 verify-manor-*.mjs, record-manor-*.mjs(저택 브라우저 확인·녹화)
 server/bridge/   Vite dev 서버 플러그인: clang + lldb-dap 실행·녹화, live LLDB 세션 (Node)
 src/
   interp/        해석기: 파서, 실행, 타입 (순수 TS)
@@ -44,6 +45,6 @@ src/
 - spec은 세 파일이다: `requirements.md`, `design.md`, `tasks.md`
 - 새 모듈이나 큰 기능은 `.kiro/specs/<기능>/`에 이 세 파일을 먼저 만든다 (K1)
 - 작업을 끝내면 같은 PR에서 `tasks.md`의 상태를 바꾼다 (K2)
-- 지금 쓰는 spec: `workspace-tools`, `native-bridge`, `manor-flow`. `interpreter-pointers`는 아직 없다
-- 현재 저택 설계는 `manor-3d`, `manor-integration`, `manor-playability`, `manor-execution`, `manor-hazards`, `manor-readability`다.
+- spec 목록과 상태는 `product.md`의 `## 현재 작업 범위`가 기준이다. `interpreter-pointers`는 만들지 않는다(2026-11-29)
+- 현재 저택 설계는 `manor-3d`, `manor-integration`, `manor-playability`, `manor-execution`, `manor-hazards`, `manor-readability`, `manor-flow`, `manor-edit-flow`, `manor-function-create`, `manor-coding-loop`, `first-person-debug`(시점은 조감도로 바뀜)다.
 - 옛 데스크톱 설계는 삭제했다. 과거 내용은 Git 이력에서만 확인한다.

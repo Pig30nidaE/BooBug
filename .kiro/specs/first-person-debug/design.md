@@ -1,5 +1,7 @@
 # Design
 
+> 2026-12-04 (#46): the eye-level camera and the separately owned interior shell were removed. Debugging uses the orbit camera; closed empty rooms are hidden by fog.
+
 Reuse the Three.js world, actor routes, room props and presentation clock. Keep pending and displayed snapshots/events separate; commit both at the apply phase. Only adjacent observed steps animate. History seeks apply immediately. The perspective camera tracks the next route waypoint, then the observed changed token or idle workbench. Exploration takes over at the viewed position and pauses playback; the camera status distinguishes manual look from free movement.
 
 Build a separately owned interior shell visible only at eye level. Keep the orbit cutaways and wardrobe intact. The wardrobe suspends trace time.

@@ -1,5 +1,7 @@
 # 3D 저택
 
+> 2026-12-04 (#50): the heap graveyard (garden stairs, graves, ghosts) was removed from geometry, navigation and HUD. Heap blocks, including leaks at exit, are shown in Inspect.
+
 - 분석된 C 함수는 찾아갈 수 있는 작업실로 나타낸다.
 - 연결된 복도, 작업실, 지하실과 묘지를 걸어서 탐험한다.
 - 코드 편집, 단계 실행과 되감기는 기존 웹 앱 상태를 사용한다.

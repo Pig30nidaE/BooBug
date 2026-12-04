@@ -1,5 +1,7 @@
 # 3D 저택 설계
 
+> 2026-12-04 (#50): the heap graveyard (garden stairs, graves, ghosts) was removed from geometry, navigation and HUD. Heap blocks, including leaks at exit, are shown in Inspect.
+
 기존 저택이 들어간 웹 앱 `c0639ba`에서 시작한다. CodeMirror, C 해석기와 실행 스냅샷은 현재 상태를 공유한다.
 
 기존 Phaser 맵은 호출 관계를 한눈에 보여 준다. Three.js는 glTF 골격과 실시간 조명을 처리한다. 탐험 화면에 3D를 두고 기존 맵을 `Call map`으로 제공한다.
