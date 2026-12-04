@@ -2,6 +2,7 @@
 // Imports no React, Phaser, CodeMirror, or DOM (boundary rule A1).
 import { peekNextLine } from '../interp/interpreter.ts';
 import type { Status } from '../interp/types.ts';
+import { executionRun } from './session-actions.ts';
 import type { Store } from './store.ts';
 import { buildEvents, type TimelineEvent } from './timeline-events.ts';
 import type { CursorState, WorkspaceState } from './types.ts';
@@ -32,7 +33,7 @@ export interface GameApi {
 }
 
 export function executionLocationOf(state: WorkspaceState): ExecutionLocation | null {
-  const session = state.session;
+  const session = executionRun(state).session;
   if (session === null) return null;
   const snap = session.log[session.selected];
   if (snap === undefined) return null;
@@ -52,8 +53,8 @@ export function createGameApi(store: Store): GameApi {
   return {
     getExecutionLocation: () => executionLocationOf(store.getState()),
     getSelection: () => store.getState().cursor,
-    getBreakpoints: () => store.getState().breakpoints,
-    getOutput: () => store.getState().output,
+    getBreakpoints: () => executionRun(store.getState()).breakpoints,
+    getOutput: () => executionRun(store.getState()).output,
 
     subscribe<T>(selector: (state: WorkspaceState) => T, listener: (value: T) => void): () => void {
       let prev = selector(store.getState());
@@ -66,9 +67,9 @@ export function createGameApi(store: Store): GameApi {
     },
 
     onBreakpointsChanged(listener: (change: BreakpointChange) => void): () => void {
-      let prev = new Set(store.getState().breakpoints);
+      let prev = new Set(executionRun(store.getState()).breakpoints);
       return store.subscribe(() => {
-        const cur = store.getState().breakpoints;
+        const cur = executionRun(store.getState()).breakpoints;
         const added = [...cur].filter((line) => !prev.has(line));
         const removed = [...prev].filter((line) => !cur.has(line));
         if (added.length === 0 && removed.length === 0) return;
@@ -78,10 +79,10 @@ export function createGameApi(store: Store): GameApi {
     },
 
     onRunEvent(listener: (event: TimelineEvent) => void): () => void {
-      let lastSession = store.getState().session;
+      let lastSession = executionRun(store.getState()).session;
       let emitted = lastSession === null ? 0 : lastSession.log.length;
       return store.subscribe(() => {
-        const session = store.getState().session;
+        const session = executionRun(store.getState()).session;
         if (session === null) {
           lastSession = null;
           emitted = 0;

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { findResumeStep, mapLine, reenterStepFor } from './flow.ts';
 import type { NativeRunRequest, NativeRunResult, NativeStep } from './native/protocol.ts';
 import { createController } from './session.ts';
-import { createSessionActions, openFile } from './session-actions.ts';
+import { createSessionActions, executionRun, openFile } from './session-actions.ts';
 import { createStore, initialWorkspace } from './store.ts';
 import type { WorkspaceFile } from './types.ts';
 
@@ -226,7 +226,7 @@ test('setFlowSpeed changes the speed once', () => {
   assert.equal(calls, 1);
 });
 
-test('a flow started from another file of a folder opens the entry file', async () => {
+test('a flow started from another file keeps that editor tab active', async () => {
   const store = createStore(initialWorkspace());
   const runner = { run: async (request: NativeRunRequest) => fakeRun(request) };
   const actions = createSessionActions(store, createController(), null, null, runner);
@@ -240,6 +240,38 @@ test('a flow started from another file of a folder opens the entry file', async 
   await actions.startFlow();
   const s = store.getState();
   assert.equal(s.mode, 'flow');
-  assert.equal(s.files.find((f) => f.id === s.openFileId)?.path, 'main.c');
-  assert.ok((s.session?.log.length ?? 0) > 1);
+  assert.equal(s.openFileId, util.id);
+  assert.ok((executionRun(s).session?.log.length ?? 0) > 1);
+});
+
+test('flow keeps advancing after its entry tab closes and resumes after explicit stop', async () => {
+  const { store, actions, runs } = flowWorkspace();
+  const entry = store.getState().openFileId!;
+  await actions.startFlow();
+  actions.closeTab(entry);
+  assert.equal(store.getState().openFileId, null);
+  assert.equal(store.getState().mode, 'flow');
+  actions.stepIn();
+  assert.equal(executionRun(store.getState()).session?.selected, 1);
+  actions.stopFlow();
+  assert.equal(store.getState().mode, 'edit');
+  actions.openFile(entry);
+  await actions.startFlow();
+  assert.equal(runs(), 1);
+  assert.equal(executionRun(store.getState()).session?.selected, 1);
+});
+
+test('editing a recorded sibling stops flow without activating its entry', async () => {
+  const { store, actions } = flowWorkspace();
+  const main = store.getState().files[0];
+  const helper = { ...main, id: 'folder:f1/helper.c', name: 'helper.c', path: 'helper.c', text: 'int helper;', savedText: 'int helper;' };
+  store.update(state => ({ ...state, files: [...state.files, helper] }));
+  await actions.startFlow();
+  actions.openFile(helper.id);
+  assert.equal(store.getState().mode, 'flow');
+  actions.stepIn();
+  actions.editOpenFile('int helper = 1;');
+  assert.equal(store.getState().mode, 'edit');
+  assert.equal(store.getState().flowResume?.step, 1);
+  assert.equal(store.getState().openFileId, helper.id);
 });

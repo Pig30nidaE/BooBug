@@ -2,7 +2,7 @@ import type { Session } from './session.ts';
 import type { WorkspaceFile, WorkspaceState } from './types.ts';
 
 function debugSession(state: WorkspaceState): Session | null {
-  if (state.mode !== 'debug' || state.debugFileId === null) return null;
+  if (state.mode === 'edit' || state.debugFileId === null) return null;
   return state.debugFileId === state.openFileId ? state.session
     : state.parked.get(state.debugFileId)?.session ?? null;
 }
@@ -35,6 +35,6 @@ export function hasUnappliedEdits(state: WorkspaceState, session: Session | null
       !accepted.some(source => source.fileId === file.id));
   }
   const owner = state.files.find(file => file.id ===
-    (state.mode === 'debug' ? state.debugFileId : state.openFileId));
+    (state.debugFileId ?? state.openFileId));
   return owner !== undefined && owner.text !== session.source;
 }

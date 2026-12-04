@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { activeDebugSession, createSessionActions, openFile } from '../session-actions.ts';
+import { activeDebugSession, createSessionActions, executionFile, executionRun, openFile } from '../session-actions.ts';
 import { acceptedSource, hasUnappliedEdits } from '../source-history.ts';
 import { createStore, initialWorkspace } from '../store.ts';
 import type { NativeRunRequest, NativeRunResult } from './protocol.ts';
@@ -216,6 +216,86 @@ test('a live session update stays under its entry when a helper tab is open', as
   assert.equal(hasUnappliedEdits(state, updated), false);
 });
 
+test('closing the entry and remaining tabs preserves execution, console and breakpoints', async () => {
+  const { store, actions, pending, entryId, helperId } = projectSetup();
+  actions.openFile(entryId);
+  actions.toggleBreakpoint(3);
+  actions.openFile(helperId);
+  const run = actions.runNative();
+  pending[0](success(2));
+  await run;
+  actions.closeTab(entryId);
+  actions.closeTab(helperId);
+  assert.equal(store.getState().openFileId, null);
+  assert.equal(store.getState().mode, 'debug');
+  assert.equal(executionFile(store.getState())?.id, entryId);
+  assert.ok(executionRun(store.getState()).breakpoints.has(3));
+  actions.stepIn();
+  assert.equal(executionRun(store.getState()).session?.selected, 1);
+  actions.select(0);
+  actions.continueRun();
+  actions.select(0);
+  actions.appendConsoleLine('message');
+  assert.deepEqual(executionRun(store.getState()).output, ['message']);
+  actions.clearConsole();
+  assert.deepEqual(executionRun(store.getState()).output, []);
+  assert.equal(store.getState().openFileId, null);
+  actions.openFile(entryId);
+  assert.ok(store.getState().breakpoints.has(3));
+});
+
+test('recording completes under its entry after the initiating tab closes', async () => {
+  const { store, actions, pending, entryId, helperId } = projectSetup();
+  const run = actions.runNative();
+  actions.closeTab(helperId);
+  actions.closeTab(entryId);
+  pending[0](success(2));
+  await run;
+  assert.equal(store.getState().openFileId, null);
+  assert.equal(store.getState().debugFileId, entryId);
+  assert.equal(executionRun(store.getState()).session?.entryFileId, entryId);
+});
+
+test('removing the project ends its closed entry run', async () => {
+  const { store, actions, pending, folder, entryId } = projectSetup();
+  const run = actions.runNative();
+  pending[0](success(2));
+  await run;
+  actions.closeTab(entryId);
+  actions.closeFolder(folder);
+  assert.equal(store.getState().mode, 'edit');
+  assert.equal(store.getState().debugFileId, null);
+  assert.equal(store.getState().parked.has(entryId), false);
+});
+
+test('closing the active entry parks its run while another tab stays open', async () => {
+  const { store, actions, pending, entryId, helperId } = projectSetup();
+  const run = actions.runNative();
+  pending[0](success(2));
+  await run;
+  actions.openFile(entryId);
+  actions.closeTab(entryId);
+  assert.equal(store.getState().openFileId, helperId);
+  actions.stepIn();
+  assert.equal(executionRun(store.getState()).session?.selected, 1);
+  assert.equal(store.getState().openFileId, helperId);
+  assert.equal(store.getState().openTabs.includes(entryId), false);
+});
+
+test('closing a project invalidates its pending recording even if reopened', async () => {
+  const { store, actions, pending } = setup();
+  const folder = store.getState().folders[0].id;
+  const run = actions.runNative();
+  actions.closeFolder(folder);
+  actions.openProject({ name: 'proj', access: 'readonly', notice: null,
+    entries: [{ path: 'main.c', text: SOURCE }] }, null);
+  pending[0](success(2));
+  await run;
+  assert.equal(store.getState().mode, 'edit');
+  assert.equal(store.getState().native.status, 'idle');
+  assert.equal(activeDebugSession(store.getState()), null);
+});
+
 test('helper changes, added files and header changes are project drafts', async () => {
   const { store, actions, pending, folder } = projectSetup();
   const run = actions.runNative();
@@ -260,9 +340,9 @@ test('helper compile failure preserves the parked trace and discard clears its e
   assert.equal(activeDebugSession(store.getState()), accepted);
   assert.equal(store.getState().debugFileId, entryId);
   assert.equal(store.getState().mode, 'debug');
-  assert.ok(store.getState().sourceError);
+  assert.ok(executionRun(store.getState()).sourceError);
   actions.editOpenFile(PROJECT_HELPER);
-  assert.equal(store.getState().sourceError, null);
+  assert.equal(executionRun(store.getState()).sourceError, null);
   assert.equal(hasUnappliedEdits(store.getState(), accepted), false);
   assert.equal(activeDebugSession(store.getState()), accepted);
 });
@@ -354,7 +434,7 @@ test('header Apply sends an incomplete entry to the compiler and retains the acc
   await Promise.resolve();
   assert.equal(store.getState().native.status, 'failed');
   assert.equal(activeDebugSession(store.getState()), accepted);
-  assert.match(store.getState().sourceError?.message ?? '', /expected declaration/);
+  assert.match(executionRun(store.getState()).sourceError?.message ?? '', /expected declaration/);
 });
 
 import type { WorkspaceState } from '../types.ts';

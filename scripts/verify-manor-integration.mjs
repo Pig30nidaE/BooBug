@@ -36,12 +36,15 @@ try {
   }, source);
   const read = () => page.evaluate(async () => {
     const { store } = await import('/src/state/app-store.ts');
+    const { executionRun } = await import('/src/state/session-actions.ts');
     const state = store.getState();
+    const session = executionRun(state).session;
     return {
-      source: state.session?.source, selected: state.session?.selected,
+      source: session?.source, selected: session?.selected,
       text: state.files.find(file => file.id === state.openFileId)?.text,
-      exit: state.session?.log.at(-1)?.returnValue,
-      native: state.native.status, recorded: state.session?.sourceFiles,
+      exit: session?.log.at(-1)?.returnValue,
+      native: state.native.status, recorded: session?.sourceFiles,
+      mode: state.mode, owner: state.debugFileId, active: state.openFileId, tabs: state.openTabs,
     };
   });
   async function until(predicate) {
@@ -244,6 +247,58 @@ try {
   await manor.getByRole('button', { name: 'Run to end', exact: true }).click();
   await until(state => state.exit === 7);
   console.log('PASS native exit value 7');
+
+  await page.locator('.btn-stop').click();
+  const multiSource = 'int helper(int n);\nint main(void) {\n  int n = 3;\n  int output = helper(n);\n  return output;\n}\n';
+  await page.evaluate(async text => {
+    const { actions } = await import('/src/state/app-store.ts');
+    actions.openProject({ name: 'tab-independence', access: 'readonly', notice: null,
+      entries: [
+        { path: 'main.c', text },
+        { path: 'helper.c', text: 'int helper(int n) {\n  return n + 2;\n}\n' },
+      ] }, null);
+  }, multiSource);
+  await page.getByRole('button', { name: 'START DEBUG', exact: true }).click();
+  const started = await until(state => state.mode === 'debug' && state.source === multiSource);
+  const showCode = page.getByRole('button', { name: 'Code panel · show', exact: true });
+  if (await showCode.isVisible()) await showCode.click();
+  const fullDebugCanvas = await canvasSize();
+  await page.getByRole('button', { name: 'Close main.c', exact: true }).click();
+  const closed = await until(state => state.tabs.length === 0);
+  assert.equal(closed.active, null);
+  assert.equal(closed.owner, started.owner);
+  assert.equal(closed.mode, 'debug');
+  assert.equal(closed.selected, started.selected);
+  assert.deepEqual(await canvasSize(), fullDebugCanvas);
+  await manor.getByRole('button', { name: 'Step in', exact: true }).click();
+  const stepped = await until(state => state.selected > closed.selected);
+  assert.deepEqual(stepped.tabs, [], 'Stepping must not reopen the entry tab');
+  await manor.getByRole('button', { name: 'Back one step', exact: true }).click();
+  await until(state => state.selected === closed.selected && state.tabs.length === 0);
+  const showFiles = page.getByRole('button', { name: 'Files · show', exact: true });
+  if (await showFiles.isVisible()) await showFiles.click();
+  await page.locator('.ex-name[title="helper.c"]').click();
+  const helperOpened = await until(state => state.tabs.length === 1 && state.active?.endsWith('/helper.c'));
+  assert.equal(helperOpened.owner, started.owner);
+  assert.equal(helperOpened.selected, closed.selected);
+  await page.locator('.ex-name[title="main.c"]').click();
+  await page.locator('.ex-name[title="helper.c"]').click();
+  await page.getByRole('button', { name: 'Close main.c', exact: true }).click();
+  const inactiveClosed = await until(state => state.tabs.length === 1 && state.active?.endsWith('/helper.c'));
+  assert.equal(inactiveClosed.owner, started.owner);
+  await manor.getByRole('button', { name: 'Step in', exact: true }).click();
+  const replayed = await until(state => state.selected === stepped.selected);
+  assert.deepEqual(replayed.tabs, inactiveClosed.tabs);
+  await manor.getByRole('button', { name: 'Run to end', exact: true }).click();
+  const finished = await until(state => state.exit === 5);
+  assert.deepEqual(finished.tabs, inactiveClosed.tabs, 'Running must not reopen or switch tabs');
+  assert.equal(finished.active, inactiveClosed.active);
+  assert.equal(finished.owner, started.owner);
+  await page.getByRole('button', { name: 'Close helper.c', exact: true }).click();
+  await until(state => state.tabs.length === 0 && state.mode === 'debug' && state.exit === 5);
+  await page.locator('.btn-stop').click();
+  await until(state => state.mode === 'edit');
+  console.log('PASS live LLDB continues while active, inactive and final editor tabs are closed');
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

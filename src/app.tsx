@@ -83,7 +83,7 @@ import {
   symbolAtCursor,
   symbolByRoom,
 } from './state/project.ts';
-import { activeDebugSession, atWorkspaceBreakpoint, openFile } from './state/session-actions.ts';
+import { activeDebugSession, atWorkspaceBreakpoint, executionFile, executionRun, openFile } from './state/session-actions.ts';
 import { acceptedSource, hasUnappliedEdits } from './state/source-history.ts';
 import {
   type FunctionFile, type FunctionSpec, functionHeader, functionSpecError, insertFunction,
@@ -148,6 +148,10 @@ export function App() {
   const [dropping, setDropping] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const file = openFile(state);
+  // Closing the final editor tab must not unmount the workbench (which owns live LLDB).
+  const pendingFile = state.native.status === 'running'
+    ? state.files.find(item => item.id === state.native.fileId) ?? null : null;
+  const contextFile = file ?? executionFile(state) ?? pendingFile;
 
   // Global F1 shortcut toggles the Help & Shortcuts modal (requirement 9.1).
   useEffect(() => {
@@ -163,7 +167,7 @@ export function App() {
 
   // I toggles the Inspector through the same path as the rail button (requirement 10).
   // Refs keep the listener from reading a stale layout or panel set.
-  const available = file === null ? FILES_ONLY : ALL_PANELS;
+  const available = contextFile === null ? FILES_ONLY : ALL_PANELS;
   const availableRef = useRef(available);
   availableRef.current = available;
   const layoutRef = useRef(layout);
@@ -197,10 +201,13 @@ export function App() {
   // No "leave site?" question on reload: edits not written to disk are kept in browser storage
   // and come back after a reload (state/files/persistence.ts).
 
-  // With no tab open the explorer is the way back in, so it stays visible.
+  // Only an idle, empty workspace needs to force the explorer open.
   const explorer =
-    layout.files || file === null ? (
-      <FilesPanel state={state} onClose={() => toggle('files')} />
+    layout.files || contextFile === null ? (
+      <FilesPanel state={state} onClose={() => toggle('files')} onOpen={id => {
+        actions.openFile(id);
+        if (!layout.code) toggle('code');
+      }} />
     ) : null;
   const frame = { layout, onToggle: toggle, explorer, onOpenHelp: () => setHelpOpen(true) };
   const pane = (props: Omit<EditorPaneProps, 'state' | 'file' | 'onRequestClose'>) =>
@@ -208,17 +215,16 @@ export function App() {
       <EditorPane state={state} file={file} onRequestClose={requestClose} {...props} />
     );
 
-  const debugSession = activeDebugSession(state);
-  const activeSession = state.mode === 'debug' ? debugSession : state.session;
+  const activeSession = executionRun(state).session;
 
   let body: ReactNode;
-  if (file === null) body = <EmptyWorkspace state={state} frame={frame} />;
+  if (contextFile === null) body = <EmptyWorkspace state={state} frame={frame} />;
   else {
     body = (
       <Workbench
         state={state}
         session={activeSession}
-        file={file}
+        file={contextFile}
         frame={frame}
         onResize={setLayout}
         pane={pane}
@@ -370,14 +376,16 @@ function EmptyWorkspace({ state, frame }: { state: WorkspaceState; frame: FrameP
   );
 }
 
-function FilesPanel({ state, onClose }: { state: WorkspaceState; onClose: () => void }) {
+function FilesPanel({ state, onClose, onOpen }: {
+  state: WorkspaceState; onClose: () => void; onOpen: (id: string) => void;
+}) {
   return (
     <Explorer
       files={state.files}
       folders={state.folders}
       openFileId={state.openFileId}
       openTabs={state.openTabs}
-      onOpen={actions.openFile}
+      onOpen={onOpen}
       onClose={onClose}
       onOpenFolder={() => void openFolder()}
       onCreateInFolder={createFileInFolder}
@@ -588,15 +596,18 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   // A flow follows a recorded run like debug play, without breakpoints or debug controls.
   const isFlow = state.mode === 'flow' && session !== null;
   const tracing = isDebug || isFlow;
+  const editorOpen = state.openFileId !== null;
+  const runFile = executionFile(state) ?? file;
+  const runState = executionRun(state);
   const editorText = file.text;
-  const sourceError = state.sourceError;
-  const headerNotice = openFileNotice(file);
+  const sourceError = runState.sourceError;
+  const headerNotice = editorOpen ? openFileNotice(file) : null;
   const native = state.native;
-  const nativeHere = native.available && native.fileId === file.id;
+  const nativeHere = native.available && (native.fileId === runFile.id || native.fileId === state.openFileId);
   // With the bridge, clang checks the open C file 500 ms after typing stops, so the editor
   // shows clang's compile errors and warnings.
   useEffect(() => {
-    if (!native.available || file.kind !== 'c') return;
+    if (!native.available || !editorOpen || file.kind !== 'c') return;
     const fileId = file.id;
     const text = file.text;
     const timer = window.setTimeout(() => {
@@ -605,7 +616,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
       });
     }, 500);
     return () => window.clearTimeout(timer);
-  }, [native.available, file]);
+  }, [native.available, editorOpen, file]);
   const compiling = native.available && native.status === 'running';
   const [lastRewindMs, setLastRewindMs] = useState<number | null>(null);
   const [bench, setBench] = useState<RewindBench | null>(null);
@@ -629,17 +640,17 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const [bottomTab, setBottomTab] = useState<'console' | 'terminal'>('console');
   // The project folder open now, described so the bridge can find it on disk for the shell.
   const workingFolder = useMemo<WorkingFolder | null>(() => {
-    if (!file.origin.startsWith('folder:')) return null;
-    const folder = state.folders.find((f) => `folder:${f.id}` === file.origin);
+    if (!runFile.origin.startsWith('folder:')) return null;
+    const folder = state.folders.find((f) => `folder:${f.id}` === runFile.origin);
     if (folder === undefined) return null;
     const encoder = new TextEncoder();
     const files = state.files
-      .filter((f) => f.origin === file.origin && f.path !== undefined)
+      .filter((f) => f.origin === runFile.origin && f.path !== undefined)
       .sort((a, b) => (a.path ?? '').localeCompare(b.path ?? ''))
       .slice(0, 12)
       .map((f) => ({ path: f.path as string, size: encoder.encode(f.savedText).length }));
     return { name: folder.name, files };
-  }, [file.origin, state.folders, state.files]);
+  }, [runFile.origin, state.folders, state.files]);
   // The dev server allows the Shell terminal (BOOBUG_SHELL=1).
   const [shellAvailable, setShellAvailable] = useState(false);
   useEffect(() => {
@@ -650,7 +661,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const liveRequestBusy = useRef(false);
   const liveCommandBusy = useRef(false);
   const manorHandle = useRef<ManorPlayHandle | null>(null);
-  const project = useMemo(() => buildProjectIndex(state, file), [state.files, state.folders, file]);
+  const project = useMemo(() => buildProjectIndex(state, runFile), [state.files, state.folders, runFile]);
   const projectRef = useRef(project);
   const purposes = useMemo(() => projectRoomPurposes(project, state.files), [project, state.files]);
   const orderedRooms = useMemo(() => orderProjectRooms(project, state.files), [project, state.files]);
@@ -687,8 +698,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   projectRef.current = world.project;
   // The function room that holds the editor caret, so moving the caret walks the manor character.
   const cursorRoom = useMemo(
-    () => symbolAtCursor(project, file.id, state.cursor.line)?.room ?? null,
-    [project, file.id, state.cursor.line],
+    () => editorOpen ? symbolAtCursor(project, file.id, state.cursor.line)?.room ?? null : null,
+    [editorOpen, project, file.id, state.cursor.line],
   );
   const rewindStart = useRef<number | null>(null);
   const upper = useRef<HTMLDivElement>(null);
@@ -704,23 +715,11 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
 
   const fallbackSnapshot = useMemo(() => idleSnapshot(rooms[0] ?? 'main'), [rooms]);
   const current = session !== null ? session.log[session.selected] : fallbackSnapshot;
-  const isDebugFile =
-    tracing &&
+  // Stepping changes the highlighted line, never the active editor tab or tab list.
+  const isDebugFile = tracing && editorOpen &&
     (current.file !== undefined
-      ? projectPath(file) === current.file || file.name === current.file
+      ? projectFileByPath(state, runFile, current.file)?.id === file.id
       : state.debugFileId === file.id);
-  // In multi-file debug mode, stepping into another .c file opens its tab automatically.
-  const lastFollowedStep = useRef<number | null>(null);
-  useEffect(() => {
-    if (!isDebug || session === null || current.file === undefined) {
-      lastFollowedStep.current = null;
-      return;
-    }
-    if (coding !== null || lastFollowedStep.current === session.selected) return;
-    lastFollowedStep.current = session.selected;
-    const target = projectFileByPath(store.getState(), file, current.file);
-    if (target !== null && target.id !== file.id) actions.openFile(target.id);
-  }, [isDebug, session, current.file, file, coding]);
   const running = isDebug && current.status === 'running';
   const events = useMemo(
     () => (session !== null ? buildEvents(session.log, session.program) : []),
@@ -740,7 +739,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
         ? sourceError
         : null;
   const highlightLine = runtimeError !== null ? runtimeError.line : nextLine;
-  const acceptedText = acceptedSource(state, file);
+  const acceptedText = editorOpen ? acceptedSource(state, file) : null;
   const dirty = isDebug && session !== null && hasUnappliedEdits(state, session);
   const topFrame = current.frames[current.frames.length - 1];
   const topFn = topFrame?.fn ?? rooms[0] ?? 'main';
@@ -764,9 +763,10 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     const range = functionRange(session.program, topFrame.fn, lineCount);
     return range === null ? null : { vars: topFrame.vars, ...range };
   }, [isDebugFile, session, current, topFrame, lineCount]);
-  const hasBreakpoints = state.breakpoints.size > 0;
+  const breakpointKey = JSON.stringify(projectBreakpoints(state, runFile));
+  const hasBreakpoints = breakpointKey !== '{}';
   const manorMode = tracing ? 'night' : 'day';
-  const atBreakpoint = isDebug && !dirty && nextLine !== null && state.breakpoints.has(nextLine);
+  const atBreakpoint = isDebug && !dirty && session !== null && atWorkspaceBreakpoint(state, session);
   const watchValue = watchedValue(current, watch);
   const consumedJump = useRef<number | undefined>(undefined);
   const jumpTo = useMemo(
@@ -845,23 +845,23 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   layoutRef.current = layout;
 
   const onManorLocate = useCallback((fn: string, line?: number) => {
-    // Only deliberate navigation in the manor follows the explorer into the editor.
-    // A passive location update (for example after switching tabs or a flow stop)
-    // must not change the file while the user is typing in the code panel.
+    // A location update may highlight the currently open tab but cannot open a closed one.
     if (!layoutRef.current.code || !document.activeElement?.closest('.manor-play')) return;
     const s = store.getState();
     const sym = symbolByRoom(projectRef.current, fn);
     if (sym !== null) {
-      if (sym.fileId !== s.openFileId) actions.openFile(sym.fileId);
+      if (sym.fileId !== s.openFileId) return;
       const targetLine = line ?? sym.line;
       setFollowEditor((prev) => ({ line: targetLine, request: (prev?.request ?? 0) + 1 }));
       return;
     }
-    const text = openFile(s)?.text ?? '';
+    const active = openFile(s);
+    if (active === null || active.id !== executionFile(s)?.id) return;
+    const text = active.text;
     const target =
       line ??
       functionsOf(text).find((f) => f.name === fn)?.line ??
-      s.session?.program.functions.find((f) => f.name === fn)?.line;
+      executionRun(s).session?.program.functions.find((f) => f.name === fn)?.line;
     if (target !== undefined) {
       setFollowEditor((prev) => ({ line: target, request: (prev?.request ?? 0) + 1 }));
     }
@@ -871,7 +871,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   // deletes, where new code goes).
   const [aim, setAim] = useState<ManorAimTarget | null>(null);
   const editorAim = useMemo<ManorAim | null>(() => {
-    if (tracing || aim === null) return null;
+    if (!editorOpen || tracing || aim === null) return null;
     const sym = symbolByRoom(project, aim.room);
     if (sym === null || sym.fileId !== file.id) return null;
     const lines = file.text.split('\n');
@@ -884,7 +884,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
       unwrapLines: unwrap?.removed ?? null,
       insertAfter: file.readOnly ? 0 : insertionPoint(lines, aim.line).index,
     };
-  }, [tracing, aim, project, file.id, file.text, file.readOnly]);
+  }, [editorOpen, tracing, aim, project, file.id, file.text, file.readOnly]);
 
   const historyRef = useRef<CodeHistory>(EMPTY_HISTORY);
   const [canUndo, setCanUndo] = useState(false);
@@ -957,7 +957,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
 
   // Hotbar 8 in the manor: writes a new function into a project file. The manor walks into
   // its room once the room exists (after Apply while debugging).
-  const functionFiles = useMemo<FunctionFile[]>(() => projectFilesOf(state, file)
+  const functionFiles = useMemo<FunctionFile[]>(() => projectFilesOf(state, runFile)
     .filter((item) => !item.readOnly)
     .map((item) => ({
       id: item.id,
@@ -965,7 +965,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
       text: item.text,
       functions: project.symbols.filter((sym) => sym.fileId === item.id)
         .map((sym) => ({ name: sym.fn, room: sym.room })),
-    })), [state, file, project]);
+    })), [state, runFile, project]);
   const onManorCreateFunction = useCallback((fileId: string, spec: FunctionSpec): string | null => {
     const s = store.getState();
     const target = s.files.find((item) => item.id === fileId);
@@ -1023,7 +1023,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     (fn: string, line?: number, path?: string) => {
       const s = store.getState();
       const active = s.files.find(item => item.id === projectRef.current.symbols[0]?.fileId)
-        ?? openFile(s);
+        ?? executionFile(s);
       const recorded = path !== undefined && active !== null ? projectFileByPath(s, active, path) : null;
       if (line !== undefined && recorded !== null) {
         if (recorded.id !== s.openFileId) actions.openFile(recorded.id);
@@ -1039,11 +1039,13 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
         showPanel('code');
         return;
       }
-      const text = openFile(s)?.text ?? '';
+      if (active === null) return;
+      if (active.id !== s.openFileId) actions.openFile(active.id);
+      const text = active.text;
       const target =
         line ??
         functionsOf(text).find((f) => f.name === fn)?.line ??
-        s.session?.program.functions.find((f) => f.name === fn)?.line;
+        executionRun(s).session?.program.functions.find((f) => f.name === fn)?.line;
       if (target !== undefined) actions.setCursor(target, null, true);
       showPanel('code');
     },
@@ -1055,9 +1057,9 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     const state = store.getState();
     const symbol = symbolByRoom(projectRef.current, room);
     const active = state.files.find(item => item.id ===
-      (symbol?.fileId ?? projectRef.current.symbols[0]?.fileId)) ?? openFile(state);
+      (symbol?.fileId ?? projectRef.current.symbols[0]?.fileId)) ?? executionFile(state);
     const recorded = path && active ? projectFileByPath(state, active, path) : null;
-    const fileId = recorded?.id ?? symbol?.fileId;
+    const fileId = recorded?.id ?? symbol?.fileId ?? active?.id;
     if (fileId && state.openFileId !== fileId) actions.openFile(fileId);
     const selected = openFile(store.getState());
     if (!selected) return;
@@ -1080,11 +1082,10 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   }, []);
   const onManorFollow = useCallback(() => actions.setDebugView('play'), []);
   const onManorPause = useCallback(() => setAnimating(false), []);
-  const codingVisible = coding !== null &&
-    coding.fileId === file.id;
+  const codingVisible = coding !== null && editorOpen && coding.fileId === file.id;
   useEffect(() => {
-    if (layout.code) setCoding(null);
-  }, [layout.code]);
+    if (layout.code || coding !== null && coding.fileId !== state.openFileId) setCoding(null);
+  }, [layout.code, state.openFileId, coding]);
   useEffect(() => {
     if (acceptedText === null || !codingVisible) return;
     setCoding(previous => previous && previous.baseline !== acceptedText
@@ -1202,14 +1203,13 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
 
   // Flow mode: each step takes about FLOW_STEP_MS (the manor shortens the walk and action to
   // fit), then the next step. Breakpoints do not stop it; it waits at the end until STOP.
-  const flowPlaying = isFlow && current.status === 'running' && !compiling &&
-    state.openFileId === state.debugFileId;
+  const flowPlaying = isFlow && current.status === 'running' && !compiling;
   const flowStepMs = FLOW_STEP_MS[state.flowSpeed];
   const advanceFlow = useEffectEvent(() => {
     if (!flowPlaying) return;
     const before = current;
     actions.stepIn();
-    const after = store.getState().session;
+    const after = executionRun(store.getState()).session;
     if (after === null) return;
     captureBeat(before, after, true, false);
   });
@@ -1245,13 +1245,14 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     void actions.startFlow().finally(() => setFlowStarting(null));
   }
   function onStopFlow(): void {
+    const stoppedAt = executionRun(store.getState()).session?.selected ?? 0;
     setCue(null);
-    actions.stopFlow();
-    actions.appendConsoleLine(`Flow stopped at step ${store.getState().session?.selected ?? 0}. ` +
+    actions.appendConsoleLine(`Flow stopped at step ${stoppedAt}. ` +
       'Edit the code, then START to go on or START DEBUG to debug from here.');
+    actions.stopFlow();
   }
-  const flowControls: FlowControls | null = file.kind !== 'c' ? null : {
-    canStart: state.native.available && !compiling,
+  const flowControls: FlowControls | null = runFile.kind !== 'c' ? null : {
+    canStart: editorOpen && state.native.available && !compiling,
     startHint: !state.native.available
       ? 'Flow needs the clang + lldb-dap bridge (pnpm dev with clang and lldb-dap installed)'
       : state.flowResume !== null ? 'Go on following the code from where the flow stopped'
@@ -1320,8 +1321,9 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     }
     if (hasBreakpoints) actions.continueRun();
     else actions.runToEnd();
-    captureBeat(current, store.getState().session);
-    setCue(stoppedAtBreakpoint(store.getState().session) ? { kind: 'breakpoint' } : null);
+    const after = activeDebugSession(store.getState());
+    captureBeat(current, after);
+    setCue(stoppedAtBreakpoint(after) ? { kind: 'breakpoint' } : null);
   }
 
   function onRunToEnd(): void {
@@ -1361,11 +1363,11 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     const before = session;
     actions.resumeWithEdits();
     const after = store.getState();
-    if (after.sourceError !== null) {
+    if (executionRun(after).sourceError !== null) {
       setCue({ kind: 'patch-rejected' });
       return;
     }
-    const accepted = after.session;
+    const accepted = executionRun(after).session;
     const line =
       before === null || accepted === null ? null : firstChangedLine(before.source, accepted.source);
     setCue(
@@ -1382,7 +1384,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     setExecution(null);
     setCue(null);
     setBench(actions.benchmarkRewinds((s) => target.showSnapshot(s), BENCH_COUNT));
-    const after = store.getState().session;
+    const after = executionRun(store.getState()).session;
     if (after !== null) target.showSnapshot(after.log[after.selected]);
   }
 
@@ -1432,7 +1434,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const startLiveAt = useCallback(
     async (opts: { targetStep?: number; target?: LiveReenterTarget } = {}): Promise<string | null> => {
       const s = store.getState();
-      const active = openFile(s);
+      const active = executionFile(s);
       if (active === null || entryFileFor(s, active).kind !== 'c') {
         actions.appendConsoleLine('Open a C project to start live LLDB.');
         return null;
@@ -1458,11 +1460,11 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
         const latest = store.getState();
         const currentFile = latest.files.find(item => item.id === active.id);
         if (generation !== liveGeneration.current || currentFile === undefined ||
-            projectRevision(latest, currentFile) !== revision || latest.openFileId !== active.id) {
+            projectRevision(latest, currentFile) !== revision) {
           if (res.ok) void stopLiveLldb(res.sessionId);
           if (generation === liveGeneration.current) {
             store.update(cur => ({ ...cur, native: { ...cur.native, status: 'failed',
-              message: 'Source or tab changed during startup. Apply again.' } }));
+              message: 'Source changed during startup. Apply again.' } }));
           }
           return null;
         }
@@ -1506,11 +1508,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   useEffect(() => {
     const sid = liveIdRef.current;
     if (sid === null) return;
-    const s = store.getState();
-    const active = openFile(s);
-    if (active === null) return;
-    void sendLiveLldbCommand(sid, { kind: 'breakpoints', breakpoints: projectBreakpoints(s, active) });
-  }, [state.breakpoints, state.openFileId]);
+    void sendLiveLldbCommand(sid, { kind: 'breakpoints', breakpoints: JSON.parse(breakpointKey) });
+  }, [liveId, breakpointKey]);
 
   // C runs on live LLDB (clang + lldb-dap). Without the bridge, startDebug only tells the user
   // what is needed; nothing else runs C.
@@ -1526,7 +1525,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const ensureLiveLldb = useCallback(
     async (targetStep?: number): Promise<string | null> => {
       if (liveIdRef.current !== null && targetStep === undefined) return liveIdRef.current;
-      return startLiveAt({ targetStep: targetStep ?? store.getState().session?.selected ?? 0 });
+      return startLiveAt({ targetStep: targetStep ?? executionRun(store.getState()).session?.selected ?? 0 });
     },
     [startLiveAt],
   );
@@ -1798,6 +1797,10 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     }
     actions.stopDebug();
   }, []);
+  // Project removal is separate from tab closure and can end the execution owner.
+  useEffect(() => {
+    if (state.mode !== 'debug' && liveIdRef.current !== null && !liveRequestBusy.current) onStopDebug();
+  }, [state.mode, onStopDebug]);
 
   // Opening another folder ends a live LLDB session or a flow first (see local-files.ts).
   useEffect(() => {
@@ -1848,13 +1851,13 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
         <TopBar
           mode={state.mode}
           flow={flowControls}
-          fileName={file.name}
-          canDebug={file.kind === 'c'}
-          onStartDebug={file.kind === 'c' ? onStartDebugHere : null}
+          fileName={tracing ? runFile.name : editorOpen ? file.name : null}
+          canDebug={editorOpen && file.kind === 'c' && !compiling}
+          onStartDebug={editorOpen && file.kind === 'c' && !compiling ? onStartDebugHere : null}
           onOpenHelp={frame.onOpenHelp}
           run={isDebug ? run : null}
           onReset={isDebug ? onReset : null}
-          args={file.kind === 'c' ? {
+          args={editorOpen && file.kind === 'c' ? {
             value: state.runArgs,
             enabled: state.native.available,
             onChange: (value) => actions.setRunConfig({ args: value }),
@@ -1887,9 +1890,9 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                 className="console-line-link"
                 onClick={() => {
                   if (shownError.file !== undefined) {
-                    const target = projectFileByPath(store.getState(), file, shownError.file);
-                    if (target !== null && target.id !== file.id) actions.openFile(target.id);
-                  }
+                    const target = projectFileByPath(store.getState(), runFile, shownError.file);
+                    if (target !== null && target.id !== state.openFileId) actions.openFile(target.id);
+                  } else if (runFile.id !== state.openFileId) actions.openFile(runFile.id);
                   actions.setCursor(shownError.line, null, true);
                   showPanel('code');
                 }}
@@ -1989,13 +1992,13 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   onFollow={onManorFollow}
                   onPause={onManorPause}
                   onLocate={onManorLocate}
-                  onMutateCode={isFlow || file.readOnly ? undefined : onManorMutateCode}
-                  sourceReadOnly={file.readOnly}
+                  onMutateCode={isFlow || runFile.readOnly ? undefined : onManorMutateCode}
+                  sourceReadOnly={runFile.readOnly}
                   onAim={setAim}
-                  onUndoCode={!file.readOnly && canUndo ? onManorUndo : undefined}
-                  onRedoCode={!file.readOnly && canRedo ? onManorRedo : undefined}
+                  onUndoCode={!runFile.readOnly && canUndo ? onManorUndo : undefined}
+                  onRedoCode={!runFile.readOnly && canRedo ? onManorRedo : undefined}
                   functionFiles={functionFiles}
-                  onCreateFunction={isFlow || file.readOnly ? undefined : onManorCreateFunction}
+                  onCreateFunction={isFlow || runFile.readOnly ? undefined : onManorCreateFunction}
                 />
               {codingVisible && coding && <CodingWorkbench
                 key={coding.fileId + ':' + coding.room}
@@ -2028,7 +2031,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
 
           {layout.code && (
             <>
-              <ResizeHandle
+              {editorOpen && <ResizeHandle
                 axis="x"
                 label="Drag to resize the code panel"
                 onStart={() => {
@@ -2037,9 +2040,9 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                 onDrag={(delta) =>
                   onResize({ dockWidth: clampDockWidth(dragStart.current - delta, upperWidth) })
                 }
-              />
-              <aside className="dock">
-                {pane({
+              />}
+              <aside className="dock" data-empty={!editorOpen}>
+                {editorOpen ? pane({
                   highlightLine: isDebugFile ? highlightLine : (shownError?.line ?? null),
                   highlightKind: isDebugFile ? (runtimeError !== null ? 'error' : 'next') : 'error',
                   notExecuted,
@@ -2066,8 +2069,20 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                       </button>
                     </>
                   ),
-                })}
-                {isDebug && (
+                }) : <>
+                  <div className="dock-head tabs-head">
+                    <span>No file is open</span>
+                    <button type="button" className="btn-icon" title="Close code panel"
+                      onClick={() => frame.onToggle('code')}>{icons.close}</button>
+                  </div>
+                  <div className="empty-ws">
+                    <span className="empty-title">{tracing ? 'Execution controls stay available.' : 'Open a file to edit.'}</span>
+                    {layout.files
+                      ? <span className="empty-hint">Choose a file in Files.</span>
+                      : <button type="button" className="btn-chip" onClick={() => showPanel('files')}>Show files</button>}
+                  </div>
+                </>}
+                {isDebug && editorOpen && (
                   <div className="regs">
                     <span className="group" style={{ gap: 6 }}>
                       <span className="live-dot small" />
@@ -2096,13 +2111,14 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   onSelectFrame={(line, index) => {
                     const frameFile = current.frames[index]?.file;
                     if (frameFile !== undefined) {
-                      const target = projectFileByPath(store.getState(), file, frameFile);
-                      if (target !== null && target.id !== file.id) actions.openFile(target.id);
-                    }
+                      const target = projectFileByPath(store.getState(), runFile, frameFile);
+                      if (target !== null && target.id !== state.openFileId) actions.openFile(target.id);
+                    } else if (runFile.id !== state.openFileId) actions.openFile(runFile.id);
                     actions.setCursor(line, { kind: 'stackFrame', index }, true);
                     showPanel('code');
                   }}
                   onSelectHeap={(blockId, allocLine) => {
+                    if (runFile.id !== state.openFileId) actions.openFile(runFile.id);
                     actions.setCursor(allocLine, { kind: 'heapBlock', id: blockId }, true);
                     showPanel('code');
                   }}
@@ -2136,7 +2152,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
         {layout.console && bottomTab === 'console' && (
           <ConsolePanel
             snapshot={current}
-            output={state.output}
+            output={runState.output}
             cursorLine={state.cursor.line}
             isDebug={isDebug}
             liveActive={liveId !== null}
@@ -2147,6 +2163,9 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
             busy={liveBusy}
             onCommand={onConsoleCommand}
             onJumpToLine={(line) => {
+              const target = current.file === undefined ? runFile
+                : projectFileByPath(store.getState(), runFile, current.file) ?? runFile;
+              if (target.id !== state.openFileId) actions.openFile(target.id);
               actions.setCursor(line, null, true);
               showPanel('code');
             }}
