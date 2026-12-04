@@ -19,7 +19,13 @@
 
 범위 밖: 상단 바의 `v2.5D` 배지(사람이 그대로 두기로 정함, 3.13), 같은 파일 안에서만 쓰는 심볼의 `export` 키워드 떼기(약 100개, 동작 변화 없는 정리라 이번에는 하지 않음), `src/interp/` 해석기 삭제(테스트 기록과 `types.ts`에 씀), `examples/` 포맷, 끝난 spec의 기록 문서(`results.md` 등).
 
-현재 기준: `origin/main`(`532fce2`, #53 포함)에서 `pnpm exec tsc --noEmit`이 통과한다. 이 작업은 `main`이 아닌 브랜치(예: `chore/legacy-biome-cleanup`)에서 하고(G1), 바뀐 줄이 400줄을 넘으면 PR을 나눈다(G4).
+PR 1에 더한 문제(2026-12-05, 사람이 정함): PR #52 "chore: run the app with pnpm start"(커밋 `0d85e15`)가 `main`에 들어간 뒤, 제출 전 마지막 변경으로 아래 세 가지를 PR 1(`chore/remove-biome`)에 같이 넣는다.
+
+- A. README의 명령 블록을 복사해 macOS 기본 셸(대화형 zsh)에 붙여 넣으면 실패한다. 명령 뒤에 붙인 `# 설명`이 주석이 아니라 인자로 넘어간다(1.13, 1.14)
+- B. `pnpm test:e2e`(`scripts/e2e.sh`, `.githooks/pre-push`가 부름)가 `main`에서도 실패하고, 실패하지 않을 때도 검사하지 않은 부분을 통과로 보고한다. e2e를 통째로 다시 쓰고, 빌드한 앱(`pnpm start`)과 브라우저 데모(`pnpm preview:demo`)를 검사한다(1.15–1.18)
+- C. #52 뒤 README가 포트, `pnpm start`/`pnpm dev` 차이, `pnpm test:e2e`를 설명하지 않고, 브리지가 개발 서버에서만 돈다는 옛 문장이 남아 있다(1.19, 1.20)
+
+현재 기준: `origin/main`(`0d85e15`, #52·#53 포함)에서 `pnpm exec tsc --noEmit`이 통과한다. 이 작업은 `main`이 아닌 브랜치에서 하고(G1), 바뀐 줄이 400줄을 넘으면 PR을 나눈다(G4). PR 1은 A–C를 더해 400줄을 넘을 수 있다. 사람이 PR 1에 넣기로 정했으므로 나누지 않고, 줄 수와 이유를 PR 설명에 적는다.
 
 ## Bug Analysis
 
@@ -49,6 +55,22 @@
 
 1.12 WHEN 코드 주석을 읽으면 THEN the system 지운 기능을 지금 것처럼 적는다: `src/game/code-patch.ts` 첫 줄 "for 2.5D manor editing", `src/state/game-api.ts`의 "Imports no React, Phaser, ...", `src/interp/interpreter.test.ts`의 경계 검사 정규식에 든 `phaser`
 
+1.13 WHEN 사람이 README.ko.md `## 시작하기` 블록이나 README.md `## Getting started` 블록을 복사해 대화형 zsh(`interactivecomments`가 꺼진 macOS 기본 셸)에 붙여 넣으면 THEN the system 명령 뒤의 `# 설명`을 인자로 넘긴다. `pnpm build                        # build the app into dist/`는 `vite build '#' build the app into dist/`가 되어 `CACError: Unused args: build, the, app, into, dist/`로 끝나고, `pnpm start` 줄과 `corepack enable pnpm` 줄도 같은 식으로 `#` 뒤 낱말을 인자로 받는다
+
+1.14 WHEN 사람이 다른 복사용 셸 블록을 같은 셸에 붙여 넣으면 THEN the system 같은 방식으로 실패한다: README.ko.md `## 소스에서 빌드하기`의 `pnpm dev  # ...`, README.md 데모 블록의 한 줄짜리 `# Static deployment:`(명령 `#`로 실행됨), `.kiro/steering/tech.md` `## 빌드` 블록의 `# ...`가 붙은 일곱 줄. 또 데모 블록은 계속 도는 `pnpm dev:demo` 뒤에 `pnpm build:demo`, `pnpm preview:demo`를 이어 적어서, 블록을 통째로 붙이면 뒤 두 명령은 개발 서버를 끌 때까지 돌지 않는다
+
+1.15 WHEN ego-browser 프로필에 `http://127.0.0.1:5173`의 IndexedDB(`boobug-workspace`)가 열린 탭 없는 상태로 남아 있을 때 `pnpm test:e2e`를 돌리면 THEN the system 첫 화면에 에디터가 없어 "Expected CodeMirror editor to render"로 실패한다. 같은 실패가 `main`에서도 난다. e2e는 깨끗한 작업 공간(첫 예제 탭이 열린 상태)을 가정하지만 지난 실행이나 사람이 남긴 브라우저 저장소를 그대로 쓴다
+
+1.16 WHEN `pnpm test:e2e`를 돌릴 때 5173 포트에 이미 어떤 서버가 떠 있으면 THEN the system 그 서버가 무엇인지 확인하지 않고 그대로 검사한다(다른 브랜치의 `pnpm dev`, 다른 앱이어도 검사한다). 떠 있지 않으면 빌드한 앱이 아니라 `pnpm dev`를 띄운다. 그래서 README가 안내하는 실행 방법(`pnpm build` 뒤 `pnpm start`)은 검사하지 않는다
+
+1.17 WHEN `pnpm test:e2e`가 끝나면 THEN the system 띄운 `pnpm` 프로세스만 끝내고 그 자식 Vite 서버는 남긴다. 다음 실행은 1.16에 따라 남은 서버를 다시 쓴다
+
+1.18 WHEN `pnpm test:e2e`가 예제 탭을 찾지 못하면 THEN the system Start Debug, Step in/out, Explore/Play, 콘솔 `help`, Stop Debug 검사를 알리지 않고 건너뛰고 "All assertions passed!"를 출력한다. clang·lldb-dap이 없을 때도 건너뛴 사실을 보고하지 않는다. 브라우저 데모(`pnpm build:demo`, `pnpm preview:demo`)와 README의 데모 시연(끝까지 실행하면 누수가 보임)은 검사하지 않는다
+
+1.19 WHEN #52 뒤 README.ko.md `## 소스에서 빌드하기`의 확인 표나 README.md를 읽으면 THEN the system `pnpm start`와 `pnpm dev`의 차이와 주소(`http://127.0.0.1:5173/`), 데모 preview 주소, `pnpm test:e2e`(무엇을 빌드하는지, 어떤 포트를 쓰는지, ego-browser가 필요하다는 것, 언제 건너뛰는지)를 적지 않는다. README.md에는 이런 명령 표가 아예 없다
+
+1.20 WHEN #52 뒤 README와 steering의 브리지 설명을 읽으면 THEN the system `pnpm start`(preview 서버)에서도 도는 브리지를 개발 서버에서만 도는 것처럼 적는다: README.ko.md "개발 서버의 clang + LLDB 브리지", "Vite 개발 서버 플러그인", "개발 서버에서만 돈다", README.md "on the dev server", "Vite dev server plugin", "Dev server only", tech.md "실제 C 실행, 개발 서버에서만", structure.md "Vite dev 서버 플러그인"
+
 ### Expected Behavior (Correct)
 
 2.1 WHEN 제품 코드 파일을 저장하면 THEN the system SHALL Biome 훅을 돌리지 않는다. `.kiro/hooks/biome-on-save.json`과 `.kiro/hooks/scripts/biome-saved-file.mjs`는 지운다
@@ -75,11 +97,27 @@
 
 2.12 WHEN 코드 주석을 읽으면 THEN the system SHALL 지운 기능(2.5D, Phaser)을 지금 것처럼 적지 않는다. `interpreter.test.ts`의 경계 검사는 `phaser` 대신 지금 쓰는 화면 라이브러리(`three` 등)를 막는다
 
+2.13 WHEN 사람이 README.ko.md `## 시작하기`나 README.md `## Getting started` 블록을 대화형 zsh(`zsh -f -i`)에 붙여 넣으면 THEN the system SHALL 각 줄을 적힌 명령 그대로(덧붙은 인자 없이) 실행한다. 복사용 셸 블록에는 줄 끝 주석도 한 줄짜리 주석도 없고, 각 명령의 설명은 블록 밖 문장이나 표에 있다
+
+2.14 WHEN 사람이 README.ko.md, README.md, `.kiro/steering/tech.md`의 다른 복사용 셸 블록(`sh`, `bash`)을 같은 셸에 붙여 넣으면 THEN the system SHALL 2.13과 같이 덧붙은 인자 없이 실행한다. 계속 도는 서버 명령(`pnpm dev`, `pnpm start`, `pnpm dev:demo`, `pnpm preview:demo`)은 블록의 마지막 줄에만 두고, 한 블록에 서버 명령을 둘 이상 두지 않는다
+
+2.15 WHEN `pnpm test:e2e`를 돌리면 THEN the system SHALL 브라우저에서 앱을 열기 전에 검사할 출처(`http://127.0.0.1:5173`, `http://127.0.0.1:4173`)의 저장소(IndexedDB, localStorage, sessionStorage, Cache Storage, service worker)를 그 출처에 한해 지우고, 첫 화면이 깨끗한 작업 공간(앱은 `lantern-sample.c`, 데모는 `sample.c` 탭 하나가 열림)인지 먼저 단언한다. 브라우저 프로필 전체를 지우지 않는다
+
+2.16 WHEN `pnpm test:e2e`를 돌리면 THEN the system SHALL `pnpm build` 뒤 `pnpm start`로 빌드한 앱을 `http://127.0.0.1:5173/`에, `pnpm build:demo` 뒤 `pnpm preview:demo`로 데모를 `http://127.0.0.1:4173/`에 띄워 검사한다. 포트는 다른 포트로 옮기지 않는다(strict). 서버를 띄우기 전에 포트에 이미 서버가 있으면 그 프로세스를 알리고 실패하며, 모르는 서버를 다시 쓰지 않는다
+
+2.17 WHEN `pnpm test:e2e`가 끝나면(통과, 실패, Ctrl+C 모두) THEN the system SHALL 자신이 띄운 서버의 프로세스 그룹 전체를 끝내고, 두 포트가 비었는지 확인한다
+
+2.18 WHEN `pnpm test:e2e`가 검사 일부를 돌리지 못하면 THEN the system SHALL 그 사실을 이름과 이유로 보고한다. clang이나 lldb-dap이 없으면(`/bridge/health`가 `clang` 또는 `lldbDap`을 `null`로 줌) 앱의 실제 C 디버그 부분(Start Debug, Step in/out, Explore/Play, 콘솔 `help`, Stop Debug)을 "skipped"로 보고하고, 나머지 검사와 데모 검사는 돌린다. `REQUIRE_E2E=1`이면 이 건너뜀도 실패로 끝난다(2026-12-05 사람 결정). 예제 탭, 버튼, 모드 표시가 없으면 건너뛰지 않고 실패한다. 데모는 README 시연대로 START DEBUG로 끝까지 실행해 누수가 보이고, `free(cache);`를 넣어 다시 실행하면 누수가 사라지는지 검사한다
+
+2.19 WHEN README.ko.md `## 소스에서 빌드하기`의 확인 표와 README.md의 같은 표를 읽으면 THEN the system SHALL `pnpm start`(`dist/`와 브리지, 핫 리로드 없음, `http://127.0.0.1:5173/`), `pnpm dev`(핫 리로드, 같은 주소), `pnpm dev:demo`, `pnpm build:demo`, `pnpm preview:demo`(`http://127.0.0.1:4173/`), `pnpm test:e2e`(무엇을 빌드하는지, 쓰는 포트 5173·4173이 비어 있어야 한다는 것, ego-browser가 필요하다는 것, 없으면 건너뛰고 `REQUIRE_E2E=1`이면 실패한다는 것, clang·lldb-dap이 없으면 실제 C 부분을 건너뛴다고 알린다는 것, pre-push가 돌리고 `SKIP_E2E=1`로 건너뛴다는 것)를 적는다. 한국어와 영어 README의 내용이 같고, `.kiro/steering/tech.md`도 같은 사실을 적는다
+
+2.20 WHEN README와 steering의 브리지 설명을 읽으면 THEN the system SHALL 브리지가 `pnpm dev`와 `pnpm start`의 Vite 서버에서 돌고, `dist/`만 정적으로 배포하면 없다고 적는다(1.20의 문장들)
+
 ### Unchanged Behavior (Regression Prevention)
 
 3.1 WHEN `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm build:demo`를 돌리면 THEN the system SHALL CONTINUE TO 모두 통과한다(Q1, Q2, S11)
 
-3.2 WHEN `pnpm test:e2e`(`.githooks/pre-push`)를 돌리면 THEN the system SHALL CONTINUE TO 정리 전과 같은 결과를 낸다
+3.2 WHEN PR 2–4에서 `pnpm test:e2e`(`.githooks/pre-push`)를 돌리면 THEN the system SHALL CONTINUE TO PR 1이 들어간 `main`에서와 같은 결과를 낸다. PR 1은 e2e를 다시 쓰므로(2.15–2.18) PR 1의 기준은 이 문장이 아니라 3.16이다
 
 3.3 WHEN 제품 코드 파일을 저장하거나 spec 작업을 끝내면 THEN the system SHALL CONTINUE TO 남은 훅 `guard-main`, `post-task-verify`, `examples-regression`, `kiro-usage-log`, `ui-english-check`를 그대로 돌린다
 
@@ -104,3 +142,13 @@
 3.13 WHEN 상단 바의 브랜드 영역을 보면 THEN the system SHALL CONTINUE TO `src/shell/shell-parts.tsx`의 `v2.5D` 배지를 그대로 보여 준다. 사람이 그대로 두기로 정했다(2026-12-05)
 
 3.14 WHEN PR #53(`532fce2`)이 정리한 파일을 보면 THEN the system SHALL CONTINUE TO #53이 남긴 그대로 둔다. 지운 모델 4개(`halloween/plaque_candles.glb`, `halloween/crypt.glb`, `dungeon/stairs_long.glb`, `kenney/gravestone-round.glb`)를 되살리지 않고, `media/haunted-manor/README.md`, `art-upgrade-plan.md`, `draw.py`와 decisions.md의 "에셋 다시 만들기" 행을 이 작업에서 다시 고치지 않는다
+
+3.15 WHEN A–C를 고친 뒤 앱과 데모를 쓰면 THEN the system SHALL CONTINUE TO 같은 동작을 한다. A–C는 문서(`README.ko.md`, `README.md`, `.kiro/steering/tech.md`, `.kiro/steering/structure.md`)와 e2e(`scripts/e2e.sh`, 새 `scripts/e2e-*.mjs`, 필요하면 `.agents/` 훅의 제한 시간)만 바꾼다. `src/`, `server/`, `index.html`, `vite.config.ts`, `vite.demo.config.ts`, `package.json`, `pnpm-lock.yaml`은 바꾸지 않는다
+
+3.16 WHEN `git push`가 `.githooks/pre-push`를 부르면 THEN the system SHALL CONTINUE TO `pnpm typecheck` 뒤 `pnpm test:e2e`를 돌리고, 하나라도 실패하면 push를 막는다. `SKIP_E2E=1`이면 둘 다 돌리지 않고 통과한다. ego-browser가 없으면 e2e는 건너뛴다고 알리고 0으로 끝나며, `REQUIRE_E2E=1`이면 1로 끝난다. `.agents/hooks/pre-push-e2e.mjs`(Antigravity 훅)도 같은 두 단계를 `REQUIRE_E2E=1`로 돌린다
+
+3.17 WHEN 사람이 README의 명령을 쓰면 THEN the system SHALL CONTINUE TO 같은 `package.json` 스크립트 이름(`start`, `dev`, `build`, `dev:demo`, `build:demo`, `preview:demo`, `test`, `test:e2e`, `typecheck`, `hooks:install`)과 같은 기본 주소(`pnpm start`와 `pnpm dev`는 `http://127.0.0.1:5173/`)를 쓴다. 문서는 명령의 설명을 옮길 뿐 명령을 바꾸지 않는다
+
+3.18 WHEN PR 1 브랜치를 `0d85e15` 위로 옮긴 뒤 보면 THEN the system SHALL CONTINUE TO 커밋 `44000d2`의 Biome 정리(2.1–2.7)를 그대로 담고, #52가 `main`에 넣은 `pnpm start` 관련 문장(README 실행 조건, 터미널 Shell 안내, decisions.md의 `pnpm start` 결정 행과 "브리지 배포" 미결 행, tech.md의 `pnpm start` 설명)을 잃지 않는다. 작업 2의 stash 두 개("pbt maskLine", "pbt watchedValue")는 그대로 둔다
+
+3.19 WHEN 끝난 spec의 기록 문서(`.kiro/specs/workspace-tools/design.md`의 폴더 트리 등)나 `examples/`의 셸 예시를 보면 THEN the system SHALL CONTINUE TO 그대로 둔다. 이들은 복사해 붙이는 안내가 아니다

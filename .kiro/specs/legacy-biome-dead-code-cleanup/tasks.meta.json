@@ -43,6 +43,16 @@
         "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
         "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
         "timestamp": 1796399803916
+      },
+      {
+        "executionId": "5415ebad-990a-4d90-a24a-b5959fd5a60f",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796402446307
+      },
+      {
+        "executionId": "5415ebad-990a-4d90-a24a-b5959fd5a60f",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796402455754
       }
     ],
     "3.1 브랜치 만들기": [
@@ -164,6 +174,16 @@
         "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
         "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
         "timestamp": 1796399201168
+      },
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796400475780
+      },
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796400558492
       }
     ],
     "4.1 브랜치 만들기": [
@@ -332,6 +352,110 @@
         "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
         "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
         "timestamp": 1796399201604
+      }
+    ],
+    "3.9 브랜치를 `origin/main`(`0d85e15`) 위로 옮기고 충돌 풀기": [
+      {
+        "executionId": "5415ebad-990a-4d90-a24a-b5959fd5a60f",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796402446344
+      },
+      {
+        "executionId": "5415ebad-990a-4d90-a24a-b5959fd5a60f",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796402460729
+      },
+      {
+        "executionId": "5415ebad-990a-4d90-a24a-b5959fd5a60f",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796402836273
+      }
+    ],
+    "3.10 붙여 넣으면 깨지는 명령 블록 고치기 (A)": [
+      {
+        "executionId": "5415ebad-990a-4d90-a24a-b5959fd5a60f",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796402446367
+      },
+      {
+        "executionId": "5415ebad-990a-4d90-a24a-b5959fd5a60f",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796402842431
+      },
+      {
+        "executionId": "5415ebad-990a-4d90-a24a-b5959fd5a60f",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796402988936
+      }
+    ],
+    "3.11 e2e 다시 쓰기 (B)": [
+      {
+        "executionId": "5415ebad-990a-4d90-a24a-b5959fd5a60f",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796402446387
+      },
+      {
+        "executionId": "5415ebad-990a-4d90-a24a-b5959fd5a60f",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796402994551
+      },
+      {
+        "executionId": "5415ebad-990a-4d90-a24a-b5959fd5a60f",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796404898487
+      }
+    ],
+    "3.12 README와 steering에 포트·실행·e2e 적기 (C)": [
+      {
+        "executionId": "5415ebad-990a-4d90-a24a-b5959fd5a60f",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796402446409
+      },
+      {
+        "executionId": "5415ebad-990a-4d90-a24a-b5959fd5a60f",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796404898538
+      },
+      {
+        "executionId": "5415ebad-990a-4d90-a24a-b5959fd5a60f",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796405090090
+      }
+    ],
+    "3.13 PR 1 전체 검증": [
+      {
+        "executionId": "5415ebad-990a-4d90-a24a-b5959fd5a60f",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796402446428
+      },
+      {
+        "executionId": "5415ebad-990a-4d90-a24a-b5959fd5a60f",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796405090133
+      },
+      {
+        "executionId": "5415ebad-990a-4d90-a24a-b5959fd5a60f",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796405507090
+      }
+    ],
+    "3.14 tasks.md 상태 갱신과 커밋 (K2)": [
+      {
+        "executionId": "5415ebad-990a-4d90-a24a-b5959fd5a60f",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796402446449
+      },
+      {
+        "executionId": "5415ebad-990a-4d90-a24a-b5959fd5a60f",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796405507140
+      }
+    ],
+    "3.15 PR 1 설명 고치기 (G5)": [
+      {
+        "executionId": "5415ebad-990a-4d90-a24a-b5959fd5a60f",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796402446469
       }
     ]
   }

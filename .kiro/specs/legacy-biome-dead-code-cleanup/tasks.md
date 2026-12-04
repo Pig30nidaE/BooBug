@@ -2,9 +2,10 @@
 
 ## Overview
 
-`design.md`의 PR 4개 순서로 작업한다. 작업 1과 2는 고치기 전 `main`(`532fce2` 이상)에서 한다. 작업 3–6은 PR 하나씩이고, 각 PR은 `main`에서 새 브랜치를 만드는 것으로 시작해 확인과 PR 설명으로 끝난다.
+`design.md`의 PR 4개 순서로 작업한다. 작업 1과 2는 고치기 전 `main`(`532fce2` 이상)에서 했다. 작업 3–6은 PR 하나씩이고, 각 PR은 `main`에서 새 브랜치를 만드는 것으로 시작해 확인과 PR 설명으로 끝난다.
 
-- 기준 커밋은 `532fce2`(PR #53 merge)다. #53이 안 쓰는 모델과 `media/haunted-manor/README.md`를 이미 정리했으므로 이 작업 목록에는 그 일이 없다(bugfix.md 3.14)
+- 기준 커밋은 `origin/main` `0d85e15`(PR #52 "chore: run the app with pnpm start" merge)다. 그 전 `532fce2`(PR #53)가 안 쓰는 모델과 `media/haunted-manor/README.md`를 이미 정리했으므로 이 작업 목록에는 그 일이 없다(bugfix.md 3.14). 작업 1, 3.1–3.8은 `532fce2` 위에서 했고, 커밋 `44000d2`(`chore/remove-biome`, 아직 push 안 함)에 있다. 로컬 `main`은 아직 `532fce2`다
+- PR 1에 A(붙여 넣으면 깨지는 README 명령), B(e2e 다시 쓰기), C(#52 뒤 포트·실행·e2e 문서)를 더한다(2026-12-05 사람이 정함). 작업 3.9–3.15다. 그래서 PR 1은 400줄을 넘을 수 있고, 나누지 않는 대신 줄 수와 이유를 PR 설명에 적는다(G4)
 - 시작 전과 브랜치를 만들 때마다 **사람이** 로컬 `main`을 당긴다(`git switch main && git pull --ff-only`). Kiro는 `main`에서 pull·merge하지 않는다(`guard-main` 훅). 로컬 `main`이 `532fce2`보다 오래됐으면 Kiro는 멈추고 사람에게 당겨 달라고 한다
 - `main`에 직접 커밋하지 않는다(G1). 브랜치 이름은 `design.md` `### PR 나누기와 브랜치` 표를 따른다(G2)
 - 커밋 메시지는 Conventional Commits, 요약 50자 이하(G3). `[계약]` 접두어는 PR 제목에만 붙인다(C1)
@@ -41,7 +42,7 @@
   - 검사를 실행하고 실패를 기록하면 끝난 것으로 본다. 상태는 PR 1에서 바꾼다(K2)
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 1.10, 1.11, 1.12, 3.14_
 
-- [ ] 2. 보존 속성 테스트 작성 (고치기 전 `main`, 커밋하지 않음)
+- [x] 2. 보존 속성 테스트 작성 (고치기 전 `main`, 커밋하지 않음)
   - **Property 2: Preservation** - 남은 동작과 남기기로 한 항목 유지
   - **IMPORTANT**: 관찰 먼저. 고치기 전 코드에서 C에 들지 않는 입력의 동작을 보고, 그 동작을 속성으로 적는다
   - 관찰: `maskLine`을 `//` 주석, 문자열, 문자 리터럴, 이스케이프(`"a\"b"`), 닫히지 않은 따옴표가 든 줄로 불러 출력을 본다
@@ -64,7 +65,8 @@
   - 테스트를 쓰고, 돌리고, 고치기 전 코드에서 통과하면 끝난 것으로 본다. 상태는 PR 2(`watchedValue`)와 PR 3(`maskLine`)에서 바꾼다(K2)
   - _Requirements: 3.1, 3.4, 3.5_
 
-- [x] 3. PR 1: Biome 제거와 규칙 담당 표 (`chore/remove-biome`)
+- [x] 3. PR 1: Biome 제거와 규칙 담당 표, README 명령·e2e·실행 문서 (`chore/remove-biome`)
+  - 3.1–3.8은 끝남(커밋 `44000d2`). 3.9–3.15는 사람이 PR 1에 더하기로 정한 A–C다
 
   - [x] 3.1 브랜치 만들기
     - 사람이 `git switch main && git pull --ff-only`로 `main`을 `532fce2` 이상으로 당긴다(Kiro는 `main`에서 pull·merge하지 않는다)
@@ -140,6 +142,112 @@
     - 줄 수가 약 400줄 안인지 `git diff --shortstat main`으로 본다(G4)
     - Kiro는 PR을 올리거나 merge하지 않는다. 사람이 diff와 설명을 읽고 올린다(K3, G6)
     - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7_
+
+  - [x] 3.9 브랜치를 `origin/main`(`0d85e15`) 위로 옮기고 충돌 풀기
+    - `design.md` `#### PR 1을 0d85e15 위로 옮기기`를 따른다
+    - `git fetch origin` 뒤 `git log -1 --format=%h origin/main`이 `0d85e15` 이상인지 본다. 더 새 커밋이 있으면 그 위로 옮기고, 아래 충돌 지점 표를 다시 본다
+    - `git ls-remote origin chore/remove-biome`가 비어 있으면(push한 적 없음) `git rebase origin/main`. 결과가 있으면 rebase하지 않고 `git merge origin/main`. 어느 쪽이든 force push는 하지 않는다(G7)
+    - rebase 전에 `git stash`하지 않는다. `tasks.meta.json`의 로컬 변경 때문에 rebase가 멈추면 사람에게 묻는다. stash의 "pbt maskLine", "pbt watchedValue"는 그대로 둔다(3.18)
+    - 로컬 `main`은 건드리지 않는다. 사람이 `git switch main && git pull --ff-only`로 당긴다(Kiro는 `main`에서 pull·merge하지 않는다)
+    - 시험 merge(`git merge-tree --write-tree origin/main chore/remove-biome`)는 2026-12-05에 충돌이 없었다. 충돌이 나면 두 쪽 문장을 모두 살리고, 판단이 필요하면 사람에게 묻는다
+    - 옮긴 뒤 뜻을 확인할 곳: README.ko.md `### 도구 검사`(PR 1)와 `## 시작하기`·`## 소스에서 빌드하기`·실행 조건·Shell 안내(#52), README.md `## Tech stack`(PR 1)과 Requirements·Getting started(#52), tech.md 도구 검사 표(PR 1)와 브리지 문장·`## 빌드`의 `pnpm start`(#52), decisions.md 바뀐 결정 표의 Biome 행(PR 1)과 `pnpm start` 행(#52), 미결 사항의 "브리지 배포" 행(#52)과 지운 `biome.json` 행(PR 1), `shell-parts.tsx`의 `biome-ignore` 대체 주석(PR 1)과 `args-field` title(#52)
+    - `git log --oneline origin/main..HEAD`가 커밋 하나를 보이고, `pnpm typecheck`가 통과한다
+    - A–C의 반례를 고치기 전에 모은다: `design.md` `### Exploratory Bug Condition Checking` 7–11. 결과를 PR 설명 `## 왜`에 붙인다
+    - _Bug_Condition: isBugCondition(item) for 1.13–1.20 (탐색만)_
+    - _Preservation: 3.18 `44000d2`의 정리와 #52 문장이 둘 다 남는다, stash 그대로_
+    - _Requirements: 1.13, 1.14, 1.15, 1.16, 1.17, 1.18, 1.19, 1.20, 3.18_
+
+  - [x] 3.10 붙여 넣으면 깨지는 명령 블록 고치기 (A)
+    - `design.md` `#### PR 1 추가 A`의 규칙과 표를 따른다. 줄 번호는 `0d85e15` 기준이므로 옮긴 뒤 다시 찾는다
+    - 먼저 `design.md`의 `scan` 명령으로 대상 블록을 모두 찾는다. 결과는 README.ko.md 데모 블록, `## 시작하기`, `## 소스에서 빌드하기`, README.md 데모 블록, `## Getting started`, tech.md `## 빌드`여야 한다. 다르면 표를 고치고 같이 다룬다
+    - 복사용 셸 블록에서 `#` 주석을 모두 뺀다. 설명은 블록 바로 뒤 문장이나 표(3.12)로 옮긴다. 명령은 바꾸지 않는다(3.17)
+    - 데모 블록은 개발용(`pnpm install`, `pnpm dev:demo`)과 정적 빌드 확인용(`pnpm build:demo`, `pnpm preview:demo`) 두 블록으로 나눈다. 두 README가 같은 모양이다
+    - README.md `## Getting started` 블록은 README.ko.md `## 시작하기`와 같은 여섯 줄(`git clone ...`, `cd BooBug`, `corepack enable pnpm`, `pnpm install --frozen-lockfile`, `pnpm build`, `pnpm start`)로 줄이고, `pnpm dev`, `pnpm test`, `pnpm exec tsc --noEmit`은 3.12의 `## Build from source`로 옮긴다
+    - tech.md `## 빌드` 블록은 `corepack enable pnpm`, `pnpm install --frozen-lockfile`, `pnpm build`, `pnpm start`로 줄이고 나머지는 표로 옮긴다(3.12). 중복된 `pnpm exec tsc --noEmit` 줄은 `pnpm typecheck` 행에 합친다
+    - 서버 명령은 블록마다 마지막 줄에 하나만 둔다
+    - CONTRIBUTING.md에는 셸 블록이 없다. `.kiro/specs/workspace-tools/design.md`의 폴더 트리와 `examples/`는 건드리지 않는다(3.19)
+    - 고친 뒤 `scan`이 README.ko.md, README.md, `.kiro/steering/*.md`, CONTRIBUTING.md에서 아무것도 내지 않는다
+    - _Bug_Condition: isPasteUnsafeShellBlock(block), 1.13, 1.14_
+    - _Expected_Behavior: Property 1, 2.13, 2.14_
+    - _Preservation: 3.17 명령과 주소 그대로, 3.19 끝난 spec·examples 그대로_
+    - _Requirements: 2.13, 2.14, 3.17, 3.19_
+
+  - [x] 3.11 e2e 다시 쓰기 (B)
+    - 시작 전에 ego-browser 스킬을 불러 `ego-browser skill` 안내와 `references/clearing-state.md`를 읽는다. 프로필 전체를 지우는 명령은 쓰지 않는다
+    - 먼저 두 가지를 작은 스크립트로 확인하고 결과를 적는다: (1) `ego-browser nodejs`에서 던진 오류가 0이 아닌 종료 코드가 되는지, (2) `help("profiles")`로 e2e 전용 프로필을 사람 확인 없이 만들거나 다시 쓸 수 있는지. (2)가 되면 전용 프로필을 쓰고, 안 되거나 사람 확인이 필요하면 출처 저장소 지우기를 쓴다. 고른 방법을 PR 설명에 적는다
+    - `design.md` `#### PR 1 추가 B`대로 `scripts/e2e.sh`를 다시 쓰고 `scripts/e2e-browser.mjs`를 새로 만든다
+      - 도구 확인: ego-browser가 없으면 "SKIPPED"를 출력하고 0, `REQUIRE_E2E=1`이면 1(3.16)
+      - 포트 확인: 5173(`BOOBUG_E2E_PORT`), 4173(`BOOBUG_E2E_DEMO_PORT`)에 리스너가 있으면 `lsof` 줄을 보이고 1. 모르는 서버를 다시 쓰지 않는다
+      - app: `pnpm build` → `pnpm start --port 5173 --strictPort`(프로세스 그룹으로 띄움) → 응답과 리스너 PGID 확인 → `X-BooBug: 1` 헤더로 `/bridge/health` → 브라우저 검사 A1–A9 → 서버 그룹 종료
+      - demo: `pnpm build:demo` → `pnpm preview:demo --port 4173 --strictPort` → D1–D3 → 서버 그룹 종료
+      - 설정은 `node -e`가 만든 `const E2E = {...};` 한 줄을 `e2e-browser.mjs` 앞에 붙여 표준 입력으로 넘긴다. 셸 값을 스크립트 문자열에 그대로 끼우지 않는다
+      - 출처 저장소를 지운 뒤 앱을 연다(`about:blank` → `Storage.clearDataForOrigin` → 주소). 지우기 직전에 무엇을 지우는지 출력한다
+      - `trap`으로 EXIT, INT, TERM에서 띄운 그룹을 모두 끝내고 두 포트가 비었는지 본다. 원래 종료 코드를 지킨다
+      - 마지막에 app, app native debug(passed 또는 skipped와 이유), demo 세 줄 요약을 출력한다. 통과 표시 줄 `[e2e] PASS <target>`이 없으면 실패로 본다
+    - 선택자는 `design.md`의 검사 목록 표를 쓰고, 쓰기 전에 지금 `src/`에서 한 번 더 찾아 본다. 고정 대기(`setTimeout`) 대신 조건 기다림과 제한 시간을 쓴다
+    - Vite 8이 `--port`, `--strictPort`를 받았는지 서버 로그의 주소 줄로 본다. 4173이 데모 preview의 실제 기본값인지, `pnpm start`·`pnpm preview:demo`가 `--strictPort` 없이 포트가 차면 다음 포트로 가는지도 한 번 확인해 3.12 문서에 쓴다
+    - 실행 시간을 재고, `.agents/hooks/pre-push-e2e.mjs`의 `spawnSync` `timeout: 110_000`과 `.agents/hooks.json`의 `timeout: 120`보다 길면 두 값을 잰 시간의 두 배 이상으로 늘린다. 짧으면 바꾸지 않는다
+    - `.githooks/pre-push`, `src/`, `server/`, `vite*.config.ts`, `package.json`은 바꾸지 않는다(3.15, 3.16)
+    - 새 의존성을 더하지 않는다. `lsof`, `curl`, `ps`는 macOS 기본 도구다(3.12)
+    - `pnpm test:e2e`를 돌려 통과하는지 본다. 실패하면 앱 버그인지 검사 버그인지 가려서, 앱 버그면 고치지 말고 사람에게 알린다
+    - _Bug_Condition: isE2eDefect(run), 1.15, 1.16, 1.17, 1.18_
+    - _Expected_Behavior: Property 1, 2.15, 2.16, 2.17, 2.18_
+    - _Preservation: 3.15 앱 코드 그대로, 3.16 pre-push·SKIP_E2E·REQUIRE_E2E 뜻 그대로_
+    - _Requirements: 2.15, 2.16, 2.17, 2.18, 3.15, 3.16_
+
+  - [x] 3.12 README와 steering에 포트·실행·e2e 적기 (C)
+    - `design.md` `#### PR 1 추가 C`의 표와 문장을 따른다. 한국어와 영어는 같은 행, 같은 순서, 같은 사실로 쓴다
+    - README.ko.md `## 소스에서 빌드하기`의 확인 표를 `pnpm start`, `pnpm dev`, `pnpm build`, `pnpm dev:demo`, `pnpm build:demo`, `pnpm preview:demo`, `pnpm test`, `pnpm typecheck`(`pnpm exec tsc --noEmit`), `pnpm test:e2e` 행으로 넓히고, 표 아래에 포트 문장과 `pnpm test:e2e` 문단을 둔다
+    - README.md에 `## Build from source` 절을 `## License` 앞에 새로 두고, README.ko.md와 같은 블록(`corepack enable pnpm`, `pnpm install --frozen-lockfile`, `pnpm dev`), 같은 표, 같은 문단을 영어로 적는다. clang·lldb-dap 설치 문장도 README.ko.md `## 소스에서 빌드하기`와 맞춘다
+    - `pnpm test:e2e` 문단에 적을 것: 무엇을 빌드하는지(`pnpm build`, `pnpm build:demo`), 띄우는 서버와 포트(`pnpm start` 5173, `pnpm preview:demo` 4173), 두 포트가 비어 있어야 함, ego-browser가 필요하고 없으면 건너뛰고 `REQUIRE_E2E=1`이면 실패, ego-browser 브라우저 저장소를 그 두 출처에 한해 지움(3.11에서 전용 프로필을 쓰게 되면 그 사실), clang·lldb-dap이 없으면 실제 C 디버그 검사를 건너뛰었다고 알림, `pnpm hooks:install` 뒤 `git push`가 `pnpm typecheck`와 함께 돌리고 `SKIP_E2E=1`로 건너뜀
+    - 포트 문장은 3.11에서 확인한 실제 동작대로 쓴다
+    - `.kiro/steering/tech.md` `## 빌드`: 3.10에서 줄인 블록 아래에 같은 명령 표를 짧게 둔다. 24행 "개발 서버에서만"을 고친다
+    - 1.20의 문장을 고친다: README.ko.md 7, 75, 107, 284, 336행, README.md 7, 125, 157, 250행, tech.md 24행, `.kiro/steering/structure.md` 20행, README.ko.md 230행 Shell 안내의 "개발 서버 폴더"(줄 번호는 `0d85e15` 기준)
+    - README 실행 조건(11–12행)은 #52가 고친 그대로 둔다
+    - 확인: `design.md` `### Integration Tests`의 "문서 대조(C)" 검색이 비어 있고, 두 README의 표 행 수가 같다
+    - _Bug_Condition: describesRunSetupWrongly(item), 1.19, 1.20_
+    - _Expected_Behavior: Property 1, 2.19, 2.20_
+    - _Preservation: 3.17 명령과 주소 그대로, 3.18 #52 문장 유지_
+    - _Requirements: 2.19, 2.20, 3.17, 3.18_
+
+  - [x] 3.13 PR 1 전체 검증
+    - **Property 1: Expected Behavior** - Biome 흔적 제거, 붙여 넣기 안전한 명령, 새 e2e, 실행 문서
+    - **Property 2: Preservation** - 남은 훅, 앱 코드, pre-push, 명령 이름, #52 문장
+    - **IMPORTANT**: 3.5, 3.6의 검사를 다시 돌리고, `design.md` `### Integration Tests`의 PR 1 추가 검사를 돌린다. 새 검사 도구를 만들지 않는다
+    - `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm build:demo`, `pnpm test:e2e`를 이 순서로 돌린다
+    - `pnpm test:e2e`의 요약 세 줄을 그대로 적는다. native가 skipped면 이유를 적는다
+    - e2e 자체 검사: 끝난 뒤 두 포트가 빔, 5173을 다른 서버로 채웠을 때 1로 끝나고 다시 쓰지 않음, Ctrl+C 뒤 두 포트가 빔, ego-browser 없을 때 SKIPPED·0과 `REQUIRE_E2E=1`이면 1, 남은 브라우저 상태(열린 탭 없음)에서도 A1 통과(사람에게 먼저 알림)
+    - 붙여 넣기 검사: `scan`이 비어 있고, 두 README와 tech.md의 블록 줄마다 `printf 'print -rl -- %s\nexit 0\n' '<줄>' | zsh -f -i -s`의 낱말이 적힌 그대로다. 서버를 띄우지 않는 줄(`corepack enable pnpm`, `pnpm install --frozen-lockfile`, `pnpm build`, `pnpm build:demo`)은 저장소 루트에서 `printf '%s\nexit 0\n' '<줄>' | zsh -f -i -s`로 실제로 돌려 0으로 끝난다. 서버 줄은 낱말 확인과 e2e로 갈음한다. `zsh -f -i -c`로는 이 문제가 재현되지 않으므로 쓰지 않는다
+    - 고치기 전 줄(`pnpm build                        # build the app into dist/`)을 같은 방법으로 넣어 `CACError: Unused args`가 나는 것을 한 번 보여 검사가 문제를 잡는다는 것을 확인한다
+    - 3.6의 보존 확인을 다시 본다: 남은 훅 다섯 개, `v2.5D` 배지, `git diff --stat origin/main -- package.json pnpm-lock.yaml public media THIRD_PARTY_LICENSES.md`가 빔
+    - 앱 코드 그대로: `git diff --stat origin/main -- src server index.html vite.config.ts vite.demo.config.ts`가 `src/shell/shell-parts.tsx` 한 곳(주석)만 보인다. `.githooks/pre-push`의 diff가 비어 있다
+    - G4 줄 수를 잰다: `git diff --shortstat origin/main`, `git diff --shortstat origin/main -- . ':!.kiro/specs'`, `git diff --numstat origin/main -- scripts .agents`. 결과를 이 작업 아래와 PR 설명에 적는다
+    - **EXPECTED OUTCOME**: 모두 통과한다. 1.1–1.7, 1.13–1.20 단언이 통과하고, 1.8–1.12는 PR 2–4 범위라 아직 실패한다
+    - 잰 줄 수(`origin/main` `0d85e15` 대비, 새 파일 `scripts/e2e-browser.mjs` 포함): 전체 16 files, +2,357 −286. spec 밖 11 files, +633 −286. 그중 `scripts/` +517 −139(`e2e.sh` +190 −139, `e2e-browser.mjs` +327). `.agents/` 변경 없음. spec 문서 +1,724, 그중 생성 파일 `tasks.meta.json` +462
+    - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.13, 2.14, 2.15, 2.16, 2.17, 2.18, 2.19, 2.20, 3.1, 3.3, 3.12, 3.13, 3.14, 3.15, 3.16, 3.17, 3.18, 3.19_
+
+  - [x] 3.14 tasks.md 상태 갱신과 커밋 (K2)
+    - 이 파일에서 3.9–3.15와 작업 3을 끝남으로 바꾸고, 3.13에서 잰 줄 수를 적는다
+    - 파일 이름을 지정해 스테이징하고, 관심사별로 커밋한다(G3, 요약 50자 이하)
+      - `docs(readme): make commands paste-safe` (3.10)
+      - `test(e2e): rewrite browser e2e suite` (3.11)
+      - `docs(readme): document ports, start and e2e` (3.12)
+      - spec 문서(`bugfix.md`, `design.md`, `tasks.md`)의 이번 변경은 마지막 커밋에 같이 넣거나 `docs(spec): add PR 1 scope for README and e2e`로 따로 커밋한다
+    - `tasks.meta.json`은 Kiro가 관리하는 파일이다. 사람이 커밋하라고 하지 않으면 스테이징하지 않는다
+    - push하지 않는다. 첫 push는 사람이 한다(`git push -u origin chore/remove-biome`). pre-push가 새 e2e를 돈다. force push는 하지 않는다(G7)
+    - _Requirements: 2.13, 2.14, 2.15, 2.16, 2.17, 2.18, 2.19, 2.20_
+
+  - [x] 3.15 PR 1 설명 고치기 (G5)
+    - `/tmp/boobug-pr1-description.md`를 고친다. `.github/pull_request_template.md`의 절 순서를 지킨다
+    - 제목: 범위가 넓어졌으므로 `chore(repo): remove Biome, fix README and e2e`(45자)를 제안하고 사람이 정한다. squash merge 메시지는 이 제목을 쓴다(G3, G6)
+    - `## 무엇을`: 지금 Biome 항목 아래에 A(README 셸 블록의 `#` 주석 제거, 데모 블록 나누기), B(e2e를 빌드한 앱과 데모 대상으로 다시 씀, 깨끗한 출처 저장소, strict 포트, 프로세스 그룹 정리, 건너뜀 보고), C(포트·`pnpm start`/`pnpm dev`·데모 주소·`pnpm test:e2e` 문서, "개발 서버에서만" 문장 고침)를 더한다. 브랜치를 `0d85e15` 위로 옮긴 사실과 방법(rebase 또는 merge)을 적는다
+    - `## 왜`: 이 spec의 작업 3.9–3.12. 사람 보고(붙여 넣으면 `CACError: Unused args`), e2e가 `main`에서도 "Expected CodeMirror editor to render"로 실패한 원인(남은 IndexedDB, 모르는 서버 재사용, 남은 Vite, 조용히 건너뛴 블록), 3.9에서 모은 반례
+    - `## 어떻게 확인했나`: 3.13의 명령 결과, e2e 요약 세 줄, e2e 자체 검사, 붙여 넣기 검사. 화면 변경 없음(캡처 없음)
+    - `## 계약 변경`: 없음
+    - `## 남은 확인`: 지금 적힌 "`pnpm test:e2e` 기존 실패" 항목을 지우고, 대신 e2e가 시작할 때 ego-browser의 두 출처 저장소를 지운다는 것(또는 전용 프로필), native가 skipped였다면 clang·lldb-dap이 있는 곳에서 사람이 돌릴 것, `.agents/` 제한 시간을 바꿨는지
+    - G4: 3.13에서 잰 줄 수(spec 포함 전체, spec 밖, 그중 `scripts/`)와 400줄을 넘긴 이유(사람이 제출 전 마지막 변경으로 PR 1에 넣기로 정함)를 적는다. 기존 문장 "spec 문서가 아닌 변경은 135줄"은 새 값으로 바꾼다
+    - Kiro는 PR을 올리거나 merge하지 않는다. 사람이 diff와 설명을 읽고 올린다(K3, G6)
+    - _Requirements: 2.13, 2.14, 2.15, 2.16, 2.17, 2.18, 2.19, 2.20_
 
 - [ ] 4. PR 2: `[계약]` cue 상태 제거 (`refactor/drop-manor-cue`)
 
@@ -347,7 +455,8 @@
 
 ## Notes
 
-- 줄 번호는 `design.md`와 같이 `origin/main` `532fce2`(#53 merge 뒤) 기준이다. #53은 `src/`, `server/`, `scripts/`를 바꾸지 않았다. 작업할 때 다시 확인한다
+- 작업 1–8의 줄 번호는 `design.md`와 같이 `532fce2`(#53 merge 뒤) 기준이다. #53은 `src/`, `server/`, `scripts/`를 바꾸지 않았다. 3.9–3.15의 줄 번호는 `0d85e15`(#52 merge 뒤) 기준이다. #52는 `src/` 문구 몇 줄과 README·steering을 바꿨으므로 PR 2–4 브랜치를 만들 때도 다시 확인한다
 - bugfix.md 번호는 #53 반영 때 다시 매겼다. 옛 1.12/2.12(모델)와 1.14/2.14(media README)는 #53에서 해결돼 빠졌고, 옛 1.13/2.13(코드 주석)이 지금 1.12/2.12다. #53이 정리한 파일을 그대로 두는 일은 3.14다
 - 범위 밖: `v2.5D` 배지(3.13), 같은 파일 안에서만 쓰는 export의 `export` 키워드 떼기, `src/interp/` 해석기 삭제, `examples/` 포맷, 끝난 spec 기록
-- `pnpm test:e2e`는 ego-browser가 없으면 건너뛰고 0으로 끝난다. 그때는 PR 설명에 건너뛴 사실과 사람의 수동 확인 결과를 적는다
+- `pnpm test:e2e`는 ego-browser가 없으면 건너뛰고 0으로 끝난다(`REQUIRE_E2E=1`이면 1). 그때는 PR 설명에 건너뛴 사실과 사람의 수동 확인 결과를 적는다. PR 1(3.11) 뒤의 e2e는 5173과 4173이 비어 있어야 돌고, clang·lldb-dap이 없으면 실제 C 디버그 부분만 skipped로 보고한다. PR 2–4는 이 새 e2e로 검사한다
+- 작업 2의 stash 두 개("pbt maskLine", "pbt watchedValue")는 PR 1 작업 중에 건드리지 않는다. PR 2, 3에서 꺼낸다
