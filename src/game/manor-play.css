@@ -139,7 +139,7 @@
 }
 .manor-play {
   isolation: isolate;
-  container-type: inline-size;
+  container-type: size;
   color: #f4e1bf;
   background: #211d30;
   font-family: system-ui, sans-serif;
@@ -224,7 +224,7 @@
 .manor-stack-list p { margin: 8px 0 0; }
 .manor-tools { position: absolute; z-index: 5; top: 10px; right: 10px; display: flex; gap: 6px; }
 .manor-tools-panel { position: absolute; top: calc(100% + 6px); right: 0; width: min(240px, calc(100cqw - 20px));
-  max-height: min(70vh, 480px); overflow: auto; display: grid; gap: 5px; padding: 8px; }
+  max-height: min(480px, calc(100cqh - 60px)); overflow: auto; display: grid; gap: 5px; padding: 8px; }
 .manor-tools-panel > button { text-align: left; }
 .manor-speed { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .manor-camera { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -255,8 +255,8 @@
 .manor-play .manor-next-step:hover:not(:disabled) { color: #182630; background: #b5eff4; }
 .manor-action-error { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; color: #ffb6a8; }
 .manor-action-error span { flex: 1 1 200px; }
-.manor-map-frame:has(.manor-action-error) .toast[data-testid='error'] { display: none; }
-.manor-heading { position: absolute; z-index: 4; top: 88px; bottom: calc(var(--manor-dock-height, 120px) + 20px); left: 10px; display: flex; flex-direction: column; align-items: flex-start; pointer-events: none; }
+.manor-heading { position: absolute; z-index: 4; top: 88px; bottom: calc(var(--manor-dock-height, 0px) + 20px); left: 10px; max-width: calc(100% - 20px); display: flex; flex-direction: column; align-items: flex-start; pointer-events: none; }
+.manor-play:not(:has(.manor-stack)) .manor-heading { top: 10px; max-width: calc(100% - 110px); }
 .manor-heading > * { pointer-events: auto; }
 .manor-location { color: #e2ebed; font-size: 11px; }
 .manor-route { display: flex; gap: 8px; align-items: center; max-width: 100%; }
@@ -320,18 +320,38 @@
 .minimap-legend span:first-child { color: #ffe0a2; }
 .minimap-legend span:nth-child(2) { color: #8aebd5; }
 .minimap-legend span:last-child { color: #ff9a80; }
-.manor-play .manor-offer { position: absolute; bottom: calc(var(--manor-dock-height, 100px) + 20px); left: 50%; transform: translateX(-50%);
-  max-width: calc(100% - 20px); padding: 8px; background: #182630ed; }
-.manor-plot-pages { position: absolute; left: 10px; bottom: calc(var(--manor-dock-height, 100px) + 20px); display: flex; align-items: center; gap: 5px; background: #182630ed; }
+/* These controls share one flow so wrapping never puts an interaction behind the hotbar. */
+.manor-bottom-controls {
+  position: absolute;
+  z-index: 6;
+  bottom: calc(var(--manor-dock-height, 0px) + 20px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  max-width: calc(100% - 20px);
+  max-height: calc(100% - var(--manor-dock-height, 0px) - 100px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 2px;
+}
+.manor-bottom-controls:empty { display: none; }
+.manor-bottom-controls > * { flex-shrink: 0; box-sizing: border-box; max-width: 100%; }
+.manor-play .manor-offer { padding: 8px; background: #182630ed; }
+.manor-plot-pages { display: flex; align-items: center; gap: 5px; background: #182630ed; }
+.manor-readonly {
+  margin: 0; padding: 5px 8px; border-radius: 4px; background: #182630ed;
+  color: #f1c783; font-size: 11px; text-align: center;
+}
 .manor-play[data-wardrobe='true'] > :is(.manor-heading, .manor-tools, .manor-minimap, .manor-action,
-  .manor-load-note, .manor-offer, .manor-stack, .manor-plot-pages) { visibility: hidden; }
-.manor-stage:has(.manor-play[data-wardrobe='true']) > .inspector,
-.manor-map-frame:has(.manor-play[data-wardrobe='true']) .toast { visibility: hidden; }
-.manor-stage:has(.manor-play[data-details='true']) > .inspector,
-.manor-stage:has(.manor-play[data-compact='true']) > .inspector { visibility: hidden; }
+  .manor-load-note, .manor-bottom-controls, .manor-stack) { visibility: hidden; }
 @container (max-width: 600px) {
   .manor-stack { width: min(430px, calc(100% - 145px)); }
   .manor-tools { flex-direction: column; align-items: stretch; max-width: 125px; }
+  .manor-tools-panel { max-height: min(480px, calc(100cqh - 96px)); }
   .manor-minimap { top: 88px; max-height: calc(100% - 100px); }
   .manor-action { left: 6px; right: 6px; bottom: 6px; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 6px 8px; }
   .manor-action-meta { gap: 3px 7px; font-size: 10px; }
@@ -393,11 +413,13 @@
 .manor-code-destroy { background: rgba(244, 63, 94, 0.2) !important; border: 1px solid rgba(244, 63, 94, 0.5) !important; color: #fecdd3 !important; }
 
 .manor-hotbar {
-  position: absolute;
-  left: 50%;
-  bottom: 54px;
-  transform: translateX(-50%);
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
   display: flex;
+  flex-wrap: nowrap;
   gap: 5px;
   padding: 5px 7px;
   border-radius: 10px;
@@ -408,6 +430,7 @@
 }
 .manor-hotbar button {
   display: flex;
+  flex: 0 0 auto;
   flex-direction: column;
   align-items: center;
   gap: 1px;
@@ -434,10 +457,7 @@
 .manor-hotbar button[data-active='true'] { border-color: #2dd4bf; background: rgba(20, 62, 66, 0.95); }
 
 .manor-composer {
-  position: absolute;
-  left: 50%;
-  bottom: 114px;
-  transform: translateX(-50%);
+  width: max-content;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -448,7 +468,7 @@
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
   z-index: 7;
   color: #e2e8f0;
-  max-width: calc(100% - 24px);
+  max-width: 100%;
 }
 .manor-composer-fields {
   display: flex;
@@ -525,8 +545,8 @@
 
 /* The hotbar and the range picker share one place and fade into each other. */
 @keyframes manor-swap-in {
-  from { opacity: 0; transform: translate(-50%, 6px); }
-  to { opacity: 1; transform: translate(-50%, 0); }
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 .manor-hotbar,
 .manor-range { animation: manor-swap-in 160ms ease-out; }
@@ -539,11 +559,9 @@
   --seg-1: #38bdf8;
   --seg-2: #f472b6;
   --seg-3: #facc15;
-  position: absolute;
-  left: 50%;
-  bottom: 54px;
-  transform: translateX(-50%);
-  width: min(460px, calc(100% - 24px));
+  width: min(460px, 100%);
+  max-height: calc(100cqh - var(--manor-dock-height, 0px) - 104px);
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -558,6 +576,8 @@
 .manor-range:focus { outline: none; }
 .manor-range:focus-visible { border-color: #76e4ca; }
 .manor-range-head {
+  flex-shrink: 0;
+  flex-wrap: wrap;
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -571,6 +591,8 @@
   padding: 4px 0;
   list-style: none;
   max-height: 210px;
+  min-height: 0;
+  flex: 1 1 auto;
   overflow-y: auto;
   border-radius: 6px;
   background: rgba(6, 8, 15, 0.9);
@@ -606,6 +628,8 @@
 .manor-range-code li[data-kind='header'][data-segment] code { color: var(--seg); }
 .manor-range-foot {
   display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -657,10 +681,4 @@
   border: 1px solid currentColor;
   font: 700 9px/1.5 ui-monospace, monospace;
 }
-.manor-map-frame[data-coding='true'] :is(.manor-hotbar, .manor-composer, .manor-range) { visibility: hidden; }
-
-/* The debug dock can wrap; keep code editing above its measured height. */
-.manor-play:has(.manor-action) :is(.manor-hotbar, .manor-range) { bottom: calc(var(--manor-dock-height, 120px) + 20px); }
-.manor-play:has(.manor-action) .manor-composer { bottom: calc(var(--manor-dock-height, 120px) + 90px); }
-.manor-hotbar { max-width: calc(100% - 16px); flex-wrap: wrap; justify-content: center; }
-.manor-play[data-compact='true']:has(.manor-action) .manor-composer { bottom: calc(var(--manor-dock-height, 120px) + 150px); }
+.manor-map-frame[data-coding='true'] .manor-bottom-controls { visibility: hidden; }

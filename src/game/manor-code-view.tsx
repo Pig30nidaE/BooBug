@@ -9,17 +9,18 @@ interface Props {
   // File line the explorer aims at.
   line: number;
   deletable: boolean;
+  editable: boolean;
 }
 
-export function ManorCodeView({ source, line, deletable }: Props) {
+export function ManorCodeView({ source, line, deletable, editable }: Props) {
   const local = line - source.startLine + 1;
   const remove = useMemo(
-    () => (deletable ? deletionRange(source.lines, local) : null),
-    [source.lines, local, deletable],
+    () => (editable && deletable ? deletionRange(source.lines, local) : null),
+    [source.lines, local, deletable, editable],
   );
   const unwrap = useMemo(
-    () => (deletable ? unwrapPlan(source.lines, local) : null),
-    [source.lines, local, deletable],
+    () => (editable && deletable ? unwrapPlan(source.lines, local) : null),
+    [source.lines, local, deletable, editable],
   );
   const code = (source.lines[local - 1] ?? '').trim();
   const lines = remove === null ? 0 : remove.endLine - remove.startLine + 1;
@@ -29,7 +30,7 @@ export function ManorCodeView({ source, line, deletable }: Props) {
     <section className="manor-code-view" aria-label="Selected line">
       <span className="manor-code-view-label">Selected line</span>
       <code>{code || ' '}</code>
-      <div className="manor-code-view-keys">
+      {editable && <div className="manor-code-view-keys">
         {remove !== null && <span data-kind="delete"><kbd>X</kbd> Delete {what}</span>}
         {unwrap !== null && (
           <span data-kind="unwrap">
@@ -38,7 +39,7 @@ export function ManorCodeView({ source, line, deletable }: Props) {
           </span>
         )}
         <span data-kind="insert"><kbd>1–7</kbd> Insert below</span>
-      </div>
+      </div>}
     </section>
   );
 }

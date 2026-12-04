@@ -871,16 +871,16 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     const sym = symbolByRoom(project, aim.room);
     if (sym === null || sym.fileId !== file.id) return null;
     const lines = file.text.split('\n');
-    const remove = aim.deletable ? deletionRange(lines, aim.line) : null;
-    const unwrap = aim.deletable ? unwrapPlan(lines, aim.line) : null;
+    const remove = !file.readOnly && aim.deletable ? deletionRange(lines, aim.line) : null;
+    const unwrap = !file.readOnly && aim.deletable ? unwrapPlan(lines, aim.line) : null;
     return {
       line: aim.line,
       deleteFrom: remove?.startLine ?? null,
       deleteTo: remove?.endLine ?? null,
       unwrapLines: unwrap?.removed ?? null,
-      insertAfter: insertionPoint(lines, aim.line).index,
+      insertAfter: file.readOnly ? 0 : insertionPoint(lines, aim.line).index,
     };
-  }, [tracing, aim, project, file.id, file.text]);
+  }, [tracing, aim, project, file.id, file.text, file.readOnly]);
 
   const historyRef = useRef<CodeHistory>(EMPTY_HISTORY);
   const [canUndo, setCanUndo] = useState(false);
@@ -893,6 +893,10 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     const latest = store.getState();
     const targetFile = openFile(latest);
     if (targetFile === null) return;
+    if (targetFile.readOnly) {
+      actions.setNotice('Examples are read-only. Open a writable project folder to edit source code.');
+      return;
+    }
     const accepted = acceptedSource(latest, targetFile);
     if (latest.mode === 'debug' && accepted !== null && targetFile.text !== accepted) {
       actions.appendConsoleLine('Apply or discard the draft before editing a recorded station.');
@@ -933,8 +937,6 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
           : op.kind === 'replace' ? `Changed line ${op.line}`
             : `Inserted after line ${op.afterLine}`;
       actions.editOpenFile(nextText);
-      // Editing a built-in example opens an editable copy, so record against the file that
-      // actually holds the new text now.
       const edited = openFile(store.getState());
       if (edited !== null && edited.text === nextText) {
         historyRef.current = recordEdit(historyRef.current, {
@@ -1013,13 +1015,18 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     if (fileId && state.openFileId !== fileId) actions.openFile(fileId);
     const selected = openFile(store.getState());
     if (!selected) return;
+    if (selected.readOnly) {
+      actions.setNotice('Examples are read-only. Open a writable project folder to edit source code.');
+      showPanel('code');
+      return;
+    }
     const fn = symbol?.fn ?? room;
     const accepted = acceptedSource(store.getState(), selected) ?? selected.text;
     setCoding(previous => previous &&
       previous.fileId === selected.id
       ? { ...previous, room: fn, name }
       : { fileId: selected.id, room: fn, name, baseline: accepted });
-  }, []);
+  }, [showPanel]);
   const onManorExplore = useCallback(() => {
     setAnimating(false);
     if (store.getState().mode === 'debug') actions.setDebugView('explore');
@@ -1977,10 +1984,11 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   onFollow={onManorFollow}
                   onPause={onManorPause}
                   onLocate={onManorLocate}
-                  onMutateCode={isFlow ? undefined : onManorMutateCode}
+                  onMutateCode={isFlow || file.readOnly ? undefined : onManorMutateCode}
+                  sourceReadOnly={file.readOnly}
                   onAim={setAim}
-                  onUndoCode={canUndo ? onManorUndo : undefined}
-                  onRedoCode={canRedo ? onManorRedo : undefined}
+                  onUndoCode={!file.readOnly && canUndo ? onManorUndo : undefined}
+                  onRedoCode={!file.readOnly && canRedo ? onManorRedo : undefined}
                 />
               {codingVisible && coding && <CodingWorkbench
                 key={coding.fileId + ':' + coding.room}
