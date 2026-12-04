@@ -1332,7 +1332,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const flowControls: FlowControls | null = runFile.kind !== 'c' ? null : {
     canStart: editorOpen && state.native.available && !compiling,
     startHint: !state.native.available
-      ? 'Flow needs the clang + lldb-dap bridge (pnpm dev with clang and lldb-dap installed)'
+      ? 'Flow needs the clang + lldb-dap bridge (pnpm start with clang and lldb-dap installed)'
       : state.flowResume !== null ? 'Go on following the code from where the flow stopped'
         : 'Follow the code step by step without breakpoints',
     onStart: onStartFlow,

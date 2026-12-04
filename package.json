@@ -5,6 +5,7 @@
   "type": "module",
   "packageManager": "pnpm@12.23.0",
   "scripts": {
+    "start": "vite preview",
     "dev": "vite",
     "build": "vite build",
     "dev:demo": "vite --config vite.demo.config.ts --mode demo",

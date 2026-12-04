@@ -96,7 +96,7 @@ export function HelpModal({ nativeAvailable, onClose }: HelpModalProps) {
                 <p>
                   {nativeAvailable
                     ? 'clang + lldb-dap are connected.'
-                    : 'clang + lldb-dap are not connected. Start BooBug with pnpm dev on a computer with clang and lldb-dap installed (macOS: xcode-select --install).'}{' '}
+                    : 'clang + lldb-dap are not connected. Start BooBug with pnpm start on a computer with clang and lldb-dap installed (macOS: xcode-select --install).'}{' '}
                   A run records up to 3,000 steps. Editing and pressing Resume with edits compiles and
                   runs the program again from the start.
                 </p>

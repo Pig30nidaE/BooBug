@@ -35,7 +35,7 @@ export interface FolderSource {
 // The local clang + lldb-dap bridge (server/bridge/). Files the TS interpreter cannot parse
 // run there when it is available.
 export interface NativeStatus {
-  // The bridge answered at startup (pnpm dev with clang and lldb-dap installed).
+  // The bridge answered at startup (pnpm start with clang and lldb-dap installed).
   readonly available: boolean;
   readonly status: 'idle' | 'running' | 'failed';
   // The file of the last run or compile.

@@ -290,7 +290,7 @@ export function stopFlowState(state: WorkspaceState): WorkspaceState {
 }
 
 const NO_BRIDGE =
-  'C runs on clang + lldb-dap. Start BooBug with `pnpm dev` on a computer with clang and lldb-dap installed.';
+  'C runs on clang + lldb-dap. Start BooBug with `pnpm start` on a computer with clang and lldb-dap installed.';
 
 // Forget an obsolete response. The bridge's native process may still finish its recording.
 function withoutPendingNative(state: WorkspaceState): WorkspaceState {
