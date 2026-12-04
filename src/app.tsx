@@ -88,6 +88,7 @@ import { acceptedSource, hasUnappliedEdits } from './state/source-history.ts';
 import {
   type FunctionFile, type FunctionSpec, functionHeader, functionSpecError, insertFunction,
 } from './state/function-create.ts';
+import { addInclude, includeError, includeLine, type IncludeTarget } from './state/include-add.ts';
 import type { Diagnostic, WorkspaceFile, WorkspaceState } from './state/types.ts';
 import { FLOW_MIN_PAUSE_MS, FLOW_STEP_MS, reenterStepFor, sessionMatchesCode } from './state/flow.ts';
 import type { Snapshot, SourceError } from './interp/types.ts';
@@ -994,6 +995,45 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     actions.appendConsoleLine(store.getState().mode === 'debug'
       ? `${label}. Apply the draft to open its room.`
       : `${label}. Ctrl/Cmd+Z in the manor undoes it.`);
+    return null;
+  }, []);
+
+  // Hotbar 9 in the manor: adds an #include to a project C or header file.
+  const includeTargets = useMemo<IncludeTarget[]>(() => {
+    if (!file.origin.startsWith('folder:')) return [];
+    return state.files
+      .filter((item) => item.origin === file.origin && !item.readOnly && (item.kind === 'c' || item.kind === 'h'))
+      .map((item) => ({ id: item.id, label: projectPath(item), text: item.text }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [state.files, file.origin]);
+  const projectHeaders = useMemo(() => !file.origin.startsWith('folder:') ? [] : state.files
+    .filter((item) => item.origin === file.origin && item.kind === 'h')
+    .map((item) => projectPath(item))
+    .sort(), [state.files, file.origin]);
+  const onManorAddInclude = useCallback((fileId: string, header: string, system: boolean): string | null => {
+    const s = store.getState();
+    const target = s.files.find((item) => item.id === fileId);
+    if (target === undefined) return 'That file is no longer in the project.';
+    if (target.readOnly) return 'Examples are read-only. Open a writable project folder to add an include.';
+    const accepted = acceptedSource(s, target);
+    if (s.mode === 'debug' && accepted !== null && target.text !== accepted) {
+      return 'Apply or discard the draft before adding an include.';
+    }
+    const problem = includeError(target.text, header);
+    if (problem !== null) return problem;
+    const made = addInclude(target.text, header, system);
+    if (made === null) return `${header.trim()} is already included.`;
+    if (target.id !== s.openFileId) actions.openFile(target.id);
+    actions.editOpenFile(made.text);
+    const edited = openFile(store.getState());
+    if (edited === null || edited.text !== made.text) return 'The file could not be edited.';
+    const label = `Added ${includeLine(header.trim(), system)} to ${target.name}`;
+    historyRef.current = recordEdit(historyRef.current, {
+      fileId: edited.id, before: target.text, after: made.text, label,
+    });
+    setCanUndo(true);
+    setCanRedo(false);
+    actions.appendConsoleLine(`${label} (line ${made.line}). Ctrl/Cmd+Z in the manor undoes it.`);
     return null;
   }, []);
 
@@ -1996,6 +2036,9 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   onRedoCode={!file.readOnly && canRedo ? onManorRedo : undefined}
                   functionFiles={functionFiles}
                   onCreateFunction={isFlow || file.readOnly ? undefined : onManorCreateFunction}
+                  includeTargets={includeTargets}
+                  projectHeaders={projectHeaders}
+                  onAddInclude={isFlow || file.readOnly ? undefined : onManorAddInclude}
                 />
               {codingVisible && coding && <CodingWorkbench
                 key={coding.fileId + ':' + coding.room}

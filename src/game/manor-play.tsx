@@ -26,6 +26,8 @@ import { ManorRangePicker, type RangeRequest } from './manor-range-picker.tsx';
 import { ManorCodeView } from './manor-code-view.tsx';
 import { ManorFunctionComposer } from './manor-function-composer.tsx';
 import { ManorCallSearch } from './manor-call-search.tsx';
+import { ManorIncludeComposer } from './manor-include-composer.tsx';
+import type { IncludeTarget } from '../state/include-add.ts';
 import { callSignature, callTarget, type CallTarget } from './call-search.ts';
 import type { FunctionFile, FunctionSpec } from '../state/function-create.ts';
 import { icons } from '../shell/icons.tsx';
@@ -110,6 +112,12 @@ interface Props {
   functionFiles?: readonly FunctionFile[];
   // Writes a new function; returns why it could not, or null. Its room is entered once it appears.
   onCreateFunction?: (fileId: string, spec: FunctionSpec) => string | null;
+  // Writable project C / header files the "Include" form (hotbar 9) can add to, and every
+  // project header path it offers.
+  includeTargets?: readonly IncludeTarget[];
+  projectHeaders?: readonly string[];
+  // Adds `#include <header>` (system) or `#include "header"`; returns why it could not, or null.
+  onAddInclude?: (fileId: string, header: string, system: boolean) => string | null;
   onReady: (handle: ManorPlayHandle | null) => void;
 }
 
@@ -120,7 +128,7 @@ export function ManorPlay({
   zoom, mode, muted, view, cursorRoom = null, cursorLine = null, followExecution = false,
   flow = false, flowStepMs = 900,
   onDrawn, onSource, onPause, onFollow, onLocate, onMutateCode, sourceReadOnly, onAim, onUndoCode, onRedoCode, onReady,
-  functionFiles = [], onCreateFunction,
+  functionFiles = [], onCreateFunction, includeTargets = [], projectHeaders = [], onAddInclude,
   playbackRate, onPlaybackRate, executionMode, onEdit, onDismissEdit, onExplore,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
@@ -182,6 +190,7 @@ export function ManorPlay({
   const [cArgs, setCArgs] = useState('');
   const [cAssignTo, setCAssignTo] = useState('');
   const [functionOpen, setFunctionOpen] = useState(false);
+  const [includeOpen, setIncludeOpen] = useState(false);
   // A function just created; the explorer walks into its room once the room exists.
   const pendingRoom = useRef<string | null>(null);
   const [hud, setHud] = useState<ManorHud>({
@@ -250,7 +259,7 @@ export function ManorPlay({
     setActiveSnippet(null);
     setRangeRequest(null);
     setInspectedStation(null);
-    setFunctionOpen(false);
+    setFunctionOpen(false); setIncludeOpen(false);
   };
   // Opens the range picker for a block with these bodies at the explorer's aim. Without a
   // room source (no flow plan) the block goes in empty.
@@ -274,7 +283,7 @@ export function ManorPlay({
     view.onCloseSourceEditor();
     setCodeToolsVisibility('shown');
     setInspectedStation(null);
-    setFunctionOpen(false);
+    setFunctionOpen(false); setIncludeOpen(false);
     if (id === 'block') {
       setActiveSnippet(null);
       openRange(['{'], ['block'], '}');
@@ -318,7 +327,18 @@ export function ManorPlay({
     setCodeToolsVisibility('shown');
     setInspectedStation(null);
     setActiveSnippet(null);
+    setIncludeOpen(false);
     setFunctionOpen(open => !open);
+  };
+  const openIncludeRef = useRef<() => void>(() => {});
+  openIncludeRef.current = () => {
+    if (rangeRequest !== null || !onAddInclude || follow || flow || view.editing || !hud.room) return;
+    view.onCloseSourceEditor();
+    setCodeToolsVisibility('shown');
+    setInspectedStation(null);
+    setActiveSnippet(null);
+    setFunctionOpen(false);
+    setIncludeOpen(open => !open);
   };
 
   // Bodies of the block an if / loop composer makes; the range picker sets what each wraps.
@@ -411,7 +431,7 @@ export function ManorPlay({
     returnTo: HTMLElement | null = inspectionButton.current) => {
     scene.current?.setPaused(true);
     onPause();
-    setInspectedStation(null); setActiveSnippet(null); setRangeRequest(null); setFunctionOpen(false);
+    setInspectedStation(null); setActiveSnippet(null); setRangeRequest(null); setFunctionOpen(false); setIncludeOpen(false);
     setInspection({ snapshot: shownSnapshot, target });
     view.onCloseSourceEditor();
     inspectionReturn.current = returnTo;
@@ -427,7 +447,7 @@ export function ManorPlay({
     if (!sourceReadOnly) return;
     setActiveSnippet(null);
     setRangeRequest(null);
-    setFunctionOpen(false);
+    setFunctionOpen(false); setIncludeOpen(false);
   }, [sourceReadOnly]);
   useEffect(() => {
     setPanel(value => {
@@ -458,7 +478,7 @@ export function ManorPlay({
       hud: setHud, source: onSource, inspect: (snapshot, target) => {
         onPause();
         view.onCloseSourceEditor();
-        setInspectedStation(null); setActiveSnippet(null); setRangeRequest(null); setFunctionOpen(false);
+        setInspectedStation(null); setActiveSnippet(null); setRangeRequest(null); setFunctionOpen(false); setIncludeOpen(false);
         setInspection({ snapshot, target });
         inspectionReturn.current = host.current;
         setPanel('values');
@@ -471,7 +491,7 @@ export function ManorPlay({
       },
       inspectCode: info => {
         view.onCloseSourceEditor();
-        setActiveSnippet(null); setRangeRequest(null); setFunctionOpen(false);
+        setActiveSnippet(null); setRangeRequest(null); setFunctionOpen(false); setIncludeOpen(false);
         setInspectedStation(info);
         // A return line edits only its value.
         setDraftCode(returnValueOf(info.code) ?? info.code);
@@ -480,6 +500,7 @@ export function ManorPlay({
         openComposerRef.current(id);
       },
       composeFunction: () => openFunctionRef.current(),
+      composeInclude: () => openIncludeRef.current(),
       undo: () => onUndoRef.current?.(),
       redo: () => onRedoRef.current?.(),
       mutate: op => {
@@ -611,7 +632,7 @@ export function ManorPlay({
     if (follow || flow || view.editing || view.sourceEditorOpen) {
       setRangeRequest(null);
       setActiveSnippet(null);
-      setFunctionOpen(false);
+      setFunctionOpen(false); setIncludeOpen(false);
       if (follow) setCodeToolsVisibility(value => value === 'shown' ? 'auto' : value);
       if (flow || view.editing || view.sourceEditorOpen) setInspectedStation(null);
       if (view.sourceEditorOpen) setPanel(null);
@@ -669,7 +690,7 @@ export function ManorPlay({
     }} aria-label={'Cancel route to ' + hud.destination} title={'Walking to ' + hud.destination}>
       <span>Walking to {hud.destination}</span><kbd>Esc</kbd>
     </button>}
-    {!activeSnippet && !functionOpen && !rangeRequest && inspectedStation === null && <>
+    {!activeSnippet && !functionOpen && !includeOpen && !rangeRequest && inspectedStation === null && <>
       {hud.offer && !(follow && progress) && <button type="button" className="manor-offer"
         title={hud.offer} onClick={() => {
           scene.current?.interact();
@@ -795,7 +816,7 @@ export function ManorPlay({
           if (!sourceReadOnly) return;
           const editing = event.ctrlKey || event.metaKey
             ? event.code === 'KeyZ' || event.code === 'KeyY'
-            : event.code === 'KeyX' || /^Digit[1-8]$/.test(event.code);
+            : event.code === 'KeyX' || /^Digit[1-9]$/.test(event.code);
           if (editing) {
             event.preventDefault();
             event.stopPropagation();
@@ -902,9 +923,9 @@ export function ManorPlay({
           </aside>}
           {!wardrobe && codeToolsOpen && inspectedStation === null &&
             <aside id="manor-code-tools" className="manor-edit-overlay"
-              data-compact={activeSnippet === null && rangeRequest === null && !functionOpen} aria-label="Code editing tools">
+              data-compact={activeSnippet === null && rangeRequest === null && !functionOpen && !includeOpen} aria-label="Code editing tools">
             <section className="manor-code-tools" aria-label="Code tools">
-              {(activeSnippet || rangeRequest || functionOpen) && <header><strong>Code tools</strong><button type="button" aria-label="Close code tools" onClick={() => {
+              {(activeSnippet || rangeRequest || functionOpen || includeOpen) && <header><strong>Code tools</strong><button type="button" aria-label="Close code tools" onClick={() => {
                 hideCodeTools(); codeToolsButton.current?.focus({ preventScroll: true });
               }}>Close</button></header>}
               {!canEditHere && <p className="manor-code-hint">{sourceReadOnly
@@ -931,6 +952,24 @@ export function ManorPlay({
                   }}
                 />
               )}
+              {canEditHere && onAddInclude && includeOpen && !rangeRequest && (
+                <ManorIncludeComposer
+                  files={includeTargets}
+                  headers={projectHeaders}
+                  defaultFileId={functionFiles.find(file => file.functions.some(fn => fn.room === hud.room))?.id}
+                  onAdd={(fileId, header, system) => {
+                    const failure = onAddInclude(fileId, header, system);
+                    if (failure !== null) return failure;
+                    setIncludeOpen(false);
+                    focusManor();
+                    return null;
+                  }}
+                  onCancel={() => {
+                    setIncludeOpen(false);
+                    focusManor();
+                  }}
+                />
+              )}
               {canEditHere && onCreateFunction && functionOpen && !rangeRequest && (
                 <ManorFunctionComposer
                   files={functionFiles}
@@ -940,12 +979,12 @@ export function ManorPlay({
                     const failure = onCreateFunction(fileId, spec);
                     if (failure !== null) return failure;
                     pendingRoom.current = spec.name.trim();
-                    setFunctionOpen(false);
+                    setFunctionOpen(false); setIncludeOpen(false);
                     focusManor();
                     return null;
                   }}
                   onCancel={() => {
-                    setFunctionOpen(false);
+                    setFunctionOpen(false); setIncludeOpen(false);
                     focusManor();
                   }}
                 />
@@ -1114,6 +1153,19 @@ export function ManorPlay({
                   <kbd>8</kbd>
                   <strong>f()</strong>
                   <span>Function</span>
+                </button>}
+                {onAddInclude && <button
+                  type="button"
+                  className="manor-hotbar-function"
+                  aria-pressed={includeOpen}
+                  data-active={includeOpen}
+                  disabled={!canEditHere}
+                  title="Add an #include to a file (9)"
+                  onClick={() => openIncludeRef.current()}
+                >
+                  <kbd>9</kbd>
+                  <strong>#</strong>
+                  <span>Include</span>
                 </button>}
                 <button
                   type="button"
@@ -1286,7 +1338,7 @@ export function ManorPlay({
               {!flow && <><button ref={wardrobeButton} type="button" aria-haspopup="dialog" onClick={() => {
                 if (animating) onToggleAnimation();
                 onDismissEdit();
-                setActiveSnippet(null); setInspectedStation(null); setFunctionOpen(false);
+                setActiveSnippet(null); setInspectedStation(null); setFunctionOpen(false); setIncludeOpen(false);
                 setCharacterStyle(wardrobeDocument.active);
                 setPreview('idle'); setWardrobe(true);
               }}>Wardrobe</button>

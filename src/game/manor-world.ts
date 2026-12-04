@@ -120,6 +120,8 @@ interface Actions {
   selectSnippet?: (snippetId: SnippetId) => void;
   // Hotbar 8: opens the new function window.
   composeFunction?: () => void;
+  // Hotbar 9: opens the add include form.
+  composeInclude?: () => void;
   mutate?: (op: CodeMutation) => void;
   undo?: () => void;
   redo?: () => void;
@@ -1299,6 +1301,9 @@ export class ManorWorld {
       // on a Mac keyboard.
       e.preventDefault();
       if (!e.repeat) this.attackTarget(e.shiftKey);
+    } else if (e.code === 'Digit9' && this.actions.composeInclude) {
+      e.preventDefault();
+      if (!e.repeat) this.actions.composeInclude();
     } else if (e.code === 'Digit8' && this.actions.composeFunction) {
       e.preventDefault();
       if (!e.repeat) this.actions.composeFunction();
