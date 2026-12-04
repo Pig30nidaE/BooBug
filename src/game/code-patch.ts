@@ -402,3 +402,19 @@ export function unwrapBlockAt(source: string, line: number): string {
   }
   return [...lines.slice(0, plan.startLine - 1), ...out, ...lines.slice(plan.endLine)].join('\n');
 }
+
+// The value of a plain `return …;` line: `x + 1` for `return x + 1;`, '' for `return;`. Null
+// when the line is not a single return statement.
+const RETURN_LINE = /^\s*return\b\s*(.*?)\s*;\s*(\/\/.*)?$/;
+export function returnValueOf(code: string): string | null {
+  const match = RETURN_LINE.exec(code);
+  return match === null ? null : match[1];
+}
+
+// The same return line with `value` (`return;` when empty), keeping a trailing `//` comment.
+export function withReturnValue(code: string, value: string): string {
+  const comment = RETURN_LINE.exec(code)?.[2];
+  const v = value.trim().replace(/;+\s*$/, '');
+  const statement = v === '' ? 'return;' : `return ${v};`;
+  return comment ? `${statement} ${comment}` : statement;
+}

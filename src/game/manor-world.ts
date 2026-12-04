@@ -120,6 +120,8 @@ interface Actions {
   locate?: (fn: string, line?: number) => void;
   inspectCode?: (info: InspectedStation) => void;
   selectSnippet?: (snippetId: SnippetId) => void;
+  // Hotbar 8: opens the new function window.
+  composeFunction?: () => void;
   mutate?: (op: CodeMutation) => void;
   undo?: () => void;
   redo?: () => void;
@@ -228,6 +230,9 @@ export class ManorWorld {
   private follow = false;
   // Flow mode: calls and returns go through the call door instead of teleporting.
   private flowMode = false;
+  // Source can be edited from the manor: E on a plain return changes its value instead of
+  // leaving the room.
+  private editable = false;
   // The rest of a door transit after the guide reaches the door, and when it got there.
   private doorArrival: readonly Point[] | null = null;
   private doorRoom: string | undefined;
@@ -469,6 +474,10 @@ export class ManorWorld {
       sign.material.dispose();
     }
     this.building.root.removeFromParent();
+  }
+
+  setEditable(editable: boolean): void {
+    this.editable = editable;
   }
 
   setPresentation(
@@ -1312,6 +1321,9 @@ export class ManorWorld {
       // on a Mac keyboard.
       e.preventDefault();
       if (!e.repeat) this.attackTarget(e.shiftKey);
+    } else if (e.code === 'Digit8' && this.actions.composeFunction) {
+      e.preventDefault();
+      if (!e.repeat) this.actions.composeFunction();
     } else if (/^Digit[1-7]$/.test(e.code)) {
       const spec = CODE_SNIPPETS[Number(e.code[5]) - 1];
       if (spec) {
@@ -1481,6 +1493,14 @@ export class ManorWorld {
           }
         }
         if (st.kind === 'return') {
+          // While editing, E on any return (also `return f(x);`) changes its value.
+          if (this.editable && !this.follow) {
+            candidate = {
+              kind: 'room', label: `Change return value · L${st.line}`,
+              name: room.name, line: st.line, code: st.code,
+            };
+            continue;
+          }
           if (st.callTarget) {
             const destRoom = this.resolveCallRoom(st.callTarget);
             if (destRoom) {

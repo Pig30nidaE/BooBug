@@ -79,11 +79,15 @@ import { consoleLineForWrite, type WriteMemoryCommand } from './state/mem-edit.t
 import {
   buildProjectIndex,
   projectFileByPath,
+  projectFilesOf,
   symbolAtCursor,
   symbolByRoom,
 } from './state/project.ts';
 import { activeDebugSession, atWorkspaceBreakpoint, openFile } from './state/session-actions.ts';
 import { acceptedSource, hasUnappliedEdits } from './state/source-history.ts';
+import {
+  type FunctionFile, type FunctionSpec, functionHeader, functionSpecError, insertFunction,
+} from './state/function-create.ts';
 import type { Diagnostic, WorkspaceFile, WorkspaceState } from './state/types.ts';
 import { FLOW_MIN_PAUSE_MS, FLOW_STEP_MS, reenterStepFor, sessionMatchesCode } from './state/flow.ts';
 import type { Snapshot, SourceError } from './interp/types.ts';
@@ -949,6 +953,48 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
         actions.appendConsoleLine(`${label} in the manor. Press Ctrl/Cmd+Z in the manor (or Undo) to bring it back.`);
       }
     }
+  }, []);
+
+  // Hotbar 8 in the manor: writes a new function into a project file. The manor walks into
+  // its room once the room exists (after Apply while debugging).
+  const functionFiles = useMemo<FunctionFile[]>(() => projectFilesOf(state, file)
+    .filter((item) => !item.readOnly)
+    .map((item) => ({
+      id: item.id,
+      label: projectPath(item),
+      text: item.text,
+      functions: project.symbols.filter((sym) => sym.fileId === item.id)
+        .map((sym) => ({ name: sym.fn, room: sym.room })),
+    })), [state, file, project]);
+  const onManorCreateFunction = useCallback((fileId: string, spec: FunctionSpec): string | null => {
+    const s = store.getState();
+    const target = s.files.find((item) => item.id === fileId);
+    if (target === undefined) return 'That file is no longer in the project.';
+    if (target.readOnly) return 'Examples are read-only. Open a writable project folder to add a function.';
+    const accepted = acceptedSource(s, target);
+    if (s.mode === 'debug' && accepted !== null && target.text !== accepted) {
+      return 'Apply or discard the draft before adding a function.';
+    }
+    const names = buildProjectIndex(s, target).symbols.map((sym) => sym.fn);
+    const problem = functionSpecError(spec, names);
+    if (problem !== null) return problem;
+    const made = insertFunction(target.text, spec);
+    if (made === null) return 'The chosen position is no longer in the file. Pick it again.';
+    if (target.id !== s.openFileId) actions.openFile(target.id);
+    actions.editOpenFile(made.text);
+    const edited = openFile(store.getState());
+    if (edited === null || edited.text !== made.text) return 'The file could not be edited.';
+    const label = `Created ${functionHeader(spec)} in ${target.name}`;
+    historyRef.current = recordEdit(historyRef.current, {
+      fileId: edited.id, before: target.text, after: made.text, label,
+    });
+    setCanUndo(true);
+    setCanRedo(false);
+    setFollowEditor((prev) => ({ line: made.line, request: (prev?.request ?? 0) + 1 }));
+    actions.appendConsoleLine(store.getState().mode === 'debug'
+      ? `${label}. Apply the draft to open its room.`
+      : `${label}. Ctrl/Cmd+Z in the manor undoes it.`);
+    return null;
   }, []);
 
   // Undo / redo for edits made from the manor. Text typed in the editor keeps CodeMirror's own
@@ -1989,6 +2035,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   onAim={setAim}
                   onUndoCode={!file.readOnly && canUndo ? onManorUndo : undefined}
                   onRedoCode={!file.readOnly && canRedo ? onManorRedo : undefined}
+                  functionFiles={functionFiles}
+                  onCreateFunction={isFlow || file.readOnly ? undefined : onManorCreateFunction}
                 />
               {codingVisible && coding && <CodingWorkbench
                 key={coding.fileId + ':' + coding.room}

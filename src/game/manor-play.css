@@ -682,3 +682,72 @@
   font: 700 9px/1.5 ui-monospace, monospace;
 }
 .manor-map-frame[data-coding='true'] .manor-bottom-controls { visibility: hidden; }
+
+/* New function window (hotbar 8). */
+.manor-function-composer { min-width: min(360px, 100%); }
+.manor-function-title { font: 700 12px/1.2 system-ui, sans-serif; color: #99f6e4; }
+.manor-composer-fields input.manor-function-params { width: 150px; }
+.manor-function-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: 600 11px/1.2 system-ui, sans-serif;
+  color: #cbd5e1;
+}
+.manor-function-preview {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(9, 11, 20, 0.95);
+  color: #76e4ca;
+  font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap;
+  max-height: 120px;
+  overflow: auto;
+}
+.manor-function-error { margin: 0; font: 600 11px/1.3 system-ui, sans-serif; color: #fda4af; }
+.manor-function-composer .manor-composer-foot small { font-size: 11px; color: #94a3b8; }
+.manor-composer-btns button.manor-code-save:disabled { opacity: 0.4; cursor: default; }
+
+/* Function search in the call composer (hotbar 5). The list takes its own row above the
+   fields, since the bottom controls scroll and would clip a floating list. */
+.manor-call-search { display: contents; }
+.manor-composer-fields .manor-call-search input { width: 140px; }
+.manor-call-results {
+  order: -1;
+  flex-basis: 100%;
+  max-height: 168px;
+  overflow: auto;
+  margin: 0;
+  padding: 3px;
+  list-style: none;
+  border-radius: 7px;
+  border: 1px solid rgba(45, 212, 191, 0.35);
+  background: rgba(9, 11, 20, 0.95);
+}
+.manor-call-results li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.manor-call-results li[data-active='true'] { background: rgba(45, 212, 191, 0.18); }
+.manor-call-results code { font: 11px/1.3 ui-monospace, monospace; color: #e2e8f0; white-space: nowrap; }
+.manor-call-results small { font: 10px/1.2 system-ui, sans-serif; color: #94a3b8; white-space: nowrap; }
+.manor-call-results .manor-call-empty {
+  cursor: default;
+  font: 11px/1.3 system-ui, sans-serif;
+  color: #94a3b8;
+}
+
+/* E on a return line in edit mode: change only its value. */
+.manor-return-edit { display: flex; align-items: center; gap: 6px; }
+.manor-return-edit code { font: 600 12px/1.2 ui-monospace, monospace; color: #c4b5fd; }
+.manor-return-edit input { flex: 1; min-width: 0; }
+.manor-code-edit input[aria-invalid='true'] { border-color: #fb7185; }
+.manor-return-hint { font: 11px/1.2 ui-monospace, monospace; color: #94a3b8; }
+.manor-return-error { margin: 0; font: 600 11px/1.3 system-ui, sans-serif; color: #fda4af; }
+.manor-code-edit-actions .manor-code-save:disabled { opacity: 0.4; cursor: default; }

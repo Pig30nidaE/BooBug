@@ -19,9 +19,15 @@ import { manorLayout } from './manor-layout.ts';
 import { ManorWorld } from './manor-world.ts';
 import type { InspectedStation, ManorAimTarget, ManorHud } from './manor-world.ts';
 import { buildRoomPlan, type RoomPlan, type RoomSource } from './room-plan.ts';
-import { CODE_SNIPPETS, type CodeMutation, type SnippetId, unwrapPlan } from './code-patch.ts';
+import {
+  CODE_SNIPPETS, type CodeMutation, returnValueOf, type SnippetId, unwrapPlan, withReturnValue,
+} from './code-patch.ts';
 import { ManorRangePicker, type RangeRequest } from './manor-range-picker.tsx';
 import { ManorCodeView } from './manor-code-view.tsx';
+import { ManorFunctionComposer } from './manor-function-composer.tsx';
+import { ManorCallSearch } from './manor-call-search.tsx';
+import { callSignature, callTarget, type CallTarget } from './call-search.ts';
+import type { FunctionFile, FunctionSpec } from '../state/function-create.ts';
 import './manor-play.css';
 
 export interface ManorPlayHandle extends Pick<ManorMapHandle, 'resetView' | 'showSnapshot'> {
@@ -90,6 +96,10 @@ interface Props {
   // Undo / redo of edits made in the manor; undefined when there is nothing to undo / redo.
   onUndoCode?: () => void;
   onRedoCode?: () => void;
+  // Writable project files the "new function" window (hotbar 8) can add to.
+  functionFiles?: readonly FunctionFile[];
+  // Writes a new function; returns why it could not, or null. Its room is entered once it appears.
+  onCreateFunction?: (fileId: string, spec: FunctionSpec) => string | null;
   onReady: (handle: ManorPlayHandle | null) => void;
 }
 
@@ -100,6 +110,7 @@ export function ManorPlay({
   zoom, mode, muted, cursorRoom = null, cursorLine = null, followExecution = false, firstPerson,
   flow = false, flowStepMs = 900,
   onDrawn, onSource, onPause, onFollow, onLocate, onMutateCode, sourceReadOnly, onAim, onUndoCode, onRedoCode, onReady,
+  functionFiles = [], onCreateFunction,
   playbackRate, onPlaybackRate, executionMode, onEdit, onDismissEdit, onExplore,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
@@ -155,6 +166,9 @@ export function ManorPlay({
   const [cCallee, setCCallee] = useState('');
   const [cArgs, setCArgs] = useState('');
   const [cAssignTo, setCAssignTo] = useState('');
+  const [functionOpen, setFunctionOpen] = useState(false);
+  // A function just created; the explorer walks into its room once the room exists.
+  const pendingRoom = useRef<string | null>(null);
   const [hud, setHud] = useState<ManorHud>({
     phase: 'ready', paused: false, shownStep: 0, where: '', wing: 0, room: undefined, destination: '', offer: '', page: 0, pages: 1, heaps: 0,
     executionDestination: '', shownExecution: null, lookingAround: false, overflow: '', aim: null,
@@ -184,6 +198,30 @@ export function ManorPlay({
     }
     return [...seen];
   }, [hud.room, roomPlans]);
+  // Every project function as a call target for the call composer's search.
+  const callTargets = useMemo<CallTarget[]>(() => {
+    const fileOf = new Map<string, string>();
+    for (const file of functionFiles) for (const fn of file.functions) fileOf.set(fn.room, file.label);
+    return roomSources.map(src => callTarget(src, fileOf.get(src.room)));
+  }, [roomSources, functionFiles]);
+  // The return line being edited, with its function's return type; null for other lines.
+  const returnEdit = useMemo(() => {
+    if (!inspectedStation || returnValueOf(inspectedStation.code) === null) return null;
+    const target = callTargets.find(item => item.room === inspectedStation.room);
+    const returnType = target?.returnType || 'int';
+    const value = draftCode.trim();
+    const problem = returnType === 'void'
+      ? value === '' ? null : `${inspectedStation.room}() returns void, so return takes no value.`
+      : value === '' ? `${inspectedStation.room}() returns ${returnType}; give a value.` : null;
+    // The station code drops comments; rewrite the raw line so a trailing `//` comment stays.
+    const source = roomSources.find(src => src.room === inspectedStation.room);
+    const raw = source?.lines[inspectedStation.line - source.startLine]?.trim();
+    const line = raw !== undefined && returnValueOf(raw) !== null ? raw : inspectedStation.code;
+    return {
+      returnType, line, problem,
+      signature: target ? callSignature(target) : `${inspectedStation.room}()`,
+    };
+  }, [inspectedStation, callTargets, draftCode, roomSources]);
   const focusManor = () => host.current?.focus({ preventScroll: true });
   // Opens the range picker for a block with these bodies at the explorer's aim. Without a
   // room source (no flow plan) the block goes in empty.
@@ -204,6 +242,7 @@ export function ManorPlay({
   const openComposerRef = useRef<(id: SnippetId) => void>(() => {});
   const openComposer = (id: SnippetId) => {
     if (rangeRequest !== null || !onMutateRef.current) return;
+    setFunctionOpen(false);
     if (id === 'block') {
       setActiveSnippet(null);
       openRange(['{'], ['block'], '}');
@@ -215,7 +254,6 @@ export function ManorPlay({
       return;
     }
     const firstVar = roomVars[0] ?? 'x';
-    const otherFn = rooms.find(r => r !== hud.room) ?? rooms[0] ?? 'helper';
     setActiveSnippet(id);
     if (id === 'var') {
       setCType('int');
@@ -233,7 +271,7 @@ export function ManorPlay({
       setCLoopKind('while');
       setCCond(`${firstVar} < 5`);
     } else if (id === 'call') {
-      setCCallee(otherFn.includes(':') ? otherFn.slice(otherFn.indexOf(':') + 1) : otherFn);
+      setCCallee('');
       setCArgs('');
       setCAssignTo('');
     } else if (id === 'return') {
@@ -241,6 +279,12 @@ export function ManorPlay({
     }
   };
   openComposerRef.current = openComposer;
+  const openFunctionRef = useRef<() => void>(() => {});
+  openFunctionRef.current = () => {
+    if (rangeRequest !== null || !onCreateFunction || follow || flow || !hud.room) return;
+    setActiveSnippet(null);
+    setFunctionOpen(open => !open);
+  };
 
   // Bodies of the block an if / loop composer makes; the range picker sets what each wraps.
   const composedBlock = useMemo<{ headers: string[]; labels: string[] } | null>(() => {
@@ -277,7 +321,7 @@ export function ManorPlay({
       case 'set':
         return { lines: [`${name} ${cOp} ${expr};`] };
       case 'call': {
-        const fn = cCallee.trim() || 'helper';
+        const fn = cCallee.trim() || '…';
         const call = `${fn}(${cArgs.trim()})`;
         const dst = cAssignTo.trim();
         return { lines: [dst ? `${dst} = ${call};` : `${call};`] };
@@ -333,7 +377,7 @@ export function ManorPlay({
     returnTo: HTMLElement | null = inspectionButton.current) => {
     scene.current?.setPaused(true);
     onPause();
-    setInspectedStation(null); setActiveSnippet(null);
+    setInspectedStation(null); setActiveSnippet(null); setFunctionOpen(false);
     setInspection({ snapshot: shownSnapshot, target });
     inspectionReturn.current = returnTo;
     setDetails(true); setTools(false); setStackOpen(false); setMapOpen(false); setMinimap(false);
@@ -359,6 +403,7 @@ export function ManorPlay({
     if (!sourceReadOnly) return;
     setActiveSnippet(null);
     setRangeRequest(null);
+    setFunctionOpen(false);
   }, [sourceReadOnly]);
 
   useEffect(() => {
@@ -389,7 +434,7 @@ export function ManorPlay({
     void ManorWorld.open(host.current, {
       hud: setHud, source: onSource, inspect: (snapshot, target) => {
         onPause();
-        setInspectedStation(null); setActiveSnippet(null);
+        setInspectedStation(null); setActiveSnippet(null); setFunctionOpen(false);
         setInspection({ snapshot, target });
         inspectionReturn.current = host.current;
         setDetails(true); setTools(false); setStackOpen(false); setMapOpen(false); setMinimap(false);
@@ -403,11 +448,13 @@ export function ManorPlay({
       inspectCode: info => {
         setDetails(false);
         setInspectedStation(info);
-        setDraftCode(info.code);
+        // A return line edits only its value.
+        setDraftCode(returnValueOf(info.code) ?? info.code);
       },
       selectSnippet: id => {
         openComposerRef.current(id);
       },
+      composeFunction: () => openFunctionRef.current(),
       undo: () => onUndoRef.current?.(),
       redo: () => onRedoRef.current?.(),
       mutate: op => {
@@ -460,6 +507,10 @@ export function ManorPlay({
       onReady(null);
     };
   }, [onPause, onReady, onSource, onEdit, onExplore, attempt]);
+
+  useEffect(() => {
+    scene.current?.setEditable(onMutateCode !== undefined);
+  }, [state, onMutateCode]);
 
   useEffect(() => {
     scene.current?.setPlaybackRate(playbackRate);
@@ -532,8 +583,17 @@ export function ManorPlay({
   }, [state, rooms, purposes, roomPlans, snapshot, onDrawn, execution, hasTrace,
     reviewing, animateTransition, activeLine, progress?.nextLine]);
   useEffect(() => {
-    if (follow || flow) setRangeRequest(null);
+    if (follow || flow) {
+      setRangeRequest(null);
+      setFunctionOpen(false);
+    }
   }, [follow, flow]);
+  useEffect(() => {
+    const room = pendingRoom.current;
+    if (state !== 'ready' || room === null || !rooms.includes(room)) return;
+    pendingRoom.current = null;
+    scene.current?.goTo(room);
+  }, [state, rooms]);
 
   // The aimed statement is an if / while / for / do / { } that Shift+X can unwrap.
   const aimUnwraps = useMemo(() => {
@@ -594,7 +654,7 @@ export function ManorPlay({
           if (!sourceReadOnly) return;
           const editing = event.ctrlKey || event.metaKey
             ? event.code === 'KeyZ' || event.code === 'KeyY'
-            : event.code === 'KeyX' || /^Digit[1-7]$/.test(event.code);
+            : event.code === 'KeyX' || /^Digit[1-8]$/.test(event.code);
           if (editing) {
             event.preventDefault();
             event.stopPropagation();
@@ -768,11 +828,12 @@ export function ManorPlay({
                 className="manor-code-peek manor-code-edit"
                 onSubmit={event => {
                   event.preventDefault();
+                  if (returnEdit?.problem) return;
                   onMutateCode?.({
                     kind: 'replace',
                     room: inspectedStation.room,
                     line: inspectedStation.line,
-                    code: draftCode,
+                    code: returnEdit ? withReturnValue(returnEdit.line, draftCode) : draftCode,
                   });
                   setInspectedStation(null);
                   host.current?.focus({ preventScroll: true });
@@ -787,7 +848,31 @@ export function ManorPlay({
                 </div>
                 {!follow && !flow && onMutateCode ? (
                   <>
-                    <input
+                    {returnEdit && <small className="manor-return-hint">{returnEdit.signature}</small>}
+                    {returnEdit ? <span className="manor-return-edit">
+                      <code>return</code>
+                      <input
+                        autoFocus
+                        type="text"
+                        value={draftCode}
+                        placeholder={returnEdit.returnType === 'void' ? 'no value' : 'value'}
+                        list="manor-return-vars"
+                        spellCheck={false}
+                        onChange={event => setDraftCode(event.currentTarget.value)}
+                        onKeyDown={event => {
+                          if (event.key === 'Escape') {
+                            setInspectedStation(null);
+                            host.current?.focus({ preventScroll: true });
+                          }
+                        }}
+                        aria-label="Return value"
+                        aria-invalid={returnEdit.problem !== null}
+                      />
+                      <code>;</code>
+                      <datalist id="manor-return-vars">
+                        {roomVars.map(v => <option key={v} value={v} />)}
+                      </datalist>
+                    </span> : <input
                       type="text"
                       value={draftCode}
                       onChange={event => setDraftCode(event.currentTarget.value)}
@@ -798,9 +883,11 @@ export function ManorPlay({
                         }
                       }}
                       aria-label="Edit C line"
-                    />
+                    />}
+                    {returnEdit?.problem && <p className="manor-return-error" role="alert">{returnEdit.problem}</p>}
                     <div className="manor-code-edit-actions">
-                      <button type="submit" className="manor-code-save">Apply</button>
+                      <button type="submit" className="manor-code-save"
+                        disabled={Boolean(returnEdit?.problem)}>Apply</button>
                       <button type="button" className="manor-code-destroy" onClick={() => {
                         onMutateCode({
                           kind: 'delete',
@@ -850,7 +937,7 @@ export function ManorPlay({
               {!flow && <><button ref={wardrobeButton} type="button" aria-haspopup="dialog" onClick={() => {
                 if (animating) onToggleAnimation();
                 onDismissEdit(); setMapOpen(false); setMinimap(false); setDetails(false);
-                setActiveSnippet(null); setInspectedStation(null);
+                setActiveSnippet(null); setInspectedStation(null); setFunctionOpen(false);
                 setCharacterStyle(wardrobeDocument.active);
                 setPreview('idle'); setWardrobe(true);
               }}>Wardrobe</button>
@@ -888,7 +975,7 @@ export function ManorPlay({
             onGraveyard={() => scene.current?.goToGraveyard()}
             onClose={() => { setMinimap(false); toolsButton.current?.focus({ preventScroll: true }); }} />}
           <div className="manor-bottom-controls">
-            {hud.offer && !activeSnippet && !rangeRequest && !mapOpen && !tools && !details && !stackOpen && !minimap && !(follow && progress) && (
+            {hud.offer && !activeSnippet && !functionOpen && !rangeRequest && !mapOpen && !tools && !details && !stackOpen && !minimap && !(follow && progress) && (
               <button
                 type="button"
                 className="manor-offer"
@@ -925,11 +1012,31 @@ export function ManorPlay({
                   }}
                 />
               )}
+              {onCreateFunction && functionOpen && !rangeRequest && (
+                <ManorFunctionComposer
+                  files={functionFiles}
+                  existing={roomSources.map(src => src.fn)}
+                  room={hud.room}
+                  onCreate={(fileId, spec) => {
+                    const failure = onCreateFunction(fileId, spec);
+                    if (failure !== null) return failure;
+                    pendingRoom.current = spec.name.trim();
+                    setFunctionOpen(false);
+                    focusManor();
+                    return null;
+                  }}
+                  onCancel={() => {
+                    setFunctionOpen(false);
+                    focusManor();
+                  }}
+                />
+              )}
               {onMutateCode && activeSnippet && !rangeRequest && (
                 <form
                   className="manor-composer"
                   onSubmit={event => {
                     event.preventDefault();
+                    if (activeSnippet === 'call' && cCallee.trim() === '') return;
                     if (composedBlock) {
                       openRange(composedBlock.headers, composedBlock.labels, '}');
                       return;
@@ -1025,7 +1132,13 @@ export function ManorPlay({
                       <>
                         <input value={cAssignTo} onChange={e => setCAssignTo(e.target.value)} placeholder="var (optional)" aria-label="Assign result to" className="manor-composer-short" />
                         <span>=</span>
-                        <input autoFocus list="manor-room-fns" value={cCallee} onChange={e => setCCallee(e.target.value)} placeholder="function" aria-label="Function name" />
+                        <ManorCallSearch targets={callTargets} room={hud.room} value={cCallee}
+                          onChange={setCCallee}
+                          onPick={target => {
+                            setCCallee(target.fn);
+                            setCArgs(target.paramNames.join(', '));
+                            if (target.returnType === 'void') setCAssignTo('');
+                          }} />
                         <span>(</span>
                         <input value={cArgs} onChange={e => setCArgs(e.target.value)} placeholder="args" aria-label="Arguments" className="manor-composer-short" />
                         <span>)</span>
@@ -1040,17 +1153,12 @@ export function ManorPlay({
                     <datalist id="manor-room-vars">
                       {roomVars.map(v => <option key={v} value={v} />)}
                     </datalist>
-                    <datalist id="manor-room-fns">
-                      {rooms.map(r => {
-                        const fn = r.includes(':') ? r.slice(r.indexOf(':') + 1) : r;
-                        return <option key={r} value={fn} />;
-                      })}
-                    </datalist>
                   </div>
                   <div className="manor-composer-foot">
                     <code>{composed.lines.join(' ')}</code>
                     <div className="manor-composer-btns">
-                      <button type="submit" className="manor-code-save">
+                      <button type="submit" className="manor-code-save"
+                        disabled={activeSnippet === 'call' && cCallee.trim() === ''}>
                         {composedBlock ? 'Choose range' : 'Place'}
                       </button>
                       <button type="button" onClick={() => { setActiveSnippet(null); host.current?.focus({ preventScroll: true }); }}>Cancel</button>
@@ -1075,6 +1183,19 @@ export function ManorPlay({
                     <span>{spec.label}</span>
                   </button>
                 ))}
+                {(onCreateFunction || sourceReadOnly) && <button
+                  type="button"
+                  className="manor-hotbar-function"
+                  aria-pressed={functionOpen}
+                  data-active={functionOpen}
+                  disabled={sourceReadOnly}
+                  title="Create a new function and walk to its room (8)"
+                  onClick={() => openFunctionRef.current()}
+                >
+                  <kbd>8</kbd>
+                  <strong>f()</strong>
+                  <span>Function</span>
+                </button>}
                 <button
                   type="button"
                   className="manor-hotbar-attack"
