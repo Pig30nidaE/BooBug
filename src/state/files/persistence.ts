@@ -311,6 +311,9 @@ export function startAutosave(
 
   function finish(failed: boolean): void {
     store.update((state) => {
+      // A successful browser autosave only resolves its own failure. It must
+      // not dismiss a disk-save error or a notice from another workspace action.
+      if (!failed && state.notice !== SAVE_FAILED_NOTICE) return state;
       const notice = failed ? SAVE_FAILED_NOTICE : null;
       return state.notice === notice ? state : { ...state, notice };
     });
