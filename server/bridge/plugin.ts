@@ -1,4 +1,4 @@
-// Vite plugin: serves the bridge on the dev server, so `pnpm dev` runs it with the app.
+// Vite plugin: serves the bridge on the dev server, so `pnpm start` (or `pnpm dev`) runs it with the app.
 //   GET  /bridge/health  -> NativeHealth
 //   POST /bridge/run     -> NativeRunResult (body: NativeRunRequest)
 //   POST /bridge/check   -> NativeCheckResult (body: NativeRunRequest; clang -fsyntax-only)

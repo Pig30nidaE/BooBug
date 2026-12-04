@@ -141,7 +141,7 @@ export function TopBar({
           {args !== null && (
             <label className="args-field" title={args.enabled
               ? 'Arguments passed to main(argc, argv) on Start Debug. Quote an argument with spaces.'
-              : 'Arguments need the clang + lldb-dap bridge (pnpm dev with clang and lldb-dap installed)'}>
+              : 'Arguments need the clang + lldb-dap bridge (pnpm start with clang and lldb-dap installed)'}>
               <span>argv</span>
               <input
                 type="text"

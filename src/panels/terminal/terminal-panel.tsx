@@ -223,7 +223,7 @@ export function TerminalPanel(props: Props) {
       {import.meta.env.MODE === 'demo' ? (
         <div className="terminal-note">Terminals are unavailable in the browser demo. Install BooBug locally to run programs or use a shell.</div>
       ) : !nativeAvailable ? (
-        <div className="terminal-note">The terminal needs the dev server bridge (pnpm dev).</div>
+        <div className="terminal-note">The terminal needs the bridge (pnpm start).</div>
       ) : shown === 'program' ? (
         <ProgramTerminal bridge={props.bridge} inputOpen={inputOpen} />
       ) : shellAvailable ? (
