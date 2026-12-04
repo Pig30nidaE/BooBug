@@ -44,6 +44,9 @@ Amber marks your room, and teal marks the running function. Esc cancels a route.
 
 Debug mode follows execution with the orbit camera and focuses the scene. **Restore panels** brings
 back the editor and other panels; stopping debug restores the previous layout.
+Opening, switching or closing editor tabs never starts, pauses or stops the
+debug session or flow. Even with all tabs closed, the scene, breakpoints and
+execution controls remain available. Use **Files** to reopen source explicitly.
 Use **Step in**, **Step over**, or **Step out** in the compact manor toolbar;
 manual steps apply immediately, even during playback. **Play trace** animates
 calls through doorways. Select the current step to open **Trace details**, which

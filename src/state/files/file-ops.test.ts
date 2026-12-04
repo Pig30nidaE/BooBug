@@ -117,11 +117,11 @@ test('switching tabs keeps each tab run where it was', () => {
   assert.equal(store.getState().session, null);
   actions.openFile('example:lantern-sample.c');
   assert.equal(store.getState().session, lanternRun);
-  // Closing drops the parked run; reopening starts with no run.
+  // Closing keeps the run, even while another tab is active.
   actions.openFile('example:leak.c');
   actions.closeTab('example:lantern-sample.c');
   actions.openFile('example:lantern-sample.c');
-  assert.equal(store.getState().session, null);
+  assert.equal(store.getState().session, lanternRun);
 });
 test('revertFile throws away edits', () => {
   const { store, actions } = fresh([folderFile('a.c')]);

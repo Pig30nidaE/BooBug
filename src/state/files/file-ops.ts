@@ -1,4 +1,4 @@
-// Pure state transitions for the file list and editor tabs: open, close, move, edit. The active tab is the only run source; each inactive tab keeps its run parked.
+// Pure state transitions for the file list and editor tabs.
 import type { Controller } from '../session.ts';
 import type { ParkedRun, WorkspaceFile, WorkspaceState } from '../types.ts';
 import { isPathContained, isSourcePath } from './limit-entries.ts';
@@ -104,20 +104,13 @@ function neighborTab(tabs: readonly string[], id: string): string | null {
   return tabs[index + 1] ?? tabs[index - 1] ?? null;
 }
 
-// Closing a tab keeps the file and its edits in files; the explorer can open it again.
-// Its parked run is dropped, so reopening starts a fresh run.
+// Closing a tab keeps its file, breakpoints and run available to the workspace.
 export function closeTabState(state: WorkspaceState, ctrl: Controller, id: string): WorkspaceState {
   if (!state.openTabs.includes(id)) return state;
-  const openTabs = state.openTabs.filter((t) => t !== id);
-  const parked = new Map(state.parked);
-  parked.delete(id);
-  const base = { ...state, openTabs, parked };
-  if (state.openFileId !== id) {
-    const exited = state.debugFileId === id ? { mode: 'edit' as const, debugFileId: null } : {};
-    return { ...base, ...exited };
-  }
-  const exited = state.debugFileId === id ? { mode: 'edit' as const, debugFileId: null } : {};
-  return activate({ ...base, ...exited }, ctrl, neighborTab(state.openTabs, id), false);
+  const base = { ...state, openTabs: state.openTabs.filter((t) => t !== id) };
+  return state.openFileId === id
+    ? activate(base, ctrl, neighborTab(state.openTabs, id))
+    : base;
 }
 
 export function closeOpenFileState(state: WorkspaceState, ctrl: Controller): WorkspaceState {
@@ -147,7 +140,11 @@ export function removeFilesState(
   if (state.openFileId !== null && ids.has(state.openFileId)) {
     next = closeTabState(next, ctrl, state.openFileId);
   }
-  return { ...next, files: next.files.filter((f) => !ids.has(f.id)) };
+  const parked = new Map(next.parked);
+  for (const id of ids) parked.delete(id);
+  const removedRun = next.debugFileId !== null && ids.has(next.debugFileId);
+  return { ...next, parked, files: next.files.filter((f) => !ids.has(f.id)),
+    ...(removedRun ? { mode: 'edit' as const, debugFileId: null, flowResume: null } : {}) };
 }
 
 // Throws away unsaved edits: the text goes back to the last saved (or disk) text.

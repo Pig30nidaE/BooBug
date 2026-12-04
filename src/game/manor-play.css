@@ -72,6 +72,10 @@
   .manor-workspace > .dock { width: min(var(--dock-width), 90%); bottom: 104px; }
   .workbench-panels > .timeline { min-height: 180px; }
 }
+.manor-workspace > .dock[data-empty='true'] {
+  width: min(320px, calc(100% - 20px)); bottom: auto;
+}
+.manor-workspace > .dock[data-empty='true'] .empty-ws { padding: 12px; gap: 8px; text-align: center; }
 .coding-workbench {
   box-sizing: border-box;
   position: absolute; top: 45px; right: 8px; bottom: 8px;

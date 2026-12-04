@@ -38,7 +38,7 @@ import {
 import type { Store } from './store.ts';
 import { findResumeStep, resumePoint, sessionMatchesCode } from './flow.ts';
 import type {
-  DebugView, FlowResume, FlowSpeed, FolderSource, SelectionTarget, WorkspaceFile, WorkspaceState,
+  DebugView, FlowResume, FlowSpeed, FolderSource, ParkedRun, SelectionTarget, WorkspaceFile, WorkspaceState,
 } from './types.ts';
 
 export type NewFolder = Omit<AddFolder, 'id'>;
@@ -146,19 +146,16 @@ function callDepth(s: Session): number {
 }
 
 // Resolves breakpoints for the file a snapshot is currently executing (supports multi-file runs).
+const NO_BREAKPOINTS: ReadonlySet<number> = new Set<number>();
 function breakpointsForSnapshot(state: WorkspaceState, snap: Snapshot): ReadonlySet<number> {
-  if (snap.file === undefined) return state.breakpoints;
-  const active = openFile(state);
-  if (active !== null && (active.path === snap.file || active.name === snap.file)) {
-    return state.breakpoints;
-  }
-  const match = state.files.find(
-    (f) =>
-      (active === null || f.origin === active.origin) &&
-      (f.path === snap.file || f.name === snap.file),
-  );
-  if (match === undefined) return state.breakpoints;
-  return state.parked.get(match.id)?.breakpoints ?? new Set<number>();
+  const entry = executionFile(state);
+  if (entry === null) return NO_BREAKPOINTS;
+  if (snap.file === undefined) return executionRun(state).breakpoints;
+  const match = state.files.find((f) => f.origin === entry.origin && (f.path ?? f.name) === snap.file)
+    ?? state.files.find((f) => f.origin === entry.origin && f.name === snap.file);
+  if (match === undefined) return NO_BREAKPOINTS;
+  return match.id === state.openFileId ? state.breakpoints
+    : state.parked.get(match.id)?.breakpoints ?? NO_BREAKPOINTS;
 }
 
 function atBreakpoint(
@@ -256,11 +253,30 @@ export function openFile(state: WorkspaceState): WorkspaceFile | null {
   return state.files.find((f) => f.id === state.openFileId) ?? null;
 }
 
+export function executionFile(state: WorkspaceState): WorkspaceFile | null {
+  const id = state.debugFileId ?? state.openFileId;
+  return state.files.find(file => file.id === id) ?? null;
+}
+
+export function executionRun(state: WorkspaceState): ParkedRun {
+  return state.debugFileId !== null && state.debugFileId !== state.openFileId
+    ? state.parked.get(state.debugFileId) ?? state : state;
+}
+
+function updateExecutionRun(state: WorkspaceState, change: (run: ParkedRun) => ParkedRun): WorkspaceState {
+  const run = executionRun(state);
+  const next = change(run);
+  if (next === run) return state;
+  if (state.debugFileId === null || state.debugFileId === state.openFileId) return { ...state, ...next };
+  const parked = new Map(state.parked);
+  parked.set(state.debugFileId, next);
+  return { ...state, parked };
+}
+
 // The active debug session while in debug mode, even if the user switched to another tab.
 export function activeDebugSession(state: WorkspaceState): Session | null {
   if (state.mode !== 'debug' || state.debugFileId === null) return null;
-  if (state.openFileId === state.debugFileId) return state.session;
-  return state.parked.get(state.debugFileId)?.session ?? null;
+  return executionRun(state).session;
 }
 
 // Flow mode → edit mode at the current step, remembering it for the next START.
@@ -298,8 +314,8 @@ export function createSessionActions(
   async function record(startMode: 'debug' | 'flow'): Promise<void> {
     if (nativeRunner === null) return;
     const state = target.getState();
-    const active = state.files.find((f) => f.id === state.openFileId);
-    if (active === undefined || !state.native.available) return;
+    const active = state.mode === 'edit' ? openFile(state) : executionFile(state);
+    if (active === null || !state.native.available) return;
     const entry = entryFileFor(state, active);
     if (entry.kind !== 'c') return;
     const sources = captureNativeSources(state, entry);
@@ -316,14 +332,11 @@ export function createSessionActions(
     target.update((s) => {
       if (requestId !== latestNativeRequest) return s;
       const currentFile = s.files.find(file => file.id === active.id);
-      if (currentFile === undefined || projectRevision(s, currentFile) !== revision) {
+      if (currentFile === undefined || !s.files.some(file => file.id === entry.id) || projectRevision(s, currentFile) !== revision) {
         return { ...s, native: { ...s.native, status: 'failed',
           message: 'Source changed during recording. Apply again to record this draft.' } };
       }
-      const next = applyNativeResult(s, active, entry, result, sources, startMode);
-      // A flow follows the run in its entry file (main), so that file becomes the open tab.
-      return next.mode === 'flow' && next.debugFileId !== null && next.debugFileId !== next.openFileId
-        ? openFileById(next, ctrl, next.debugFileId) : next;
+      return applyNativeResult(s, active, entry, result, sources, startMode);
     });
   }
 
@@ -349,31 +362,25 @@ export function createSessionActions(
     await record('flow');
     if (resume === null) return;
     target.update((s) => {
-      if (s.mode !== 'flow' || s.session === null) return s;
-      const found = findResumeStep(s.session, resume);
-      const session = ctrl.select(s.session, found.step);
-      const output = found.exact
-        ? s.output
-        : [...s.output, `Flow: the edited code does not reach ${resume.fn}() line ${resume.line} ` +
-            `the same way, so it goes on from step ${found.step}.`];
-      return { ...s, session, output };
+      if (s.mode !== 'flow') return s;
+      return updateExecutionRun(s, run => {
+        if (run.session === null) return run;
+        const found = findResumeStep(run.session, resume);
+        const session = ctrl.select(run.session, found.step);
+        const output = found.exact ? run.output
+          : [...run.output, `Flow: the edited code does not reach ${resume.fn}() line ${resume.line} ` +
+              `the same way, so it goes on from step ${found.step}.`];
+        return { ...run, session, output };
+      });
     });
   }
 
-  function focusDebugFile(state: WorkspaceState): WorkspaceState {
-    if (state.mode === 'debug' && state.debugFileId !== null && state.openFileId !== state.debugFileId) {
-      return openFileById(state, ctrl, state.debugFileId);
-    }
-    return state;
-  }
-
-  function onSession(change: (session: Session) => Session): void {
-    target.update((raw) => {
-      const state = focusDebugFile(raw);
-      if (state.session === null) return state;
-      const next = change(state.session);
-      return next === state.session && state === raw ? raw : { ...state, session: next };
-    });
+  function onSession(change: (session: Session, state: WorkspaceState) => Session): void {
+    target.update(state => updateExecutionRun(state, run => {
+      if (run.session === null) return run;
+      const session = change(run.session, state);
+      return session === run.session ? run : { ...run, session };
+    }));
   }
 
   async function saveFile(id: string): Promise<FileOpResult> {
@@ -423,7 +430,10 @@ export function createSessionActions(
       });
     },
     startFlow,
-    stopFlow: () => target.update(stopFlowState),
+    stopFlow() {
+      latestNativeRequest++;
+      target.update(state => stopFlowState(withoutPendingNative(state)));
+    },
     setFlowSpeed(speed) {
       target.update((state) => (state.flowSpeed === speed ? state : { ...state, flowSpeed: speed }));
     },
@@ -437,53 +447,16 @@ export function createSessionActions(
       }));
     },
     stepIn: () => onSession((s) => ctrl.advance(s)),
-    nextChange() {
-      target.update((raw) => {
-        const state = focusDebugFile(raw);
-        if (state.session === null) return state;
-        const next = nextChangeSession(ctrl, state.session, (snap, line) =>
-          breakpointsForSnapshot(state, snap).has(line),
-        );
-        return next === state.session && state === raw ? raw : { ...state, session: next };
-      });
-    },
-    stepOver() {
-      target.update((raw) => {
-        const state = focusDebugFile(raw);
-        if (state.session === null) return state;
-        const next = stepOverSession(ctrl, state.session, (snap, line) =>
-          breakpointsForSnapshot(state, snap).has(line),
-        );
-        return next === state.session && state === raw ? raw : { ...state, session: next };
-      });
-    },
-    stepOut() {
-      target.update((raw) => {
-        const state = focusDebugFile(raw);
-        if (state.session === null) return state;
-        const next = stepOutSession(ctrl, state.session, (snap, line) =>
-          breakpointsForSnapshot(state, snap).has(line),
-        );
-        return next === state.session && state === raw ? raw : { ...state, session: next };
-      });
-    },
+    nextChange: () => onSession((session, state) =>
+      nextChangeSession(ctrl, session, (snap, line) => breakpointsForSnapshot(state, snap).has(line))),
+    stepOver: () => onSession((session, state) =>
+      stepOverSession(ctrl, session, (snap, line) => breakpointsForSnapshot(state, snap).has(line))),
+    stepOut: () => onSession((session, state) =>
+      stepOutSession(ctrl, session, (snap, line) => breakpointsForSnapshot(state, snap).has(line))),
     runToEnd: () => onSession((s) => ctrl.runToEnd(s)),
     select: (step) => onSession((s) => ctrl.select(s, step)),
-    continueRun() {
-      target.update((raw) => {
-        const state = focusDebugFile(raw);
-        if (state.session === null) return state;
-        const hasAny =
-          state.breakpoints.size > 0 ||
-          [...state.parked.values()].some((p) => p.breakpoints.size > 0);
-        const next = hasAny
-          ? continueTo(ctrl, state.session, (snap, line) =>
-              breakpointsForSnapshot(state, snap).has(line),
-            )
-          : ctrl.runToEnd(state.session);
-        return next === state.session && state === raw ? raw : { ...state, session: next };
-      });
-    },
+    continueRun: () => onSession((session, state) =>
+      continueTo(ctrl, session, (snap, line) => breakpointsForSnapshot(state, snap).has(line))),
     toggleBreakpoint: (line) =>
       target.update((state) => ({ ...state, breakpoints: toggleBreakpoint(state.breakpoints, line) })),
     applyLineEdits: (edits) =>
@@ -514,37 +487,32 @@ export function createSessionActions(
     },
     editOpenFile: (text) =>
       target.update((raw) => {
-        // Editing while a flow plays stops it there, so START goes on after the edit.
-        const state = raw.openFileId === raw.debugFileId ? stopFlowState(raw) : raw;
+        const file = openFile(raw);
+        const session = executionRun(raw).session;
+        const changesRecordedSource = file !== null && !file.readOnly && file.text !== text &&
+          (session?.sourceFiles?.some(source => source.fileId === file.id) ?? file.id === raw.debugFileId);
+        const state = changesRecordedSource ? stopFlowState(raw) : raw;
         const next = editOpenFileState(state, text);
-        const file = openFile(next);
-        const restoredSource = file !== null && file.text === acceptedSource(next, file);
-        const clearSourceError = restoredSource && next.sourceError !== null;
-        // Discarding a failed draft restores the accepted trace, including its clean source state.
+        const editedFile = openFile(next);
+        const restoredSource = editedFile !== null && editedFile.text === acceptedSource(next, editedFile);
         const clearNativeError = (next !== state && next.mode === 'edit' || restoredSource) &&
-          next.native.fileId === next.openFileId && next.native.status === 'failed';
-        // The same text changes nothing (and does not stop a flow).
-        if (!clearSourceError && !clearNativeError) return next === state ? raw : next;
-        return { ...next,
-          sourceError: clearSourceError ? null : next.sourceError,
-          native: clearNativeError
-            ? { ...next.native, status: 'idle', message: null, diagnostics: [] } : next.native,
-        };
+          next.native.status === 'failed';
+        const cleared = restoredSource ? updateExecutionRun(next, run =>
+          run.sourceError === null ? run : { ...run, sourceError: null }) : next;
+        if (!clearNativeError) return cleared === state ? raw : cleared;
+        return { ...cleared, native: { ...cleared.native, status: 'idle', message: null, diagnostics: [] } };
       }),
-    // Opening another tab stops a flow first, so the flow never steps another file's run.
-    openFile: (id) =>
-      target.update((state) =>
-        openFileById(id === state.openFileId ? state : stopFlowState(state), ctrl, id),
-      ),
+    openFile: (id) => target.update((state) => openFileById(state, ctrl, id)),
     closeOpenFile: () => target.update((state) => closeOpenFileState(state, ctrl)),
     closeTab: (id) => target.update((state) => closeTabState(state, ctrl, id)),
     moveTab: (id, to) => target.update((state) => moveTabState(state, id, to)),
     revertFile: (id) => target.update((state) => revertFileState(state, id)),
     saveFile,
     openProject(folder, handle) {
+      latestNativeRequest++;
       const id = nextFolderId(target.getState().folders);
       if (handle !== null) setHandle(id, handle);
-      target.update((state) => replaceProjectState(state, ctrl, { ...folder, id }));
+      target.update((state) => replaceProjectState(withoutPendingNative(state), ctrl, { ...folder, id }));
       return id;
     },
     refreshFolder(id, entries, change) {
@@ -556,7 +524,13 @@ export function createSessionActions(
         ),
       );
     },
-    closeFolder: (id) => target.update((state) => closeFolderState(state, ctrl, id)),
+    closeFolder(id) {
+      const state = target.getState();
+      const pendingFile = state.files.find(file => file.id === state.native.fileId);
+      const cancelsRecording = state.native.status === 'running' && pendingFile?.origin === `folder:${id}`;
+      if (cancelsRecording) latestNativeRequest++;
+      target.update(current => closeFolderState(cancelsRecording ? withoutPendingNative(current) : current, ctrl, id));
+    },
     runNative,
     // When the bridge connects, interpreter sessions and interpreter errors made before it (on
     // restore, or for tabs opened meanwhile) are dropped while editing; C runs on LLDB from now on.
@@ -588,18 +562,16 @@ export function createSessionActions(
             breakpoints: previous?.breakpoints ?? new Set<number>(),
             cursor: previous?.cursor ?? { line: 1, selection: null }, output: previous?.output ?? [],
           });
-          return { ...state, mode: 'debug', debugFileId: entryId, parked, flowResume: null,
-            openTabs: state.openTabs.includes(entryId) ? state.openTabs : [...state.openTabs, entryId],
-            sourceError: null };
+          return { ...state, mode: 'debug', debugFileId: entryId, parked, flowResume: null };
         }
         return { ...state, mode: 'debug', debugFileId: entryId, flowResume: null, session, sourceError: null };
       });
     },
     appendConsoleLine(line) {
-      target.update((state) => ({ ...state, output: [...state.output, line] }));
+      target.update(state => updateExecutionRun(state, run => ({ ...run, output: [...run.output, line] })));
     },
     clearConsole() {
-      target.update((state) => (state.output.length === 0 ? state : { ...state, output: [] }));
+      target.update(state => updateExecutionRun(state, run => run.output.length === 0 ? run : { ...run, output: [] }));
     },
     setRunConfig(config) {
       target.update((state) => {
@@ -616,11 +588,11 @@ export function createSessionActions(
       if (id !== null) void saveFile(id);
     },
     benchmarkRewinds(show, count) {
-      const session = target.getState().session;
+      const session = executionRun(target.getState()).session;
       if (session === null) return null;
       const full = ctrl.runToEnd(ctrl.select(session, session.log.length - 1));
       const result = runRewindBench(ctrl, full, show, count);
-      target.update((state) => ({ ...state, session: full }));
+      target.update(state => updateExecutionRun(state, run => ({ ...run, session: full })));
       return result;
     },
   };

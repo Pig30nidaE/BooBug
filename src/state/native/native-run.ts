@@ -179,8 +179,7 @@ export function markNativeRunning(state: WorkspaceState, file: WorkspaceFile): W
   return { ...state, native: { ...state.native, status: 'running', fileId: file.id, message: null } };
 }
 
-// Applies a finished run. A result for a file that is no longer active only updates the
-// status, so switching tabs during a run never shows another file's run.
+// Apply a finished recording to its entry, independently of editor tabs.
 export function applyNativeResult(
   state: WorkspaceState,
   file: WorkspaceFile,
@@ -198,12 +197,24 @@ export function applyNativeResult(
       filesByPath.set(f.name, f.text);
     }
   }
-  const active = state.openFileId === file.id;
+  const active = state.openFileId === entry.id;
   if (!result.ok && result.stage === 'compile') {
     const diagnostics = compilerDiagnostics(text, result.diagnostics, filesByPath);
     const first = diagnostics.find((d) => d.severity === 'error');
     const native = { ...state.native, status: 'failed' as const, fileId: file.id, message: 'Compile failed', diagnostics };
-    if (!active) return { ...state, native };
+    const sourceError = {
+      ...(first?.file === undefined ? {} : { file: first.file }),
+      line: first?.line ?? 1,
+      message: first?.message ?? summarizeCompileError(result.message),
+    };
+    if (!active) {
+      const parked = new Map(state.parked);
+      const previous = parked.get(entry.id);
+      parked.set(entry.id, { session: previous?.session ?? null, sourceError,
+        breakpoints: previous?.breakpoints ?? new Set<number>(),
+        cursor: previous?.cursor ?? { line: 1, selection: null }, output: previous?.output ?? [] });
+      return { ...state, native, parked };
+    }
     const parkedTrace = state.debugFileId === null ? undefined
       : state.parked.get(state.debugFileId)?.session;
     const hasTrace = state.session !== null ||
@@ -213,11 +224,7 @@ export function applyNativeResult(
       native,
       mode: hasTrace ? state.mode : 'edit',
       debugFileId: hasTrace ? state.debugFileId : null,
-      sourceError: {
-        ...(first?.file === undefined ? {} : { file: first.file }),
-        line: first?.line ?? 1,
-        message: first?.message ?? summarizeCompileError(result.message),
-      },
+      sourceError,
     };
   }
   if (!result.ok) {
@@ -230,10 +237,10 @@ export function applyNativeResult(
     message: null,
     diagnostics: compilerDiagnostics(text, result.warnings, filesByPath),
   };
-  if (!active) return { ...state, native };
+  if (!state.files.some(candidate => candidate.id === entry.id)) return { ...state, native };
   const session = { ...nativeSession(text, projectPath(entry), result),
     entryFileId: entry.id, sourceFiles: sources };
-  if (file.id !== entry.id) {
+  if (!active) {
     const parked = new Map(state.parked);
     const previous = parked.get(entry.id);
     parked.set(entry.id, { session, sourceError: null,
@@ -241,9 +248,7 @@ export function applyNativeResult(
       cursor: previous?.cursor ?? { line: 1, selection: null }, output: previous?.output ?? [],
     });
     return { ...state, native, mode: startMode, debugView: 'play', debugFileId: entry.id,
-      sourceError: null, parked, flowResume: null,
-      openTabs: state.openTabs.includes(entry.id) ? state.openTabs : [...state.openTabs, entry.id],
-    };
+      parked, flowResume: null };
   }
   return {
     ...state,
