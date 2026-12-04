@@ -15,7 +15,16 @@ import { railTip } from './rail-tip.ts';
 
 const LAYOUT_KEY = 'boobug-layout';
 
+function compactDemo(): boolean {
+  return import.meta.env.MODE === 'demo' && window.innerWidth <= 700;
+}
+
+const COMPACT_LAYOUT: Layout = {
+  ...DEFAULT_LAYOUT, files: false, code: false, inspector: false, timeline: false,
+};
+
 function readLayout(): Layout {
+  if (import.meta.env.MODE === 'demo') return compactDemo() ? COMPACT_LAYOUT : DEFAULT_LAYOUT;
   try {
     const raw = localStorage.getItem(LAYOUT_KEY);
     return raw === null ? DEFAULT_LAYOUT : parseLayout(JSON.parse(raw));
@@ -28,6 +37,7 @@ function readLayout(): Layout {
 export function useLayout() {
   const [layout, setLayout] = useState<Layout>(readLayout);
   useEffect(() => {
+    if (import.meta.env.MODE === 'demo') return;
     try {
       localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
     } catch {
@@ -36,7 +46,10 @@ export function useLayout() {
   }, [layout]);
   return {
     layout,
-    toggle: (name: PanelName) => setLayout((l) => togglePanel(l, name)),
+    toggle: (name: PanelName) => setLayout((l) =>
+      compactDemo() && !l[name]
+        ? { ...COMPACT_LAYOUT, [name]: true, dockWidth: l.dockWidth, timelineHeight: l.timelineHeight }
+        : togglePanel(l, name)),
     set: (change: Partial<Layout>) => setLayout((l) => ({ ...l, ...change })),
   };
 }
@@ -161,7 +174,7 @@ export function TopBar({
             className="btn-run"
             onClick={onStartDebug ?? undefined}
             disabled={!canDebug || onStartDebug === null}
-            title={canDebug ? 'Build and enter Debug mode (night)' : 'Open a .c file to debug'}
+            title={canDebug ? import.meta.env.MODE === 'demo' ? 'Play the sample trace in Debug mode' : 'Build and enter Debug mode (night)' : 'Open a .c file to debug'}
           >
             {icons.play}
             <span>START DEBUG</span>

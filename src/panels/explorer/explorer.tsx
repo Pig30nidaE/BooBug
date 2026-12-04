@@ -3,6 +3,8 @@ import { buildExplorerGroups } from '../../state/files/explorer-model.ts';
 import type { FileOpResult } from '../../state/files/file-ops.ts';
 import type { FolderSource, WorkspaceFile } from '../../state/types.ts';
 
+const DEMO = import.meta.env.MODE === 'demo';
+
 export const READ_ONLY_FOLDER_LABEL = 'Read-only: edits are saved in this browser only';
 
 interface ExplorerProps {
@@ -47,7 +49,7 @@ export function Explorer({
           <button
             type="button"
             className="btn-icon"
-            title="Open folder… (Mod+Alt+O)"
+            title={DEMO ? 'Open sample or install BooBug' : 'Open folder… (Mod+Alt+O)'}
             onClick={onOpenFolder}
           >
             ▣
@@ -62,11 +64,11 @@ export function Explorer({
           <div className="ex-project-cta" data-testid="open-project-cta">
             <div className="ex-project-cta-title">No project folder open</div>
             <p className="ex-project-cta-text">
-              Open a local C project folder to explore and debug all its files together.
+              {DEMO ? 'Open the in-memory sample to explore or install BooBug for real C projects.' : 'Open a local C project folder to explore and debug all its files together.'}
             </p>
             <div className="ex-project-cta-actions">
               <button type="button" className="btn-chip green" onClick={onOpenFolder}>
-                Open folder…
+                {DEMO ? 'Open sample…' : 'Open folder…'}
               </button>
             </div>
           </div>
@@ -115,7 +117,8 @@ export function Explorer({
                       const ask =
                         dirty === 0 ||
                         window.confirm(
-                          `Close folder "${folder.name}"? ${dirty} file(s) have edits not written to disk; they will be lost.`,
+                          DEMO ? `Close "${folder.name}"? ${dirty} unsaved file(s) will be lost.`
+                            : `Close folder "${folder.name}"? ${dirty} file(s) have edits not written to disk; they will be lost.`,
                         );
                       if (ask) onCloseFolder(folder.id);
                     }}
@@ -176,9 +179,9 @@ export function Explorer({
                     <button
                       type="button"
                       className="btn-icon"
-                      title="Delete file on disk"
+                      title={DEMO ? 'Delete sample file' : 'Delete file on disk'}
                       onClick={() => {
-                        if (!window.confirm(`Delete "${entry.file.path}" from disk? This cannot be undone.`)) {
+                        if (!window.confirm(DEMO ? `Delete "${entry.file.path}" from the sample?` : `Delete "${entry.file.path}" from disk? This cannot be undone.`)) {
                           return;
                         }
                         void onDeleteInFolder(group.folder!.id, entry.file.path!).then((r) => {

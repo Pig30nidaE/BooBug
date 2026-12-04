@@ -220,7 +220,9 @@ export function TerminalPanel(props: Props) {
           <button type="button" className="btn-icon" title="Close terminal" onClick={onClose}>×</button>
         </div>
       </div>
-      {!nativeAvailable ? (
+      {import.meta.env.MODE === 'demo' ? (
+        <div className="terminal-note">Terminals are unavailable in the browser demo. Install BooBug locally to run programs or use a shell.</div>
+      ) : !nativeAvailable ? (
         <div className="terminal-note">The terminal needs the dev server bridge (pnpm dev).</div>
       ) : shown === 'program' ? (
         <ProgramTerminal bridge={props.bridge} inputOpen={inputOpen} />

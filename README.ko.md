@@ -11,6 +11,27 @@
 > - 실제 C 실행에는 `clang`과 `lldb-dap`이 있어야 한다. macOS는 Xcode Command Line Tools(`xcrun -f lldb-dap`)를 설치한다. 확인한 곳은 macOS다. Linux는 LLVM을 설치해 `PATH`에 두면 되지만 아직 확인하지 않았고, Windows는 지원하지 않는다. 브리지는 `pnpm dev`에서만 돈다.
 > - clang이나 lldb-dap이 없거나 `pnpm build`로 만든 정적 파일이면 C를 돌리지 않는다. 화면과 에디터는 열린다.
 > - Electron은 쓰지 않는다.
+
+## Kiroween 제출용 브라우저 데모
+
+실제 BooBug의 저택·에디터·인스펙터·타임라인 UI를 그대로 사용하며, 예제 실행 기록만 시뮬레이션한다.
+실제 C 컴파일, 로컬 파일 접근, 서버 명령 실행은 없다.
+
+```bash
+pnpm install
+pnpm dev:demo
+pnpm build:demo
+pnpm preview:demo
+```
+
+**START DEBUG**를 눌러 끝까지 실행하면 메모리 누수를 볼 수 있다. `malloc(16)` 뒤에
+`free(cache);`를 추가하고 적용하면 누수가 사라진다. 반환문 앞에
+`while (coins < 9) { coins += 1; }`을 추가하면 반복 실행도 시연할 수 있다.
+다른 프로그램을 실행하려면 로컬 BooBug를 설치한다.
+
+배포 예정 주소: `https://boobug.is-a.dev`. 저장소 공개 후 GitHub Pages 및 도메인 등록이 필요하다.
+[배포 절차](README.md#public-demo-deployment)를 참고한다.
+
 ## 에디터와 게임
 
 | 방향 | 무엇을 하면 | 일어나는 일 |

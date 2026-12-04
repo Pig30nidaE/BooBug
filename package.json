@@ -7,6 +7,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "dev:demo": "vite --config vite.demo.config.ts --mode demo",
+    "build:demo": "vite build --config vite.demo.config.ts --mode demo",
+    "preview:demo": "vite preview --config vite.demo.config.ts --mode demo",
     "test": "node --test \"src/**/*.test.ts\" \"server/**/*.test.ts\"",
     "test:e2e": "bash scripts/e2e.sh",
     "typecheck": "tsc --noEmit",

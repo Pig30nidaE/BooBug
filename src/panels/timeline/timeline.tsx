@@ -140,7 +140,9 @@ export function Timeline(props: TimelineProps) {
               type="button"
               className="btn-chip"
               disabled={reentering}
-              title="Re-enter live LLDB from this tape step (allows jump, until, return, expr)"
+              title={import.meta.env.MODE === 'demo'
+                ? 'Resume the simulated trace from this recorded step'
+                : 'Re-enter live LLDB from this tape step (allows jump, until, return, expr)'}
               onClick={() => {
                 setReplaying(false);
                 onReenter(selected);

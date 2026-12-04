@@ -10,6 +10,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { DEMO_REPO_URL } from './demo/source.ts';
 import type { RewindBench } from './state/bench.ts';
 import { CloseDialog } from './panels/editor/close-dialog.tsx';
 import { ConsolePanel } from './panels/console/console.tsx';
@@ -113,6 +114,7 @@ import {
 import { Timeline } from './panels/timeline/timeline.tsx';
 import { buildEvents, liveHeapBytes } from './state/timeline-events.ts';
 
+const DEMO = import.meta.env.MODE === 'demo';
 const BENCH_COUNT = 100;
 const ZOOM_STEPS = [0.6, 0.75, 0.9, 1, 1.15, 1.3, 1.5];
 const ALL_PANELS: ReadonlySet<PanelName> = new Set(['files', 'code', 'inspector', 'console', 'timeline']);
@@ -268,8 +270,8 @@ export function App() {
       {dropping && (
         <div className="drop-overlay">
           <div className="drop-card">
-            <span className="pixel">Drop to open</span>
-            <span>Drop a folder to open it as the project</span>
+            <span className="pixel">{DEMO ? 'Files are not opened in the demo' : 'Drop to open'}</span>
+            <span>{DEMO ? 'Install BooBug to use your own projects.' : 'Drop a folder to open it as the project'}</span>
           </div>
         </div>
       )}
@@ -334,8 +336,21 @@ function Frame({
   children: ReactNode;
 }) {
   return (
-    <div className="shell">
+    <div className={DEMO ? 'shell demo-shell' : 'shell'}>
       {topbar}
+      {DEMO && (
+        <aside className="demo-banner" aria-label="Browser demo">
+          <div>
+            <strong>Browser demo</strong>
+            <span>Start Debug to find the leak. Add <code>free(cache);</code> and Resume with edits.</span>
+            <span className="demo-limit">Simulated execution; no compiler or local files.</span>
+          </div>
+          <div className="demo-actions">
+            <button type="button" onClick={() => window.location.reload()}>Reset demo</button>
+            <a href={DEMO_REPO_URL} target="_blank" rel="noopener noreferrer">Install BooBug ↗</a>
+          </div>
+        </aside>
+      )}
       <div className="body">
         <Rail layout={frame.layout} onToggle={frame.onToggle} available={available} />
         {frame.explorer}
@@ -368,11 +383,11 @@ function EmptyWorkspace({ state, frame }: { state: WorkspaceState; frame: FrameP
         <div className="empty-title">No file is open</div>
         <div className="empty-actions">
           <button type="button" className="btn-chip" onClick={() => void openFolder()}>
-            Open folder…
+            {DEMO ? 'Open sample…' : 'Open folder…'}
           </button>
         </div>
         <div className="empty-hint">
-          Open a folder in Files, or drop a folder anywhere.
+          {DEMO ? 'Reopen the in-memory sample project, or install BooBug to open your own files.' : 'Open a folder in Files, or drop a folder anywhere.'}
         </div>
         <StorageNotice notice={state.notice} />
       </div>
@@ -1531,7 +1546,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
           } else {
             store.update((cur) => applyNativeResult(cur, active, entry, { ok: false, stage: 'bridge', message: res.message }, sources));
           }
-          actions.appendConsoleLine(`LLDB error: ${res.message}`);
+          actions.appendConsoleLine(`${DEMO ? 'Demo' : 'LLDB'} error: ${res.message}`);
           return null;
         }
         const id = res.end === null ? res.sessionId : null;
@@ -1751,7 +1766,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
           const l = item.line ?? item.frames.at(-1)?.line;
           if (f === fileRel && l === lineNo) hitCount += 1;
         }
-        actions.appendConsoleLine(`Re-entering live LLDB at ${fileRel}:${lineNo} (hit #${Math.max(1, hitCount)})…`);
+        actions.appendConsoleLine(`Re-entering ${DEMO ? 'the demo trace' : 'live LLDB'} at ${fileRel}:${lineNo} (hit #${Math.max(1, hitCount)})…`);
         await startLiveAt({ target: { file: fileRel, line: lineNo, hitCount: Math.max(1, hitCount) } });
         return;
       }
@@ -1785,7 +1800,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
 
       if (lower === 'help' || lower === '?') {
         actions.appendConsoleLine(
-          'Commands: c (continue) | n (step over) | s (step in) | finish (step out) | jump <line> | until <line> | return [val] | expr <C expr>',
+          DEMO ? 'Demo commands: c (continue) | n (step over) | s (step in) | finish (step out) | until <line> | expr <variable>'
+            : 'Commands: c (continue) | n (step over) | s (step in) | finish (step out) | jump <line> | until <line> | return [val] | expr <C expr>',
         );
         return;
       }
@@ -1914,7 +1930,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
           onOpenHelp={frame.onOpenHelp}
           run={isDebug ? run : null}
           onReset={isDebug ? onReset : null}
-          args={editorOpen && file.kind === 'c' ? {
+          args={!DEMO && editorOpen && file.kind === 'c' ? {
             value: state.runArgs,
             enabled: state.native.available,
             onChange: (value) => actions.setRunConfig({ args: value }),
@@ -1927,12 +1943,12 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
           {compiling && (
             <div className="toast notice" data-testid="native-status">
               {flowStarting === 'update' ? 'Updating flow…'
-                : 'Compiling with clang and recording the run with LLDB…'}
+                : DEMO ? 'Preparing the simulated trace…' : 'Compiling with clang and recording the run with LLDB…'}
             </div>
           )}
           {!compiling && nativeHere && native.status === 'failed' && native.message !== 'Compile failed' && (
             <div className="toast error" data-testid="native-status">
-              The C bridge could not run this file: {native.message}
+              {DEMO ? 'Demo:' : 'The C bridge could not run this file:'} {native.message}
             </div>
           )}
           {headerNotice !== null && (
@@ -2017,7 +2033,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   }}
                   playbackRate={playbackRate}
                   onPlaybackRate={setPlaybackRate}
-                  executionMode={liveId ? 'Live LLDB' : session?.native ? 'Recorded C' : 'C · clang'}
+                  executionMode={DEMO ? 'Simulated C trace' : liveId ? 'Live LLDB' : session?.native ? 'Recorded C' : 'C · clang'}
                   mode={manorMode}
                   muted={muted}
                   zoom={ZOOM_STEPS[zoomIndex]}
@@ -2117,8 +2133,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   extra: (
                     <>
                       {isDebug && session !== null && (
-                        <span className="badge cyan" title={session.native ? 'Compiled by clang, recorded with lldb-dap' : 'Built-in TypeScript interpreter'}>
-                          {session.native ? 'clang + LLDB' : 'C subset'}
+                        <span className="badge cyan" title={DEMO ? 'Simulated sample trace' : session.native ? 'Compiled by clang, recorded with lldb-dap' : 'Built-in TypeScript interpreter'}>
+                          {DEMO ? 'Demo trace' : session.native ? 'clang + LLDB' : 'C subset'}
                         </span>
                       )}
                       <button
@@ -2221,7 +2237,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
             nativeAvailable={state.native.available}
             runArgs={state.runArgs}
             runStdin={state.runStdin}
-            onChangeRunConfig={actions.setRunConfig}
+            onChangeRunConfig={DEMO ? undefined : actions.setRunConfig}
             busy={liveBusy}
             onCommand={onConsoleCommand}
             onJumpToLine={(line) => {

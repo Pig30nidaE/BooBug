@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { KEY } from '../../state/keys.ts';
 import { EDITOR_SHORTCUTS } from '../../state/shortcut-list.ts';
 import { DEBUGGER_SHORTCUTS } from '../toolbar/shortcuts.ts';
+import { DEMO_REPO_URL } from '../../demo/source.ts';
 
 interface HelpModalProps {
   nativeAvailable: boolean;
@@ -74,19 +75,33 @@ export function HelpModal({ nativeAvailable, onClose }: HelpModalProps) {
         <div className="help-body" ref={bodyRef} tabIndex={0}>
           <section className="help-section">
             <h3>C</h3>
-            <p>
-              Programs are compiled with <strong>clang</strong> and run line by line under{' '}
-              <strong>lldb-dap</strong>, so any C that clang compiles works: pointers, arrays,
-              structs, strings, <code>printf</code> / <code>scanf</code>, several files and headers.
-              Put command-line arguments in the <strong>argv</strong> field next to Start Debug.
-            </p>
-            <p>
-              {nativeAvailable
-                ? 'clang + lldb-dap are connected.'
-                : 'clang + lldb-dap are not connected. Start BooBug with pnpm dev on a computer with clang and lldb-dap installed (macOS: xcode-select --install).'}{' '}
-              A run records up to 3,000 steps. Editing and pressing Resume with edits compiles and
-              runs the program again from the start.
-            </p>
+            {import.meta.env.MODE === 'demo' ? (
+              <>
+                <p>This public demo plays a simulated sample trace, not arbitrary C. Use
+                  Start Debug to step through calls and heap allocations; rewind with the timeline.</p>
+                <p>Add <code>free(cache);</code> after the allocation to fix the leak. To see a
+                  loop, add <code>while (coins &lt; 9) {'{ coins += 1; }'}</code> before the return,
+                  then apply the edits. The same sample works in Flow mode.</p>
+                <p>For real C compilation, projects and terminals,{' '}
+                  <a href={DEMO_REPO_URL} target="_blank" rel="noopener noreferrer">install BooBug from GitHub</a>.</p>
+              </>
+            ) : (
+              <>
+                <p>
+                  Programs are compiled with <strong>clang</strong> and run line by line under{' '}
+                  <strong>lldb-dap</strong>, so any C that clang compiles works: pointers, arrays,
+                  structs, strings, <code>printf</code> / <code>scanf</code>, several files and headers.
+                  Put command-line arguments in the <strong>argv</strong> field next to Start Debug.
+                </p>
+                <p>
+                  {nativeAvailable
+                    ? 'clang + lldb-dap are connected.'
+                    : 'clang + lldb-dap are not connected. Start BooBug with pnpm dev on a computer with clang and lldb-dap installed (macOS: xcode-select --install).'}{' '}
+                  A run records up to 3,000 steps. Editing and pressing Resume with edits compiles and
+                  runs the program again from the start.
+                </p>
+              </>
+            )}
           </section>
           <section className="help-section">
             <h3>Debugger &amp; View Shortcuts (Global in Debug Mode)</h3>

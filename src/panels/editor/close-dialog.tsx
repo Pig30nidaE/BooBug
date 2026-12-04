@@ -39,9 +39,11 @@ export function CloseDialog({ file, onSave, onDiscard, onCancel }: CloseDialogPr
           Save changes to {file.name}?
         </div>
         <p className="modal-text">
-          {download
-            ? 'This file has no write access, so saving downloads a copy.'
-            : 'Your edits have not been written to disk yet.'}{' '}
+          {import.meta.env.MODE === 'demo'
+            ? 'Saving keeps your edits in the demo workspace until you reload the page.'
+            : download
+              ? 'This file has no write access, so saving downloads a copy.'
+              : 'Your edits have not been written to disk yet.'}{' '}
           Discarding throws the edits away.
         </p>
         <div className="modal-actions">

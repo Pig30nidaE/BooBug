@@ -81,6 +81,35 @@ button:disabled {
   height: 100%;
 }
 
+.demo-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 7px 12px;
+  background: var(--low);
+  border-bottom: 1px solid var(--purple-dim);
+  font-size: 11px;
+}
+.demo-banner > div:first-child, .demo-actions {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.demo-banner strong, .demo-banner code { color: var(--green); }
+.demo-limit { color: var(--muted); }
+.demo-actions button, .demo-actions a {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 3px 0;
+}
+.demo-actions a { color: var(--purple); font-weight: 700; }
+.demo-actions :focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+
 .topbar {
   min-height: 56px;
   box-sizing: border-box;
@@ -1830,6 +1859,15 @@ button:disabled {
   .explorer { width: clamp(126px, 24vw, 210px); }
   .topbar { padding-inline: 8px; }
   .topbar > .group { gap: 6px; }
+  /* The public demo opens one panel at a time on small screens; source remains readable. */
+  .demo-shell .manor-workspace > .dock {
+    min-width: 0;
+    width: 100%;
+    bottom: 0;
+  }
+  .demo-shell .explorer {
+    width: min(240px, 58vw);
+  }
 }
 @media (max-width: 1100px) {
   .brand-text,

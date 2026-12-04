@@ -5,6 +5,8 @@ import type { Snapshot } from '../../interp/types.ts';
 import { KEY } from '../../state/keys.ts';
 import { formatError, formatExit, formatLeakWarning } from './format.ts';
 
+
+const DEMO = import.meta.env.MODE === 'demo';
 export interface ConsoleProps {
   snapshot: Snapshot;
   output: readonly string[];
@@ -70,39 +72,43 @@ export function ConsolePanel({
       <div className="console-head">
         <div className="group">
           <span className="pixel">Console</span>
-          {liveActive && <span className="badge green">LLDB LIVE</span>}
-          {!liveActive && nativeAvailable && <span className="badge cyan">LLDB ready</span>}
+          {liveActive && <span className="badge green">{DEMO ? 'DEMO TRACE' : 'LLDB LIVE'}</span>}
+          {!liveActive && nativeAvailable && <span className="badge cyan">{DEMO ? 'Demo ready' : 'LLDB ready'}</span>}
         </div>
         <div className="group">
           {onCommand !== undefined && nativeAvailable && (
             <>
+              {!DEMO && (
+                <button
+                  type="button"
+                  className="btn-chip"
+                  disabled={busy}
+                  title={`thread jump --line ${cursorLine} (jump to editor cursor without running lines in between)`}
+                  onClick={() => onCommand(`jump ${cursorLine}`)}
+                >
+                  Jump → L{cursorLine}
+                </button>
+              )}
               <button
                 type="button"
                 className="btn-chip"
                 disabled={busy}
-                title={`thread jump --line ${cursorLine} (jump to editor cursor without running lines in between)`}
-                onClick={() => onCommand(`jump ${cursorLine}`)}
-              >
-                Jump → L{cursorLine}
-              </button>
-              <button
-                type="button"
-                className="btn-chip"
-                disabled={busy}
-                title={`thread until ${cursorLine} (run until editor cursor line)`}
+                title={DEMO ? 'Play the trace until the editor cursor line' : `thread until ${cursorLine} (run until editor cursor line)`}
                 onClick={() => onCommand(`until ${cursorLine}`)}
               >
                 Until L{cursorLine}
               </button>
-              <button
-                type="button"
-                className="btn-chip"
-                disabled={busy}
-                title="thread return (exit current function immediately)"
-                onClick={() => onCommand('return')}
-              >
-                Return
-              </button>
+              {!DEMO && (
+                <button
+                  type="button"
+                  className="btn-chip"
+                  disabled={busy}
+                  title="thread return (exit current function immediately)"
+                  onClick={() => onCommand('return')}
+                >
+                  Return
+                </button>
+              )}
               {onChangeRunConfig !== undefined && (
                 <button
                   type="button"
@@ -173,14 +179,15 @@ export function ConsolePanel({
         {leakText !== null && <div className="console-warn">{leakText}</div>}
         {empty && (
           <div className="console-empty">
-            Type <code>help</code>, <code>jump &lt;line&gt;</code>, <code>until &lt;line&gt;</code>,{' '}
-            <code>return</code>, <code>expr n = 5</code>, or <code>c / n / s / finish</code>.
+            {DEMO ? <>Try <code>c / n / s / finish</code>, <code>until &lt;line&gt;</code> or <code>help</code>.</>
+              : <>Type <code>help</code>, <code>jump &lt;line&gt;</code>, <code>until &lt;line&gt;</code>,{' '}
+                <code>return</code>, <code>expr n = 5</code>, or <code>c / n / s / finish</code>.</>}
           </div>
         )}
       </div>
       {onCommand !== undefined && (
         <div className="console-input-row">
-          <span className="console-prompt">{liveActive ? 'lldb>' : 'dbg>'}</span>
+          <span className="console-prompt">{DEMO ? 'demo>' : liveActive ? 'lldb>' : 'dbg>'}</span>
           <input
             type="text"
             className="console-input"
@@ -188,8 +195,8 @@ export function ConsolePanel({
             disabled={busy}
             placeholder={
               busy
-                ? 'Running LLDB command…'
-                : 'jump 24 | until 30 | return 0 | expr x = 5 | c | n | s | finish | help'
+                ? DEMO ? 'Advancing demo trace…' : 'Running LLDB command…'
+                : DEMO ? 'c | n | s | finish | until 10 | help' : 'jump 24 | until 30 | return 0 | expr x = 5 | c | n | s | finish | help'
             }
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {

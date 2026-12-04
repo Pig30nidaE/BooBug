@@ -86,12 +86,15 @@ export const whenRestored: Promise<void> = new Promise((resolve) => {
 });
 
 async function start(): Promise<void> {
-  const persistence = createIdbPersistence();
-  if (persistence === null) {
-    store.update((s) => ({ ...s, notice: NO_STORAGE_NOTICE }));
-  } else if (await restoreWorkspace(store, persistence, ctrl)) {
-    // If loading fails, autosave stays off so it cannot overwrite what is stored.
-    autosave = startAutosave(store, persistence);
+  // The static demo starts with a fresh in-memory workspace on every visit.
+  if (import.meta.env.MODE !== 'demo') {
+    const persistence = createIdbPersistence();
+    if (persistence === null) {
+      store.update((s) => ({ ...s, notice: NO_STORAGE_NOTICE }));
+    } else if (await restoreWorkspace(store, persistence, ctrl)) {
+      // If loading fails, autosave stays off so it cannot overwrite what is stored.
+      autosave = startAutosave(store, persistence);
+    }
   }
   restored = true;
   markRestored();
