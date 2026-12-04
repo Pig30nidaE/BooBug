@@ -4,7 +4,7 @@
 
 - 코드가 곧 게임 맵이다. 함수는 **방**, 실행 위치는 **주민**이 된다.
 - 코드를 한 단계씩 실행하면 주민이 방을 오가고, `malloc`과 `free`에서 물건이 생기고 사라진다.
-- C는 개발 서버의 **clang + LLDB 브리지**가 실제로 컴파일해 LLDB로 한 줄씩 돌린다. 그 기록을 같은 화면에서 되감는다.
+- C는 로컬 Vite 서버(`pnpm start`, `pnpm dev`)의 **clang + LLDB 브리지**가 실제로 컴파일해 LLDB로 한 줄씩 돌린다. 그 기록을 같은 화면에서 되감는다.
 
 > **실행 조건**
 > - 개발에는 Node.js 24와 pnpm(corepack)이 있어야 한다. 화면은 최신 브라우저에서 본다.
@@ -22,6 +22,11 @@
 ```bash
 pnpm install
 pnpm dev:demo
+```
+
+정적 빌드로 확인하려면:
+
+```bash
 pnpm build:demo
 pnpm preview:demo
 ```
@@ -72,7 +77,7 @@ flowchart LR
 | 부분 | 하는 일 | 폴더 |
 |---|---|---|
 | 해석기 | C 일부를 파싱하고 한 문장씩 실행한다. 단계마다 바뀌지 않는 상태(호출 스택, 변수, 힙)를 만든다 | `src/interp/` |
-| 브리지 | Vite 개발 서버 플러그인. `clang -g -O0`으로 컴파일하고 `lldb-dap`으로 한 줄씩 실행해 프레임, 변수, `malloc`/`free`, 출력을 기록한다. live LLDB 세션도 연다 | `server/bridge/` |
+| 브리지 | Vite 서버 플러그인(`pnpm dev`, `pnpm start`). `clang -g -O0`으로 컴파일하고 `lldb-dap`으로 한 줄씩 실행해 프레임, 변수, `malloc`/`free`, 출력을 기록한다. live LLDB 세션도 연다 | `server/bridge/` |
 | 브라우저 데모 | 실제 브리지·로컬 파일 접근 없는 실행 기록 및 메모리 작업 공간 | `src/demo/` |
 | 공통 상태 | 소스, 실행 기록, 선택한 단계, 브레이크포인트, 출력을 한 곳에 둔다. 되감기와 이어서 실행을 한다. 게임이 붙는 연결 지점이다. 브리지 기록을 같은 세션 형식으로 바꾼다(`native/`) | `src/state/` |
 | 패널 | 에디터(CodeMirror 6), 툴바, 인스펙터(수첩), 타임라인, 콘솔, 터미널(xterm), 도움말 | `src/panels/` |
@@ -104,7 +109,7 @@ flowchart LR
 | 게임 | Three.js 0.187.0 | 3D 저택. [에셋 라이선스](THIRD_PARTY_LICENSES.md) |
 | 에디터 | CodeMirror 6 (`@codemirror/lang-cpp`) | `src/panels/editor/`. 문법 색, 줄 번호, 실행 줄 강조 |
 | 실행 | 직접 짠 TypeScript C 해석기 (재귀 하강 파서, 명시적 호출 스택) | `src/interp/`. 단계마다 동결된 상태를 만든다 |
-| 실제 C 실행 | clang + `lldb-dap`(Debug Adapter Protocol) | `server/bridge/`. 개발 서버에서만 돈다. 같은 출처와 `X-BooBug` 헤더가 있는 요청만 받는다. 녹화는 최대 3,000단계 |
+| 실제 C 실행 | clang + `lldb-dap`(Debug Adapter Protocol) | `server/bridge/`. `pnpm dev`와 `pnpm start`에서 돈다. 같은 출처와 `X-BooBug` 헤더가 있는 요청만 받는다. 녹화는 최대 3,000단계 |
 | 되감기·이어서 실행 | 스냅샷 기록 | `src/state/`. 최대 10,000단계 |
 | 언어 | TypeScript 7 strict | `tsconfig.json` |
 | 테스트 | Node 내장 `node:test` + fast-check 속성 테스트 | `src/**/*.test.ts`, `server/**/*.test.ts`, `pnpm test`. 브리지 테스트는 clang이나 lldb-dap이 없으면 건너뛴다 |
@@ -170,11 +175,13 @@ C는 clang이 컴파일하는 그대로 돈다(2026-11-29부터 해석기로 C�
 ```sh
 git clone https://github.com/Pig30nidaE/BooBug.git
 cd BooBug
-corepack enable pnpm              # package.json의 pnpm 12.23.0
+corepack enable pnpm
 pnpm install --frozen-lockfile
-pnpm build                        # dist/에 앱 빌드
-pnpm start                        # dist/와 브리지, http://127.0.0.1:5173/
+pnpm build
+pnpm start
 ```
+
+`corepack enable pnpm`은 `package.json`의 pnpm 12.23.0을 쓰게 한다. `pnpm build`는 `dist/`에 앱을 빌드하고, `pnpm start`는 `dist/`를 브리지와 함께 `http://127.0.0.1:5173/`에서 띄운다. 끌 때는 Ctrl+C를 누른다.
 
 `http://127.0.0.1:5173/`을 열고 Files의 **Open folder**에서 로컬 C 프로젝트를 선택한다.
 **Start Debug**로 내 코드를 실제 컴파일하고 탐색할 수 있다.
@@ -226,7 +233,7 @@ pnpm start                        # dist/와 브리지, http://127.0.0.1:5173/
 ### 터미널
 
 - 아래 패널 위의 **Console / Terminal** 탭으로 바꾼다. Console은 LLDB 명령 콘솔 그대로다.
-- **Shell**(첫 화면): `BOOBUG_SHELL=1 pnpm start`(또는 `pnpm dev`)로 띄웠을 때만 열린다. 이 컴퓨터의 로그인 셸이 앱에서 연 프로젝트 폴더에서 뜨고(다른 폴더를 열면 `cd`), 탭을 닫아도 살아 있다. 브라우저는 폴더의 실제 경로를 알려 주지 않아서, 브리지가 Spotlight로 같은 이름과 같은 파일(크기)을 가진 폴더를 찾는다. 못 찾거나 예제·새 파일이면 개발 서버 폴더에서 뜬다. 이 셸은 브라우저에서 이 컴퓨터의 명령을 실행하므로 필요할 때만 켠다.
+- **Shell**(첫 화면): `BOOBUG_SHELL=1 pnpm start`(또는 `pnpm dev`)로 띄웠을 때만 열린다. 이 컴퓨터의 로그인 셸이 앱에서 연 프로젝트 폴더에서 뜨고(다른 폴더를 열면 `cd`), 탭을 닫아도 살아 있다. 브라우저는 폴더의 실제 경로를 알려 주지 않아서, 브리지가 Spotlight로 같은 이름과 같은 파일(크기)을 가진 폴더를 찾는다. 못 찾거나 예제·새 파일이면 서버를 띄운 폴더에서 뜬다. 이 셸은 브라우저에서 이 컴퓨터의 명령을 실행하므로 필요할 때만 켠다.
 - **Program**: START DEBUG(live LLDB) 중에만 나온다. 프로그램 출력이 바로 나오고, 친 줄이 Enter로 프로그램의 stdin에 간다(`scanf`, `getchar`). Ctrl+D는 입력 끝이다. Console의 Args / Stdin에 적은 stdin은 먼저 들어간다.
 
 ### flow 모드
@@ -280,7 +287,7 @@ pnpm start                        # dist/와 브리지, http://127.0.0.1:5173/
 - 함수 소스에 따라 입구, 메모리 작업실, 제어실, 출력실, 서재의 바닥과 가구 구역이 달라진다. 작업대에는 기록된 지역 변수·호출 깊이·살아 있는 힙 블록이 나타난다.
 - 실제 분기 결과에는 TRUE/FALSE 표지, 반복에는 회전하는 바닥 문양이 나타난다. 네이티브 기록에 분기 결과가 없으면 추정해서 표시하지 않는다.
 - NULL 접근 또는 다른 메모리 접근 위반은 안내자 아래의 구덩이로 표시한다. **Rewind before fault**로 이전 기록과 바닥을 복구하고 **Open failing line**으로 오류 줄을 연다. 일반 실행 오류는 구덩이와 구분한다.
-- `examples/native/null-access.c`는 로컬 개발 서버의 clang + LLDB로 추락을 확인하는 의도적인 오류 예제다. `free(NULL)` 또는 단순히 값이 0인 변수는 추락을 만들지 않는다. 모션 감소 설정에서는 낙하와 회전을 생략한다.
+- `examples/native/null-access.c`는 로컬 서버(`pnpm start`, `pnpm dev`)의 clang + LLDB로 추락을 확인하는 의도적인 오류 예제다. `free(NULL)` 또는 단순히 값이 0인 변수는 추락을 만들지 않는다. 모션 감소 설정에서는 낙하와 회전을 생략한다.
 - 저택을 클릭하고 `WASD` 또는 방향키로 걷는다. `Shift`는 달리기, `E`는 상호작용이다.
 - 드래그로 시점을 돌리거나 기울이고, 휠로 확대한다. `Q`와 `R`은 회전, `F`는 시점 복원이다.
 - **Floor plan**에서 동과 방을 본다. 방을 고르면 걸어서 이동하며, `Esc`로 경로를 취소한다.
@@ -332,7 +339,7 @@ examples/        c/(내장 C 예제), native/(clang + LLDB 예제), interp/(해�
 public/assets/   manor-3d/(3D 모델, 동작, 음원 audio/)
 media/           음원 생성 원본과 이전 2D 아트 제작 자료
 scripts/         예제 회귀, e2e, 저택 브라우저 확인·녹화, 에셋 준비
-server/bridge/   clang + lldb-dap 브리지 (Vite 개발 서버 플러그인, Node)
+server/bridge/   clang + lldb-dap 브리지 (Vite 서버 플러그인, Node)
 .github/workflows/  정적 데모 배포
 src/
   interp/        해석기: parser.ts, interpreter.ts, types.ts (순수 TS)
@@ -457,8 +464,10 @@ S10: 포맷터가 없으므로 2칸·작은따옴표·세미콜론·끝 쉼표·
 ```sh
 corepack enable pnpm
 pnpm install --frozen-lockfile
-pnpm dev                          # 개발 서버(핫 리로드)와 브리지, http://127.0.0.1:5173/
+pnpm dev
 ```
+
+`pnpm dev`는 핫 리로드가 되는 개발 서버와 브리지를 `http://127.0.0.1:5173/`에서 띄운다.
 
 실제 C 실행에는 `clang`과 `lldb-dap`이 필요하다. macOS는 `xcode-select --install`을 실행한다. Linux(확인 안 함)는 LLVM을 설치하고 `clang --version`과 `lldb-dap`이 `PATH`에서 찾히는지 확인한다. Windows는 지원하지 않는다. 없으면 C를 돌리지 않는다. 자세한 내용은 `.kiro/specs/native-bridge/`에 있다.
 
@@ -466,9 +475,20 @@ pnpm dev                          # 개발 서버(핫 리로드)와 브리지, h
 
 | 명령 | 하는 일 |
 |---|---|
+| `pnpm start` | `pnpm build`가 만든 `dist/`를 브리지와 함께 `http://127.0.0.1:5173/`에서 띄운다. 핫 리로드 없음 |
+| `pnpm dev` | 개발 서버(핫 리로드)와 브리지. 주소는 같은 `http://127.0.0.1:5173/` |
+| `pnpm build` | 정적 빌드(`dist/`). 정적 파일만으로는 브리지가 없다 |
+| `pnpm dev:demo` | 브라우저 데모 개발 서버. 브리지 없음. 기본 주소 `http://127.0.0.1:5173/` |
+| `pnpm build:demo` | 데모 정적 빌드(`dist-demo/`) |
+| `pnpm preview:demo` | `dist-demo/`를 `http://127.0.0.1:4173/`에서 띄운다 |
 | `pnpm test` | 해석기, 상태, 맵 모델, 타임라인 이벤트, 브리지 테스트 (`node --test`, fast-check 속성 테스트 포함, 감시 모드 없음). 브리지 테스트는 clang이나 lldb-dap이 없으면 건너뛴다 |
-| `pnpm exec tsc --noEmit` | strict 타입 검사 |
-| `pnpm build` | 정적 빌드 (`dist/`) |
+| `pnpm typecheck` (`pnpm exec tsc --noEmit`) | strict 타입 검사 |
+| `pnpm test:e2e` | 앱과 데모를 빌드해 브라우저로 검사한다. 아래 문단 |
+| `pnpm hooks:install` | `.githooks/`를 Git 훅 폴더로 정한다. 그 뒤 `git push`가 `pnpm typecheck`와 `pnpm test:e2e`를 돌린다 |
+
+포트: `pnpm start`, `pnpm dev`, `pnpm dev:demo`는 모두 5173을 쓰므로 한 번에 하나만 띄운다. `pnpm preview:demo`는 4173(Vite 기본값)을 쓴다. 포트가 차 있으면 Vite가 다음 빈 포트로 옮기고 그 주소를 출력하므로, 출력된 주소를 연다.
+
+`pnpm test:e2e`는 `pnpm build`와 `pnpm build:demo`를 한 뒤 앱을 `pnpm start`로 5173에, 데모를 `pnpm preview:demo`로 4173에 띄워 ego-browser로 검사하고 서버를 끈다. 두 서버는 `--strictPort`로 뜬다. 두 포트가 비어 있어야 하고, 차 있으면 그 프로세스를 알리고 실패한다. 먼저 `pnpm dev`나 `pnpm start`를 끈다. 시작할 때 ego-browser 기본 프로필에서 두 출처(`http://127.0.0.1:5173`, `http://127.0.0.1:4173`)의 브라우저 저장소를 지우므로, 그 브라우저로 쓰던 BooBug 작업 공간(열어 둔 폴더, 탭, 디스크에 쓰지 않은 편집)이 지워진다. 앱은 수정 모드, 에디터, 패널, 도움말을 보고, 데모는 메모리 누수 흐름을 본다. ego-browser가 없으면 SKIPPED를 출력하고 0으로 끝나며, `REQUIRE_E2E=1`이면 실패한다. `/bridge/health`가 clang이나 lldb-dap이 없다고 하면 실제 C 디버그 검사를 건너뛰었다고 알리고 나머지를 돌린다. `REQUIRE_E2E=1`이면 이것도 실패다. 빌드 시간을 빼면 7초쯤 걸린다. `pnpm hooks:install` 뒤에는 `git push`가 `pnpm typecheck`와 함께 돌리고, `SKIP_E2E=1 git push`로 건너뛴다.
 
 ## 라이선스
 

@@ -17,7 +17,7 @@ public/assets/   manor-3d/ 에셋 (모델, 동작, audio/)
 media/           음원 생성 원본과 보존된 2D 아트 제작 자료
 scripts/         examples-regression.ts, e2e.sh, prepare-manor-assets.py,
                  verify-manor-*.mjs, record-manor-*.mjs(저택 브라우저 확인·녹화)
-server/bridge/   Vite dev 서버 플러그인: clang + lldb-dap 실행·녹화, live LLDB 세션 (Node)
+server/bridge/   Vite 서버 플러그인(dev·preview): clang + lldb-dap 실행·녹화, live LLDB 세션 (Node)
 .github/workflows/  정적 브라우저 데모 배포
 src/
   interp/        해석기: 파서, 실행, 타입 (순수 TS)
