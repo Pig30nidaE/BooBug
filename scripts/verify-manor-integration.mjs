@@ -124,11 +124,11 @@ try {
     await clickViewTool(manor, 'Floor plan');
     await manor.getByRole('button', { name: 'Walk to main()', exact: true }).click();
     await manor.locator('.manor-viewport').press('KeyF');
-    await clickViewTool(manor, 'Graveyard');
+    await clickViewTool(manor, 'Entry corridor');
     if (codeTools) await codeToolsButton.click();
     const outside = await stableUntilRoom('Entry corridor');
     assert.equal(outside, fullCanvas.join('x'));
-    await manor.getByRole('button', { name: 'Cancel route to Heap graveyard', exact: true }).click();
+    await manor.getByRole('button', { name: 'Cancel route to Entry corridor', exact: true }).click();
     await page.keyboard.down('KeyW');
     try { assert.equal(await stableUntilRoom('main()'), outside, 'Re-entering must retain the same viewport'); }
     finally { await page.keyboard.up('KeyW'); }

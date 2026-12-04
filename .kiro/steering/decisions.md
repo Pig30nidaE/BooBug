@@ -29,7 +29,7 @@ Phaser 4 + CodeMirror 6 + React + Vite + TypeScript 해석기로 만들고, pnpm
 - (2026-11-29) workspace-tools는 작업 1–10, 12, 13이 main(PR #11, #12)과 `feat/live-lldb-and-tools`에 들어갔다. 남은 것은 11(겹친 점 쌓기), 14 체크포인트, 선택 속성 테스트다. `interpreter-pointers` spec은 아직 만들지 않았다.
 - (2026-11-29) 게임은 Phaser 2.5D 호출 맵에 더해 Three.js 3D 저택(`src/game/manor-*`)이 들어갔다. spec은 `manor-3d`, `manor-integration`이다.
 - (2026-12-02) 2.5D 호출 맵, 에셋 갤러리, 2D 아틀라스와 쓰지 않는 음원, `phaser` 의존성을 지웠다. 게임은 3D 저택만 쓴다. 음원 11개는 `public/assets/manor-3d/audio/`로 옮겼다.
-- (2026-12-04) 디버깅 시점을 1인칭에서 조감도로 바꿨다(#46). `manor-first-person.ts`, `manor-interior.ts`를 지웠고, 닫힌 빈 방은 안개로 가린다. 실행 세션은 에디터 탭과 따로 산다(#49): 탭을 바꾸거나 모두 닫아도 live LLDB, flow, 브레이크포인트, 콘솔이 유지된다. 저택 새 함수·호출 검색·return 값(#47)과 include(#48)가 main에 들어갔다.
+- (2026-12-04) 디버깅 시점을 1인칭에서 조감도로 바꿨다(#46). `manor-first-person.ts`, `manor-interior.ts`를 지웠고, 닫힌 빈 방은 안개로 가린다. 실행 세션은 에디터 탭과 따로 산다(#49): 탭을 바꾸거나 모두 닫아도 live LLDB, flow, 브레이크포인트, 콘솔이 유지된다. 저택 새 함수·호출 검색·return 값(#47)과 include(#48)가 main에 들어갔다. 힙 묘지를 지우고 살아 있음·해제됨·누수 블록을 Inspect에서 보여 준다(#50).
 - (2026-11-29) clang + lldb-dap 브리지가 들어갔다(PR #11에서 main에 머지, `feat/live-lldb-and-tools`에서 live LLDB로 넓힘). 2026-11-29에 쓰기로 정했다. spec은 `native-bridge`다.
 - 옛 코드(`workbench/`, `desktop/`, 옛 `src/`, `native/`, 옛 `scripts/`, `art/`, `contracts/`, npm 설정)는 2026-11-24에 지웠다. Monaco도 함께 없어졌다. 지금 `scripts/`에는 `examples-regression.ts`, `e2e.sh`, `prepare-manor-assets.py`와 저택 브라우저 확인·녹화 스크립트(`verify-manor-*.mjs`, `record-manor-*.mjs`, `manor-browser-tools.mjs`)가 있다.
 
@@ -43,7 +43,7 @@ Phaser 4 + CodeMirror 6 + React + Vite + TypeScript 해석기로 만들고, pnpm
 | clang + lldb-dap 브리지는 실제 C를 컴파일해 줄마다 기록하고, 그 기록을 해석기와 같은 `Session`으로 바꾼다. C 파일의 Start Debug는 브리지가 있으면 live LLDB로 시작한다 (2026-11-29) | 실제 C 전체를 돌리고, 되감기·타임라인·맵을 해석기 실행과 같이 쓴다. jump, until, return, expr을 LLDB로 한다 | clang + LLDB만 쓰기. 코드를 바꾸면 기록이 무효가 되어 고친 곳부터 이어서 실행할 수 없다(브리지 실행은 처음부터 다시 돈다). 개발 서버와 도구 설치가 필요해 정적 배포에서는 못 쓴다 |
 | 터미널은 xterm + node-pty, 셸은 `BOOBUG_SHELL=1`일 때만 (2026-12-02) | 실제 터미널처럼 색·커서·탭 완성·전체 화면 프로그램이 된다. 셸은 이 컴퓨터의 명령을 실행하므로 켤 때만 연다. 전송은 새 WebSocket 없이 fetch 스트림 + POST | 직접 만든 줄 단위 화면, macOS `script` 명령으로 만든 가상 터미널 |
 | 에디터는 CodeMirror 6 | 작고 브라우저에서 바로 뜬다. 줄 강조, 여백 표시, 장식을 직접 다룬다 | Monaco |
-| 게임 화면은 Three.js 3D 저택 하나 (2026-12-02) | 실제로 쓰는 화면은 3D 저택뿐이고, 2.5D 맵은 WebGL이 없을 때만 나와 관리 비용만 들었다. CC0 3D 팩으로 방·복도·묘지를 만든다 | Phaser 4 2.5D 호출 맵(2026-11-24 결정, 2026-12-02 지움), 직접 짠 Canvas 던전 렌더러(`desktop/dungeon.js`) |
+| 게임 화면은 Three.js 3D 저택 하나 (2026-12-02) | 실제로 쓰는 화면은 3D 저택뿐이고, 2.5D 맵은 WebGL이 없을 때만 나와 관리 비용만 들었다. CC0 3D 팩으로 방·복도를 만든다(힙 묘지는 2026-12-04 #50에서 지움) | Phaser 4 2.5D 호출 맵(2026-11-24 결정, 2026-12-02 지움), 직접 짠 Canvas 던전 렌더러(`desktop/dungeon.js`) |
 | 언어는 TypeScript strict | 해석기 상태와 패널이 같은 타입을 본다 | JavaScript + `checkJs` |
 | 패키지는 pnpm (`pnpm-lock.yaml`) | 시제품에서 문제없이 썼다. corepack으로 버전을 고정한다 | npm (`package-lock.json`) |
 

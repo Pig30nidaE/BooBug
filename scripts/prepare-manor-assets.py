@@ -11,14 +11,14 @@ MODELS = {
     'dungeon': ('tile_large', 'wood_large_dark', 'wall', 'wall_half', 'wall_archedwindow_gated',
                 'wall_doorway_sides', 'pillar_decorated', 'table_medium_tablecloth_decorated_B',
                 'table_medium_decorated_A', 'shelf_large', 'chair', 'candle_lit',
-                'banner_patternA_red', 'banner_patternA_blue', 'stairs_long',
+                'banner_patternA_red', 'banner_patternA_blue',
                 'floor_dirt_large', 'floor_tile_small_decorated', 'torch_lit',
                 'chest', 'sword_shield_broken'),
     'halloween': ('arch', 'pumpkin_orange_jackolantern', 'tree_dead_large_decorated',
-                  'fence', 'shrine_candles', 'coffin_decorated', 'crypt',
-                  'pumpkin_yellow_jackolantern', 'plaque_candles', 'bench_decorated',
+                  'fence', 'shrine_candles', 'coffin_decorated',
+                  'pumpkin_yellow_jackolantern', 'bench_decorated',
                   'lantern_standing', 'tree_pine_orange_medium'),
-    'kenney': ('gravestone-cross', 'gravestone-broken', 'gravestone-round',
+    'kenney': ('gravestone-cross', 'gravestone-broken',
                'lantern-candle', 'grave', 'iron-fence', 'character-ghost'),
 }
 

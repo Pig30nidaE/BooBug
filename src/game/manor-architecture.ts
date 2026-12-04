@@ -5,7 +5,7 @@ import {
 } from 'three';
 import type { Material, Object3D } from 'three';
 import { curbCells, solidRuns } from './flow-grid.ts';
-import { BAY, CRYPT_DEPTH, type Layout, type Point, type Room } from './manor-layout.ts';
+import { BAY, type Layout, type Point, type Room } from './manor-layout.ts';
 import { prop } from './manor-models.ts';
 import type { ManorAssets, Model, Size } from './manor-models.ts';
 import type { RoomPlan, RoomStation, StationKind } from './room-plan.ts';
@@ -882,7 +882,7 @@ export function buildManor(
 
   const outdoor = new Group();
   root.add(outdoor);
-  bays.push({ x: east, z: 10, half: 6, depth: 24, group: outdoor });
+  bays.push({ x: east, z: 4, half: 4, depth: 4, group: outdoor });
   floor(outdoor, 'dirt', east, 0, 4, 7, 4);
   place(outdoor, 'gardenArch', east, 0, 2.28, [3.4, 2.95, 0.68]);
   place(outdoor, 'tree', east - 3.4, -0.2, 4.5, [3.6, 5.3]);
@@ -893,26 +893,7 @@ export function buildManor(
   place(outdoor, 'bench', east + 2.97, 0, 4.6, [1.8, 0.92], Math.PI / 2);
   place(outdoor, 'fence', east + 3.45, 0, 4.5, [3.5, 1.25, 0.2], Math.PI / 2);
   place(outdoor, 'fence', east - 3.45, 0, 4.5, [3.5, 1.25, 0.2], Math.PI / 2);
-  place(outdoor, 'stairs', east, -CRYPT_DEPTH, 8, [3, CRYPT_DEPTH, 4]);
-  place(outdoor, 'gardenArch', east, -CRYPT_DEPTH, 10.25, [3.4, 2.7, 0.72]);
-  floor(outdoor, 'dirt', east, -CRYPT_DEPTH, 13, 9.6, 6);
-  floor(outdoor, 'dirt', east, -CRYPT_DEPTH, 19, 9.6, 6);
-  place(outdoor, 'tree', east + 5.3, -CRYPT_DEPTH - 0.45, 17.5, [4.1, 5.8], -0.8);
-  place(outdoor, 'tree', east - 5.4, -CRYPT_DEPTH - 0.45, 21, [3.8, 5]);
-  place(outdoor, 'shrine', east + 2.95, -CRYPT_DEPTH, 11.9, [1.55, 1.4]);
-  place(outdoor, 'mausoleum', east, -CRYPT_DEPTH - 0.2, 22.5, [4.2, 4.3]);
-  place(outdoor, 'memorial', east - 3.8, -CRYPT_DEPTH, 20.7, [1.22, 0.9]);
-  place(outdoor, 'round', east - 3.6, -CRYPT_DEPTH, 12.5, [0.83]);
-  for (const z of [12, 16, 20]) {
-    for (const sign of [-1, 1]) {
-      place(outdoor, 'iron', east + sign * 4.65, -CRYPT_DEPTH, z, [4, 1.3, 0.2], Math.PI / 2);
-    }
-  }
-  for (const sign of [-1, 1]) {
-    place(outdoor, 'pumpkin', east + 4.18 * sign, -CRYPT_DEPTH, 19.9, [0.72]);
-    lamp(outdoor, east + 1.9 * sign, -CRYPT_DEPTH, 10.9);
-    lamp(outdoor, east + 4.02 * sign, -CRYPT_DEPTH, 16.5);
-  }
+  place(outdoor, 'fence', east, 0, 5.95, [7, 1.25, 0.2]);
   root.updateMatrixWorld(true);
   const cutaways = occluders.map((part): Cutaway => {
     const materials: Material[] = [];
@@ -955,6 +936,3 @@ export function manorSign(label: string, brass: boolean): Sprite {
   return sprite;
 }
 
-export function plotPosition(layout: Layout, index: number, firstRow: number): Point {
-  return { x: layout.east + (index % 4 - 1.5) * 1.9, z: 14.3 + (Math.floor(index / 4) - firstRow) * 2.5 };
-}
