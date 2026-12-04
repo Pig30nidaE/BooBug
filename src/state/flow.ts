@@ -2,7 +2,7 @@
 // the step; START goes on from it, and after an edit from the same place in a new recording.
 import type { Snapshot } from '../interp/types.ts';
 import { changedLines } from './changed-lines.ts';
-import { entryFileFor } from './native/native-run.ts';
+import { captureNativeSources, entryFileFor } from './native/native-run.ts';
 import type { Session } from './session.ts';
 import type { FlowResume, FlowSpeed, WorkspaceState } from './types.ts';
 
@@ -133,11 +133,21 @@ export function findResumeStep(next: Session, point: FlowResume): { step: number
   return { step: fallback, exact: false };
 }
 
-// True when the open file's text is the text the session recorded.
+// True when all sources included in the recording still match the current project.
 export function sessionMatchesCode(state: WorkspaceState): boolean {
   const file = state.files.find((f) => f.id === state.openFileId);
-  if (file === undefined || state.session === null) return false;
-  return entryFileFor(state, file).text === state.session.source;
+  const session = state.session;
+  if (file === undefined || session === null) return false;
+  const entry = entryFileFor(state, file);
+  if (entry.text !== session.source || (session.entryFileId !== undefined && entry.id !== session.entryFileId)) return false;
+  if (session.sourceFiles === undefined) return true;
+  const current = captureNativeSources(state, entry);
+  if (current.length !== session.sourceFiles.length) return false;
+  const recorded = new Map(session.sourceFiles.map(source => [source.fileId, source]));
+  return current.every(source => {
+    const previous = recorded.get(source.fileId);
+    return previous !== undefined && previous.path === source.path && previous.text === source.text;
+  });
 }
 
 // The step START DEBUG re-enters live LLDB at after a flow stop, or null to start over

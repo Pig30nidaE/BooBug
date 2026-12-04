@@ -840,7 +840,10 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   layoutRef.current = layout;
 
   const onManorLocate = useCallback((fn: string, line?: number) => {
-    if (!layoutRef.current.code) return;
+    // Only deliberate navigation in the manor follows the explorer into the editor.
+    // A passive location update (for example after switching tabs or a flow stop)
+    // must not change the file while the user is typing in the code panel.
+    if (!layoutRef.current.code || !document.activeElement?.closest('.manor-play')) return;
     const s = store.getState();
     const sym = symbolByRoom(projectRef.current, fn);
     if (sym !== null) {
