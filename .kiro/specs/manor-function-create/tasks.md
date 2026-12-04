@@ -18,4 +18,5 @@
   - [x] 5.1 브라우저 확인(2026-12-02, 두 파일 프로젝트): 이미 있는 이름 오류, main.c `Before main()`에 `int cube(int x)`와 선언 → 방 4개, 탐험자가 cube() 방, 에디터 9줄. 핫바 8 → util.c 파일 끝에 `void greet(void)` → util.c 탭, greet() 방. Ctrl/Cmd+Z로 되돌림
   - [x] 5.2 README 사용법, steering product.md
   - [ ] 5.3 디버그 중 만들고 Apply 뒤 방으로 가는지 브라우저 확인
+  - [x] 5.5 main(#46) 병합 뒤 다시 확인(2026-12-02): Code tools 창 안에서 새 함수·호출 검색·반환값 편집 동작. 캡처 `new-function.png`, `call-search.png`, `return-edit.png`
   - [ ] 5.4 캡처를 붙인 PR (G5)
