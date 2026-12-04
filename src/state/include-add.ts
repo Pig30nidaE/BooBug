@@ -148,3 +148,33 @@ export function addInclude(text: string, header: string, system: boolean): Added
   const next = [...lines.slice(0, index), ...before, line, ...gap, ...lines.slice(index)];
   return { text: next.join('\n'), line: index + before.length + 1 };
 }
+
+// Removes the `#include` on `line` (1-based). Null when that line is not an include.
+export function removeInclude(text: string, line: number): string | null {
+  const lines = text.split('\n');
+  if (line < 1 || line > lines.length || !INCLUDE.test(lines[line - 1])) return null;
+  lines.splice(line - 1, 1);
+  return lines.join('\n');
+}
+
+// Header paths (`stdio.h`, `sys/socket.h`) best matching `query`, at most `limit`: the same
+// name first, then a path or file name that starts with it, then one that contains it;
+// shorter paths first within each group. Like an editor's `#include <` completion.
+export function rankHeaders(paths: readonly string[], query: string, limit: number): string[] {
+  const q = query.trim().toLowerCase().replace(/^[<"]|[>"]$/g, '');
+  if (q === '') return [];
+  const scored: { path: string; score: number }[] = [];
+  for (const path of paths) {
+    const p = path.toLowerCase();
+    const base = p.slice(p.lastIndexOf('/') + 1);
+    const score = p === q || base === q || base === `${q}.h` ? 0
+      : p.startsWith(q) ? 1
+        : base.startsWith(q) ? 2
+          : p.includes(q) ? 3 : -1;
+    if (score >= 0) scored.push({ path, score });
+  }
+  return scored
+    .sort((a, b) => a.score - b.score || a.path.length - b.path.length || (a.path < b.path ? -1 : 1))
+    .slice(0, limit)
+    .map((item) => item.path);
+}

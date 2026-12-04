@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fc from 'fast-check';
 import {
-  addInclude, includeError, includesOf, relativeInclude, STANDARD_HEADERS, suggestedHeaders,
+  addInclude, includeError, includesOf, rankHeaders, relativeInclude, removeInclude, STANDARD_HEADERS,
+  suggestedHeaders,
 } from './include-add.ts';
 
 const SOURCE = [
@@ -90,4 +91,21 @@ test('adding any standard header keeps every other line and makes it included on
     assert.equal(lines.join('\n'), SOURCE);
     assert.equal(includesOf(made.text).filter((item) => item.header === name).length, 1);
   }));
+});
+
+test('an include line can be removed; other lines are refused', () => {
+  assert.equal(removeInclude(SOURCE, 3), SOURCE.replace('#include "util.h"\n', ''));
+  assert.equal(removeInclude(SOURCE, 5), null);
+  assert.equal(removeInclude(SOURCE, 99), null);
+});
+
+test('system headers rank like editor completion', () => {
+  const paths = ['stdio.h', 'stdlib.h', 'sys/stat.h', 'sys/socket.h', 'netinet/in.h', 'string.h', 'strings.h', 'xlocale/_stdio.h'];
+  assert.deepEqual(rankHeaders(paths, 'stdio', 5), ['stdio.h', 'xlocale/_stdio.h']);
+  assert.deepEqual(rankHeaders(paths, 'sys/', 5), ['sys/stat.h', 'sys/socket.h']);
+  assert.deepEqual(rankHeaders(paths, 'str', 5), ['string.h', 'strings.h']);
+  assert.deepEqual(rankHeaders(paths, 'sock', 5), ['sys/socket.h']);
+  assert.deepEqual(rankHeaders(paths, '<in.h>', 5), ['netinet/in.h']);
+  assert.deepEqual(rankHeaders(paths, 'st', 2), ['stdio.h', 'stdlib.h']);
+  assert.deepEqual(rankHeaders(paths, '  ', 5), []);
 });

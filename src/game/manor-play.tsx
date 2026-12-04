@@ -118,6 +118,9 @@ interface Props {
   projectHeaders?: readonly string[];
   // Adds `#include <header>` (system) or `#include "header"`; returns why it could not, or null.
   onAddInclude?: (fileId: string, header: string, system: boolean) => string | null;
+  onRemoveInclude?: (fileId: string, line: number) => string | null;
+  // Headers clang can find through `#include <…>`; undefined without the bridge.
+  searchHeaders?: (query: string) => Promise<string[] | null>;
   onReady: (handle: ManorPlayHandle | null) => void;
 }
 
@@ -129,6 +132,7 @@ export function ManorPlay({
   flow = false, flowStepMs = 900,
   onDrawn, onSource, onPause, onFollow, onLocate, onMutateCode, sourceReadOnly, onAim, onUndoCode, onRedoCode, onReady,
   functionFiles = [], onCreateFunction, includeTargets = [], projectHeaders = [], onAddInclude,
+  onRemoveInclude, searchHeaders,
   playbackRate, onPlaybackRate, executionMode, onEdit, onDismissEdit, onExplore,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
@@ -952,18 +956,15 @@ export function ManorPlay({
                   }}
                 />
               )}
-              {canEditHere && onAddInclude && includeOpen && !rangeRequest && (
+              {canEditHere && onAddInclude && onRemoveInclude && includeOpen && !rangeRequest && (
                 <ManorIncludeComposer
                   files={includeTargets}
                   headers={projectHeaders}
                   defaultFileId={functionFiles.find(file => file.functions.some(fn => fn.room === hud.room))?.id}
-                  onAdd={(fileId, header, system) => {
-                    const failure = onAddInclude(fileId, header, system);
-                    if (failure !== null) return failure;
-                    setIncludeOpen(false);
-                    focusManor();
-                    return null;
-                  }}
+                  searchHeaders={searchHeaders}
+                  // The form stays open after a change, so several includes can be edited.
+                  onAdd={onAddInclude}
+                  onRemove={onRemoveInclude}
                   onCancel={() => {
                     setIncludeOpen(false);
                     focusManor();
@@ -1160,7 +1161,7 @@ export function ManorPlay({
                   aria-pressed={includeOpen}
                   data-active={includeOpen}
                   disabled={!canEditHere}
-                  title="Add an #include to a file (9)"
+                  title="Add or remove #include lines (9)"
                   onClick={() => openIncludeRef.current()}
                 >
                   <kbd>9</kbd>

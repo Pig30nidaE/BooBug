@@ -746,7 +746,22 @@
 .manor-code-edit-actions .manor-code-save:disabled { opacity: 0.4; cursor: default; }
 /* Add include form (hotbar 9); its list reuses the call search list styles. */
 .manor-include-composer { min-width: min(360px, 100%); }
-.manor-composer-fields input.manor-include-search { width: 160px; }
-.manor-include-current { font: 11px/1.3 ui-monospace, monospace; color: #94a3b8; }
-.manor-include-composer .manor-call-results { order: 0; max-height: 132px; }
+.manor-include-current {
+  display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none;
+}
+.manor-include-current li {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 7px;
+  border-radius: 5px; border: 1px solid rgba(148, 163, 184, 0.3); background: rgba(9, 11, 20, 0.9);
+}
+.manor-include-current code { font: 11px/1.3 ui-monospace, monospace; color: #e2e8f0; }
+.manor-edit-overlay .manor-include-current button {
+  min-width: 0; min-height: 0; height: auto; box-shadow: none;
+  border: none; background: none; color: #94a3b8; cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px;
+}
+.manor-edit-overlay .manor-include-current button:hover { color: #fb7185; }
+.manor-composer-fields input.manor-include-search, .manor-include-composer > input.manor-include-search {
+  padding: 4px 7px; border-radius: 6px; border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(9, 11, 20, 0.95); color: #f8fafc; font: 12px/1.3 ui-monospace, monospace;
+}
+.manor-include-composer .manor-call-results { order: 0; max-height: 120px; }
 .manor-call-results li[data-included='true'] { opacity: 0.45; cursor: default; }

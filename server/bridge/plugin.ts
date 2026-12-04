@@ -2,6 +2,7 @@
 //   GET  /bridge/health  -> NativeHealth
 //   POST /bridge/run     -> NativeRunResult (body: NativeRunRequest)
 //   POST /bridge/check   -> NativeCheckResult (body: NativeRunRequest; clang -fsyntax-only)
+//   GET  /bridge/headers?q=… -> { headers: string[] } (clang's <...> include path, headers.ts)
 //   GET  /bridge/terminal/stream?channel=program|shell -> ndjson TerminalEvent stream
 //   POST /bridge/terminal/{input,eof,open,resize}      -> { ok } (terminal.ts)
 // Terminal routes also need a local Host header; the shell needs BOOBUG_SHELL=1.
@@ -13,6 +14,7 @@ import type { Plugin } from 'vite';
 import type { LiveCommandRequest, LiveStartRequest, NativeRunRequest } from '../../src/state/native/protocol.ts';
 import { parseWriteMemory } from '../../src/state/mem-edit.ts';
 import { parseSetValue } from '../../src/state/value-edit.ts';
+import { searchHeaders } from './headers.ts';
 import { LiveLldbManager } from './live-session.ts';
 import {
   isFolderProbe, isLocalHost, locateFolder, ShellManager, shellEnabled, type TerminalHub,
@@ -117,6 +119,10 @@ export function bridgePlugin(): Plugin {
           if (!isTrustedRequest(req)) return send(res, 403, { error: 'Forbidden' });
           if (req.method === 'GET' && req.url === '/health') {
             return send(res, 200, { ...(await tools()), shell: shell !== null });
+          }
+          if (req.method === 'GET' && req.url?.startsWith('/headers?')) {
+            const query = new URL(req.url, 'http://bridge').searchParams.get('q') ?? '';
+            return send(res, 200, { headers: await searchHeaders(query) });
           }
           if (req.url?.startsWith('/terminal/')) {
             if (!isLocalHost(req.headers.host)) return send(res, 403, { error: 'Forbidden' });
