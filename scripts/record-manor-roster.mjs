@@ -22,7 +22,9 @@ const captions = [
 const presentation = `
 .manor-play {position:fixed!important;inset:0!important;width:1280px!important;
   height:720px!important;z-index:2147483600!important;margin:0!important}
-.manor-play > :not(.manor-viewport):not(.character-wardrobe),
+.manor-play > :not(.manor-stage-body),
+.manor-stage-body > :not(.manor-scene),
+.manor-scene > :not(.manor-viewport):not(.character-wardrobe),
 .character-wardrobe > :not(.wardrobe-preview-space) {opacity:0!important}
 .wardrobe-preview-space {position:absolute!important;left:650px!important;
   right:40px!important;top:90px!important;bottom:90px!important;margin:0!important}

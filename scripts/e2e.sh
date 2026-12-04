@@ -119,16 +119,21 @@ try {
     await page.click("button[aria-label='Step out']", { label: "Step out" });
     await new Promise((r) => setTimeout(r, 200));
 
-    // Explore -> Play split ratio check
+    // Opening the code editor must preserve the game canvas.
+    const playViewport = await page.evaluate(() => {
+      const view = document.querySelector(".manor-viewport");
+      return [view.clientWidth, view.clientHeight].join("x");
+    });
     await page.click(".btn-mode", { label: "Switch to Explore" });
     await new Promise((r) => setTimeout(r, 250));
     const explore = await page.evaluate(() => ({
       modePill: document.querySelector(".mode-pill")?.textContent ?? null,
       dock: document.querySelector(".dock")?.getBoundingClientRect().width ?? 0,
-      upper: document.querySelector(".upper")?.getBoundingClientRect().width ?? 1,
+      viewport: [document.querySelector(".manor-viewport").clientWidth,
+        document.querySelector(".manor-viewport").clientHeight].join("x"),
     }));
     assert(explore.modePill === "DEBUG · EXPLORE", "Expected DEBUG · EXPLORE");
-    assert(explore.dock / explore.upper >= 0.55, "Expected editor >= 55% in Explore mode");
+    assert(explore.dock > 0 && explore.viewport === playViewport, "Expected code editor over an unchanged canvas");
 
     await page.click(".btn-mode", { label: "Switch to Play" });
     await new Promise((r) => setTimeout(r, 250));

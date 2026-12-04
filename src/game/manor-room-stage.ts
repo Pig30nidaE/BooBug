@@ -33,7 +33,6 @@ export class ManorRoomStage {
   private readonly links: Line<BufferGeometry, LineBasicMaterial>[] = [];
   private readonly pulse: Group;
   readonly target = new Vector3();
-  targetLabel = '';
   overflowLabel = '';
   private age = 0;
   private visible = false;
@@ -84,7 +83,6 @@ export class ManorRoomStage {
     this.visible = active && room !== undefined;
     this.root.visible = this.visible;
     this.age = 0;
-    this.targetLabel = '';
     this.overflowLabel = '';
     if (snapshot.step === 0) this.slots.clear();
     for (const card of this.cards) {
@@ -121,6 +119,7 @@ export class ManorRoomStage {
       ].filter(Boolean).join(' · ');
       this.overflowLabel = text;
       this.overflow = manorSign(text + ' · Details', true);
+      this.overflow.material.depthTest = false;
       this.overflow.position.set(0, 1.75, -8.8);
       this.overflow.scale.set(2.6, 0.65, 1);
       this.root.add(this.overflow);
@@ -191,14 +190,6 @@ export class ManorRoomStage {
     });
     const selected = this.cards.find(card => card.group.visible && card.active);
     if (selected) {
-      const index = this.cards.indexOf(selected);
-      const name = selected.selection?.name;
-      const change = index < 4
-        ? changed.find(item => name !== undefined && (item.name === name ||
-          item.name.startsWith(name + '[') || item.name.startsWith(name + '.')))
-        : beat?.changes.find(item => item.blockId === selected.selection?.blockId);
-      if (change) this.targetLabel = change.name + '  ' +
-        (change.before === undefined ? '' : change.before + ' → ') + change.after;
       this.root.updateMatrixWorld(true);
       this.target.copy(selected.group.position);
       this.root.localToWorld(this.target);
@@ -279,32 +270,22 @@ export class ManorRoomStage {
     card.group.visible = true;
   }
 
-  update(dt: number, reducedMotion: boolean, camera: Camera, firstPerson: boolean, viewportWidth: number): void {
+  update(dt: number, reducedMotion: boolean, camera: Camera): void {
     if (!this.visible) return;
     this.age += dt;
     this.root.updateMatrixWorld(true);
-    if (this.overflow) {
-      this.overflow.visible = !firstPerson;
-      this.overflow.material.depthTest = firstPerson;
-    }
     const hasActive = this.cards.some(card => card.active);
     for (let i = 0; i < this.cards.length; i++) {
       const card = this.cards[i];
       if (!card.group.visible) continue;
       card.token.position.y = card.active && !reducedMotion && this.age < 0.64
         ? Math.sin(this.age / 0.64 * Math.PI) * 0.12 : 0;
-      card.label.getWorldPosition(card.screen).applyMatrix4(camera.matrixWorldInverse);
-      let width = card.active ? 2.1 : 1.8;
-      if (firstPerson && card.screen.z < 0) {
-        const pixels = Math.min(card.active ? 320 : 280, viewportWidth * 0.65);
-        width = Math.min(width, pixels * 2 / viewportWidth * -card.screen.z / camera.projectionMatrix.elements[0]);
-      }
+      const width = card.active ? 2.1 : 1.8;
       card.label.scale.set(width, width * 0.35, 1);
-      card.screen.applyMatrix4(camera.projectionMatrix);
-      card.label.material.depthTest = firstPerson;
+      card.label.getWorldPosition(card.screen).project(camera);
       card.label.visible = card.screen.z >= -1 && card.screen.z <= 1 &&
         Math.abs(card.screen.x) <= 1 && Math.abs(card.screen.y) <= 1 &&
-        (firstPerson || !hasActive || card.active || i >= 4);
+        (!hasActive || card.active || i >= 4);
       for (let j = 0; j < i; j++) {
         const prior = this.cards[j];
         if (!prior.group.visible || !prior.label.visible) continue;

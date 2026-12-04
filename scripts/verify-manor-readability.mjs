@@ -67,7 +67,9 @@ try {
   await waitPhase('result');
   await manor.getByRole('button', { name: 'Pause trace', exact: true }).click();
   await waitPhase('paused');
-  assert.match(await action.innerText(), /16 B reserved/);
+  await manor.getByRole('button', { name: 'Trace details', exact: true }).click();
+  assert.match(await manor.getByRole('region', { name: 'Trace details', exact: true }).innerText(), /16 B reserved/);
+  await manor.getByRole('button', { name: 'Close trace details', exact: true }).click();
   await clickViewTool(manor, 'Show execution details');
   assert.match(await manor.innerText(), /1 live · 16 B/);
   await manor.getByRole('button', { name: 'Close execution details', exact: true }).click();
@@ -80,6 +82,10 @@ try {
     const box = await manor.locator(selector).boundingBox();
     assert.ok(box.x >= canvas.x && box.x + box.width <= canvas.x + canvas.width + 1, selector);
   }
+  const view = await manor.locator('.manor-viewport').boundingBox();
+  const toolbar = await manor.locator('.manor-toolbar').boundingBox();
+  assert.ok(toolbar.y + toolbar.height <= view.y + 1, 'Toolbar must not overlap the canvas');
+  assert.ok(view.height >= canvas.height - 72, 'No persistent footer may consume the game view');
   await page.screenshot({ path: path.join(output, 'narrow-final.png') });
   await page.getByRole('button', { name: 'Focus game', exact: true }).click();
   await page.setViewportSize({ width: 1440, height: 900 });

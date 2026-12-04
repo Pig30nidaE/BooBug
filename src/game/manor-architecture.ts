@@ -1,14 +1,13 @@
 import {
   Box3, BoxGeometry, BufferGeometry, CanvasTexture, DoubleSide, Float32BufferAttribute, Group,
   InstancedMesh, LineBasicMaterial, LineLoop, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
-  PlaneGeometry, RingGeometry, Sprite, SpriteMaterial, SRGBColorSpace, Vector3,
+  PlaneGeometry, RingGeometry, ShaderMaterial, Sprite, SpriteMaterial, SRGBColorSpace, Vector3,
 } from 'three';
 import type { Material, Object3D } from 'three';
 import { curbCells, solidRuns } from './flow-grid.ts';
 import { BAY, CRYPT_DEPTH, type Layout, type Point, type Room } from './manor-layout.ts';
 import { prop } from './manor-models.ts';
 import type { ManorAssets, Model, Size } from './manor-models.ts';
-import { buildFirstPersonInterior } from './manor-interior.ts';
 import type { RoomPlan, RoomStation, StationKind } from './room-plan.ts';
 import { ROOM_PURPOSE_LABELS } from '../state/manor-rooms.ts';
 import type { RoomPurpose } from '../state/manor-rooms.ts';
@@ -579,9 +578,6 @@ export function buildManor(
   assets: ManorAssets, layout: Layout, purposes: ReadonlyMap<string, RoomPurpose>,
 ) {
   const root = new Group();
-  const interior = buildFirstPersonInterior(layout);
-  const firstPersonInterior = interior.root;
-  root.add(firstPersonInterior);
   const bays: ManorBay[] = [];
   const doors: Door[] = [];
   const occluders: Object3D[] = [];
@@ -592,6 +588,8 @@ export function buildManor(
   const varBadges: VariableBadge[] = [];
   const returnBadges: ReturnBadge[] = [];
   const interiors = new Map<string, LazyRoomInterior>();
+  const mistGeometry = new PlaneGeometry(1, 1);
+  const roomMist: { name: string; group: Group; material: ShaderMaterial }[] = [];
   const { east, rooms } = layout;
   const staticCallers = new Map<string, string>();
   for (const caller of rooms) {
@@ -682,6 +680,46 @@ export function buildManor(
     group.rotation.y = room.side === 1 ? Math.PI : 0;
     root.add(group);
     bays.push({ x: room.x, z: room.z, half, depth, group });
+    // Horizontal layers stay inside the room and are depth-tested against its contents.
+    // Each room owns its opacity, while all layers share one geometry.
+    const mist = new Group();
+    const mistMaterial = new ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: DoubleSide,
+      forceSinglePass: true,
+      uniforms: { strength: { value: 1 } },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float strength;
+        varying vec2 vUv;
+        void main() {
+          vec2 edge = min(vUv, 1.0 - vUv);
+          float softness = smoothstep(0.0, 0.08, edge.x) * smoothstep(0.0, 0.08, edge.y);
+          float cloud = 0.88 + 0.12 * sin(vUv.x * 19.0 + sin(vUv.y * 13.0)) * cos(vUv.y * 17.0);
+          gl_FragColor = vec4(0.035, 0.04, 0.075, strength * softness * cloud * 0.72);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+    for (const height of [0.3, 1.15, 2.05, 3.0]) {
+      const layer = new Mesh(mistGeometry, mistMaterial);
+      layer.rotation.x = -Math.PI / 2;
+      layer.position.set(0, height, midZ);
+      layer.scale.set(half * 2 - 0.16, depth - 0.16, 1);
+      mist.add(layer);
+    }
+    group.add(mist);
+    const mistState = { name: room.name, group: mist, material: mistMaterial };
+    group.userData.roomMist = mistState;
+    roomMist.push(mistState);
     const material = purpose === 'memory' || purpose === 'control' ? 'stone' : 'wood';
 
     const backPiece = Math.max(0.2, half - 1.65);
@@ -727,6 +765,7 @@ export function buildManor(
     const roomSign = manorSign(room.name + '()', false);
     roomSign.position.set(x, 2.54, -1.62);
     roomSign.scale.set(2.5, 0.625, 1);
+    roomSign.userData.entranceSign = true;
     group.add(roomSign);
     signs.push(roomSign);
 
@@ -888,7 +927,7 @@ export function buildManor(
   });
   return {
     root, bays, doors, cutaways, lamps, signs, hatches, branchVisuals, varBadges,
-    returnBadges, interiors, firstPersonInterior, disposeFirstPersonInterior: interior.dispose,
+    returnBadges, interiors, roomMist, mistGeometry,
   };
 }
 
