@@ -30,6 +30,7 @@ import {
 } from './platform/local-files.ts';
 import {
   checkBridge, checkSyntax, sendLiveLldbCommand, startLiveLldb, stopLiveLldb,
+  searchSystemHeaders,
 } from './platform/bridge.ts';
 import { connectTerminal, terminalBridge } from './platform/terminal-client.ts';
 import { matchDebuggerShortcut } from './panels/toolbar/shortcuts.ts';
@@ -88,6 +89,9 @@ import { acceptedSource, hasUnappliedEdits } from './state/source-history.ts';
 import {
   type FunctionFile, type FunctionSpec, functionHeader, functionSpecError, insertFunction,
 } from './state/function-create.ts';
+import {
+  addInclude, includeError, includeLine, includesOf, type IncludeTarget, removeInclude,
+} from './state/include-add.ts';
 import type { Diagnostic, WorkspaceFile, WorkspaceState } from './state/types.ts';
 import { FLOW_MIN_PAUSE_MS, FLOW_STEP_MS, reenterStepFor, sessionMatchesCode } from './state/flow.ts';
 import type { Snapshot, SourceError } from './interp/types.ts';
@@ -996,6 +1000,59 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
       : `${label}. Ctrl/Cmd+Z in the manor undoes it.`);
     return null;
   }, []);
+
+  // Hotbar 9 in the manor: adds an #include to a project C or header file.
+  const includeTargets = useMemo<IncludeTarget[]>(() => {
+    if (!runFile.origin.startsWith('folder:')) return [];
+    return state.files
+      .filter((item) => item.origin === runFile.origin && !item.readOnly && (item.kind === 'c' || item.kind === 'h'))
+      .map((item) => ({ id: item.id, label: projectPath(item), text: item.text }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [state.files, runFile.origin]);
+  const projectHeaders = useMemo(() => !runFile.origin.startsWith('folder:') ? [] : state.files
+    .filter((item) => item.origin === runFile.origin && item.kind === 'h')
+    .map((item) => projectPath(item))
+    .sort(), [state.files, runFile.origin]);
+  // Writes `next` into a writable project file from the manor's include form, with undo.
+  const editIncludes = useCallback((fileId: string, edit: (text: string) => { text: string; label: string } | string): string | null => {
+    const s = store.getState();
+    const target = s.files.find((item) => item.id === fileId);
+    if (target === undefined) return 'That file is no longer in the project.';
+    if (target.readOnly) return 'Examples are read-only. Open a writable project folder to edit includes.';
+    const accepted = acceptedSource(s, target);
+    if (s.mode === 'debug' && accepted !== null && target.text !== accepted) {
+      return 'Apply or discard the draft before changing includes.';
+    }
+    const made = edit(target.text);
+    if (typeof made === 'string') return made;
+    if (target.id !== s.openFileId) actions.openFile(target.id);
+    actions.editOpenFile(made.text);
+    const edited = openFile(store.getState());
+    if (edited === null || edited.text !== made.text) return 'The file could not be edited.';
+    const label = `${made.label} in ${target.name}`;
+    historyRef.current = recordEdit(historyRef.current, {
+      fileId: edited.id, before: target.text, after: made.text, label,
+    });
+    setCanUndo(true);
+    setCanRedo(false);
+    actions.appendConsoleLine(`${label}. Ctrl/Cmd+Z in the manor undoes it.`);
+    return null;
+  }, []);
+  const onManorAddInclude = useCallback((fileId: string, header: string, system: boolean) =>
+    editIncludes(fileId, (text) => {
+      const problem = includeError(text, header);
+      if (problem !== null) return problem;
+      const made = addInclude(text, header, system);
+      if (made === null) return `${header.trim()} is already included.`;
+      return { text: made.text, label: `Added ${includeLine(header.trim(), system)} on line ${made.line}` };
+    }), [editIncludes]);
+  const onManorRemoveInclude = useCallback((fileId: string, line: number) =>
+    editIncludes(fileId, (text) => {
+      const item = includesOf(text).find((entry) => entry.line === line);
+      const next = removeInclude(text, line);
+      if (item === undefined || next === null) return 'That include moved. Open the form again.';
+      return { text: next, label: `Removed ${includeLine(item.header, item.system)}` };
+    }), [editIncludes]);
 
   // Undo / redo for edits made from the manor. Text typed in the editor keeps CodeMirror's own
   // undo; an entry whose file was edited since is skipped instead of overwriting that typing.
@@ -1999,6 +2056,11 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   onRedoCode={!runFile.readOnly && canRedo ? onManorRedo : undefined}
                   functionFiles={functionFiles}
                   onCreateFunction={isFlow || runFile.readOnly ? undefined : onManorCreateFunction}
+                  includeTargets={includeTargets}
+                  projectHeaders={projectHeaders}
+                  onAddInclude={isFlow || runFile.readOnly ? undefined : onManorAddInclude}
+                  onRemoveInclude={isFlow || runFile.readOnly ? undefined : onManorRemoveInclude}
+                  searchHeaders={state.native.available ? searchSystemHeaders : undefined}
                 />
               {codingVisible && coding && <CodingWorkbench
                 key={coding.fileId + ':' + coding.room}
