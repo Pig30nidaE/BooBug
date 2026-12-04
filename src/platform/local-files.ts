@@ -14,31 +14,8 @@ import {
 } from '../state/files/local-sources.ts';
 import type { DiskBridge } from '../state/session-actions.ts';
 import type { WorkspaceFile } from '../state/types.ts';
+import { createSourceFile, type FsDirectoryHandle, type FsFileHandle, type FsHandle, type Permission, type PermissionOptions } from './file-system.ts';
 
-// Only what this file uses. TypeScript's DOM lib does not have all of it yet.
-type Permission = 'granted' | 'denied' | 'prompt';
-interface PermissionOptions {
-  mode?: 'read' | 'readwrite';
-}
-interface FsHandle {
-  readonly kind: 'file' | 'directory';
-  readonly name: string;
-  queryPermission?(options?: PermissionOptions): Promise<Permission>;
-  requestPermission?(options?: PermissionOptions): Promise<Permission>;
-  isSameEntry?(other: FsHandle): Promise<boolean>;
-}
-interface FsFileHandle extends FsHandle {
-  readonly kind: 'file';
-  getFile(): Promise<File>;
-  createWritable?(): Promise<{ write(data: string): Promise<void>; close(): Promise<void> }>;
-}
-interface FsDirectoryHandle extends FsHandle {
-  readonly kind: 'directory';
-  values(): AsyncIterable<FsFileHandle | FsDirectoryHandle>;
-  getDirectoryHandle(name: string, options?: { create?: boolean }): Promise<FsDirectoryHandle>;
-  getFileHandle(name: string, options?: { create?: boolean }): Promise<FsFileHandle>;
-  removeEntry?(name: string): Promise<void>;
-}
 interface PickerWindow {
   showDirectoryPicker?(options?: { mode?: 'read' | 'readwrite' }): Promise<FsDirectoryHandle>;
 }
@@ -382,20 +359,8 @@ export async function createFileInFolder(folderId: string, rawName: string): Pro
     return { ok: false, reason: 'Write permission was not granted.' };
   }
   try {
-    const parts = relPath.split('/');
-    let dir = root;
-    for (const seg of parts.slice(0, -1)) {
-      dir = await dir.getDirectoryHandle(seg, { create: true });
-    }
-    const handle = await dir.getFileHandle(parts[parts.length - 1], { create: true });
-    if (handle.createWritable !== undefined) {
-      const stream = await handle.createWritable();
-      const initial = relPath.endsWith('.h')
-        ? `#pragma once\n`
-        : `int helper(void) {\n  return 0;\n}\n`;
-      await stream.write(initial);
-      await stream.close();
-    }
+    const result = await createSourceFile(root, relPath);
+    if (!result.ok) return result;
     await reconnectFolder(folderId, false);
     const createdId = `folder:${folderId}/${relPath}`;
     actions.openFile(createdId);

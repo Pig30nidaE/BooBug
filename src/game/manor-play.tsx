@@ -84,6 +84,7 @@ interface Props {
   onPause: () => void;
   onLocate?: (fn: string, line?: number) => void;
   onMutateCode?: (op: CodeMutation) => void;
+  sourceReadOnly: boolean;
   // The statement the explorer aims at while editing (null when not aiming).
   onAim?: (aim: ManorAimTarget | null) => void;
   // Undo / redo of edits made in the manor; undefined when there is nothing to undo / redo.
@@ -98,7 +99,7 @@ export function ManorPlay({
   progress, canAnimate, animating, onToggleAnimation,
   zoom, mode, muted, cursorRoom = null, cursorLine = null, followExecution = false, firstPerson,
   flow = false, flowStepMs = 900,
-  onDrawn, onSource, onPause, onFollow, onLocate, onMutateCode, onAim, onUndoCode, onRedoCode, onReady,
+  onDrawn, onSource, onPause, onFollow, onLocate, onMutateCode, sourceReadOnly, onAim, onUndoCode, onRedoCode, onReady,
   playbackRate, onPlaybackRate, executionMode, onEdit, onDismissEdit, onExplore,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
@@ -348,8 +349,17 @@ export function ManorPlay({
     if (!dock || !root) return;
     const observer = new ResizeObserver(() => root.style.setProperty('--manor-dock-height', `${dock.offsetHeight}px`));
     observer.observe(dock);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--manor-dock-height');
+    };
   }, [state, hasTrace]);
+
+  useEffect(() => {
+    if (!sourceReadOnly) return;
+    setActiveSnippet(null);
+    setRangeRequest(null);
+  }, [sourceReadOnly]);
 
   useEffect(() => {
     mutedRef.current = muted;
@@ -532,7 +542,8 @@ export function ManorPlay({
     const source = roomSources.find(src => src.room === aim.room);
     return source !== undefined && unwrapPlan(source.lines, aim.line - source.startLine + 1) !== null;
   }, [hud.aim, roomSources]);
-  const aimKey = hud.aim && !follow && !flow && onMutateCode ? `${hud.aim.room}:${hud.aim.line}:${hud.aim.deletable}` : '';
+  const aimKey = hud.aim && !follow && !flow && (onMutateCode || sourceReadOnly)
+    ? `${hud.aim.room}:${hud.aim.line}:${hud.aim.deletable}` : '';
   useEffect(() => {
     onAim?.(aimKey === '' ? null : hud.aim);
     // hud.aim is read through aimKey so a new object with the same aim does not report again.
@@ -579,6 +590,16 @@ export function ManorPlay({
         role="region"
         aria-label="3D manor controls"
         aria-describedby={state === 'ready' && tools ? 'manor-controls' : undefined}
+        onKeyDownCapture={event => {
+          if (!sourceReadOnly) return;
+          const editing = event.ctrlKey || event.metaKey
+            ? event.code === 'KeyZ' || event.code === 'KeyY'
+            : event.code === 'KeyX' || /^Digit[1-7]$/.test(event.code);
+          if (editing) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }}
         onPointerDown={event => {
           if (!wardrobe) event.currentTarget.focus({ preventScroll: true });
         }}
@@ -736,10 +757,11 @@ export function ManorPlay({
               selection={selectedInspection} source={frameSource(shownSnapshot, selectedInspection.frameIndex)}
               onSelect={target => setInspection({ snapshot: shownSnapshot, target })}
               onClose={closeInspection} onSource={onSource} onEdit={onEdit} />}
-            {!follow && !flow && onMutateCode && !rangeRequest && !mapOpen && hud.aim && (() => {
+            {!follow && !flow && !rangeRequest && !mapOpen && hud.aim && (() => {
               const aim = hud.aim;
               const source = roomSources.find(src => src.room === aim.room);
-              return source ? <ManorCodeView source={source} line={aim.line} deletable={aim.deletable} /> : null;
+              return source ? <ManorCodeView source={source} line={aim.line} deletable={aim.deletable}
+                editable={onMutateCode !== undefined} /> : null;
             })()}
             {inspectedStation && (
               <form
@@ -865,9 +887,30 @@ export function ManorPlay({
             onRoom={name => scene.current?.goTo(name)}
             onGraveyard={() => scene.current?.goToGraveyard()}
             onClose={() => { setMinimap(false); toolsButton.current?.focus({ preventScroll: true }); }} />}
-          {!wardrobe && !follow && !flow && hud.room && onMutateCode && !mapOpen && !details && !tools && !stackOpen && !minimap && (
+          <div className="manor-bottom-controls">
+            {hud.offer && !activeSnippet && !rangeRequest && !mapOpen && !tools && !details && !stackOpen && !minimap && !(follow && progress) && (
+              <button
+                type="button"
+                className="manor-offer"
+                onClick={() => {
+                  scene.current?.interact();
+                  if (/door$/.test(hud.offer)) host.current?.focus({ preventScroll: true });
+                }}
+              ><kbd>E</kbd> {hud.offer}</button>
+            )}
+            {hud.where === 'Heap graveyard' && hud.pages > 1 && !activeSnippet && !rangeRequest && !mapOpen && !tools && !details && !stackOpen && !minimap && (
+              <div className="manor-plot-pages" aria-label="Graveyard pages">
+                <button type="button" disabled={!hud.page} onClick={() => scene.current?.editPage(-1)}>
+                  Previous
+                </button>
+                <span>{hud.page + 1} / {hud.pages}</span>
+                <button type="button" disabled={hud.page === hud.pages - 1}
+                  onClick={() => scene.current?.editPage(1)}>Next</button>
+              </div>
+            )}
+          {!wardrobe && !follow && !flow && hud.room && (onMutateCode || sourceReadOnly) && !mapOpen && !details && !tools && !stackOpen && !minimap && (
             <>
-              {rangeRequest && (
+              {onMutateCode && rangeRequest && (
                 <ManorRangePicker
                   key={`${rangeRequest.room}:${rangeRequest.afterLine}:${rangeRequest.headers.join('|')}`}
                   request={rangeRequest}
@@ -882,7 +925,7 @@ export function ManorPlay({
                   }}
                 />
               )}
-              {activeSnippet && !rangeRequest && (
+              {onMutateCode && activeSnippet && !rangeRequest && (
                 <form
                   className="manor-composer"
                   onSubmit={event => {
@@ -1015,13 +1058,15 @@ export function ManorPlay({
                   </div>
                 </form>
               )}
-              {!rangeRequest && <div className="manor-hotbar" role="toolbar" aria-label="Code spell hotbar">
+              {sourceReadOnly && <p className="manor-readonly">Read-only example. Open a project folder to edit code.</p>}
+              {(!rangeRequest || sourceReadOnly) && <div className="manor-hotbar" role="toolbar" aria-label="Code spell hotbar">
                 {CODE_SNIPPETS.map(spec => (
                   <button
                     key={spec.id}
                     type="button"
                     aria-pressed={activeSnippet === spec.id}
                     data-active={activeSnippet === spec.id}
+                    disabled={sourceReadOnly}
                     title={`Configure & place ${spec.label} (${spec.key})`}
                     onClick={() => openComposer(spec.id)}
                   >
@@ -1033,6 +1078,7 @@ export function ManorPlay({
                 <button
                   type="button"
                   className="manor-hotbar-attack"
+                  disabled={sourceReadOnly}
                   title="Delete the targeted statement (X)"
                   onClick={() => {
                     scene.current?.attackTarget();
@@ -1047,7 +1093,7 @@ export function ManorPlay({
                   type="button"
                   className="manor-hotbar-attack manor-hotbar-unwrap"
                   title="Remove only the if / while / for of the targeted block and keep its body (Shift+X)"
-                  disabled={!aimUnwraps}
+                  disabled={sourceReadOnly || !aimUnwraps}
                   onClick={() => {
                     scene.current?.attackTarget(true);
                     host.current?.focus({ preventScroll: true });
@@ -1061,7 +1107,7 @@ export function ManorPlay({
                   type="button"
                   className="manor-hotbar-undo"
                   title="Undo the last manor edit (Ctrl/Cmd+Z)"
-                  disabled={onUndoCode === undefined}
+                  disabled={sourceReadOnly || onUndoCode === undefined}
                   onClick={() => {
                     onUndoCode?.();
                     host.current?.focus({ preventScroll: true });
@@ -1075,7 +1121,7 @@ export function ManorPlay({
                   type="button"
                   className="manor-hotbar-undo"
                   title="Redo (Ctrl/Cmd+Shift+Z)"
-                  disabled={onRedoCode === undefined}
+                  disabled={sourceReadOnly || onRedoCode === undefined}
                   onClick={() => {
                     onRedoCode?.();
                     host.current?.focus({ preventScroll: true });
@@ -1088,6 +1134,7 @@ export function ManorPlay({
               </div>}
             </>
           )}
+          </div>
           {mapOpen && (
             <div id="manor-floor-plan" className="manor-floor-plan" aria-label="Floor plan" onKeyDown={event => {
               if (event.key !== 'Escape') return;
@@ -1132,29 +1179,6 @@ export function ManorPlay({
                 setMapOpen(false);
                 scene.current?.goToGraveyard();
               }}>↓ Garden stairs · Heap graveyard</button>
-            </div>
-          )}
-          {hud.offer && !mapOpen && !(follow && progress) && (
-            <button
-              type="button"
-              className="manor-offer"
-              onClick={() => {
-                scene.current?.interact();
-                if (/door$/.test(hud.offer)) host.current?.focus({ preventScroll: true });
-              }}
-            ><kbd>E</kbd> {hud.offer}</button>
-          )}
-          {hud.where === 'Heap graveyard' && hud.pages > 1 && !mapOpen && (
-            <div className="manor-plot-pages" aria-label="Graveyard pages">
-              <button type="button" disabled={!hud.page} onClick={() => scene.current?.editPage(-1)}>
-                Previous
-              </button>
-              <span>{hud.page + 1} / {hud.pages}</span>
-              <button
-                type="button"
-                disabled={hud.page === hud.pages - 1}
-                onClick={() => scene.current?.editPage(1)}
-              >Next</button>
             </div>
           )}
         </>

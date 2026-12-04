@@ -77,6 +77,16 @@ export function EditorTabs(props: EditorTabsProps & { folderName(origin: string)
               if (e.button === 1) e.preventDefault(); // no autoscroll on middle click
             }}
             onKeyDown={(e) => {
+              if (e.target !== e.currentTarget) return;
+              const next = e.key === KEY.ArrowRight ? (index + 1) % tabs.length
+                : e.key === KEY.ArrowLeft ? (index + tabs.length - 1) % tabs.length
+                  : e.key === KEY.Home ? 0 : e.key === KEY.End ? tabs.length - 1 : null;
+              if (next !== null) {
+                e.preventDefault();
+                onSelect(tabs[next].id);
+                strip.current?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
+                return;
+              }
               if (e.key === KEY.Enter || e.key === KEY.Space) {
                 e.preventDefault();
                 onSelect(file.id);
@@ -121,6 +131,7 @@ export function EditorTabs(props: EditorTabsProps & { folderName(origin: string)
             <button
               type="button"
               className="etab-close"
+              tabIndex={active ? 0 : -1}
               title={dirty ? 'Close (unsaved edits)' : 'Close'}
               aria-label={`Close ${file.name}`}
               onClick={(e) => {

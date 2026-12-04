@@ -97,6 +97,16 @@ test('a write failure sets a notice, keeps the text, and does not retry in a loo
   assert.equal(openText(store).text, EDITED);
 });
 
+test('successful autosave preserves a notice from a separate workspace operation', async () => {
+  const { store, actions, autosave, persistence } = setup();
+  actions.editOpenFile(EDITED);
+  actions.setNotice('main.c already exists. Choose another file name.');
+  await autosave.flush();
+  assert.equal(persistence.files.get(openText(store).id)?.text, EDITED);
+  assert.equal(store.getState().notice, 'main.c already exists. Choose another file name.');
+  autosave.stop();
+});
+
 test('text typed during a write stays unsaved', async () => {
   const store = createStore(initialWorkspace(EXAMPLES));
   const inner = createMemoryPersistence();

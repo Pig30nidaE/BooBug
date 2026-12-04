@@ -11,45 +11,67 @@ interface HelpModalProps {
 }
 
 export function HelpModal({ nativeAvailable, onClose }: HelpModalProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
   const closeBtn = useRef<HTMLButtonElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    const element = dialog.current;
+    if (element === null) return;
     const previous = document.activeElement as HTMLElement | null;
+    element.showModal();
     closeBtn.current?.focus();
-    function onKey(e: KeyboardEvent): void {
-      if (e.key === KEY.Escape) {
-        e.preventDefault();
-        onClose();
-      }
-    }
-    window.addEventListener('keydown', onKey);
     return () => {
-      window.removeEventListener('keydown', onKey);
-      previous?.focus?.();
+      element.close();
+      previous?.focus();
     };
-  }, [onClose]);
+  }, []);
 
   const groupA = EDITOR_SHORTCUTS.filter((s) => s.group === 'A');
   const groupB = EDITOR_SHORTCUTS.filter((s) => s.group === 'B');
 
   return (
-    <div className="modal-back" onMouseDown={onClose}>
-      <div
-        className="modal help-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="help-modal-title"
-        onMouseDown={(e) => e.stopPropagation()}
-      >
+    <dialog
+      ref={dialog}
+      className="modal help-modal"
+      aria-labelledby="help-modal-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onMouseDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        const box = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < box.left || event.clientX > box.right ||
+            event.clientY < box.top || event.clientY > box.bottom) onClose();
+      }}
+      onKeyDown={(event) => {
+        // Keep workspace shortcuts from acting behind the modal.
+        event.stopPropagation();
+        if (event.key === KEY.F1) {
+          event.preventDefault();
+          onClose();
+        } else if (event.key === KEY.Tab) {
+          const focused = document.activeElement;
+          if (event.shiftKey && focused === closeBtn.current) {
+            event.preventDefault();
+            bodyRef.current?.focus();
+          } else if (!event.shiftKey && focused === bodyRef.current) {
+            event.preventDefault();
+            closeBtn.current?.focus();
+          }
+        }
+      }}
+    >
         <div className="help-head">
           <h2 id="help-modal-title" className="modal-title">
             BooBug Help &amp; Shortcuts
           </h2>
-          <button type="button" className="btn-icon" ref={closeBtn} title="Close (Esc)" onClick={onClose}>
+          <button type="button" className="btn-icon" ref={closeBtn} title="Close (Esc)" aria-label="Close help" onClick={onClose}>
             ×
           </button>
         </div>
-        <div className="help-body">
+        <div className="help-body" ref={bodyRef} tabIndex={0}>
           <section className="help-section">
             <h3>C</h3>
             <p>
@@ -118,7 +140,6 @@ export function HelpModal({ nativeAvailable, onClose }: HelpModalProps) {
           </section>
 
         </div>
-      </div>
-    </div>
+    </dialog>
   );
 }

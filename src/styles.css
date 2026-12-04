@@ -82,18 +82,31 @@ button:disabled {
 }
 
 .topbar {
-  height: 56px;
+  min-height: 56px;
+  box-sizing: border-box;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 0 12px;
+  padding: 6px 12px;
   background: rgba(23, 27, 38, 0.9);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
   position: relative;
   z-index: 40;
+}
+.topbar > .group:first-child,
+.topbar .deck,
+.topbar .file-pill {
+  min-width: 0;
+}
+.topbar > .group:last-child,
+.topbar .mode-pill,
+.topbar .brand,
+.topbar .deck > button {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .group {
@@ -345,6 +358,11 @@ button:disabled {
   display: flex;
   flex-direction: column;
 }
+/* The compact workspace can scroll even when the scene or editor handles wheel input. */
+.workbench-panels:focus-visible {
+  outline: 1px solid var(--green);
+  outline-offset: -1px;
+}
 
 .upper {
   flex: 1;
@@ -364,7 +382,7 @@ button:disabled {
 .stage-head,
 .dock-head,
 .tl-head {
-  height: 36px;
+  min-height: 36px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -375,6 +393,26 @@ button:disabled {
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
   font-family: var(--mono);
+}
+.dock-head { height: 36px; }
+.stage-head,
+.tl-head {
+  flex-wrap: wrap;
+  padding: 4px 10px;
+  box-sizing: border-box;
+}
+.stage-head > .group {
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.stage-head > .group:first-child .chip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stage-head > .group:last-child > * {
+  flex-shrink: 0;
 }
 
 .stage-title {
@@ -483,15 +521,23 @@ button:disabled {
 }
 
 .toasts {
-  position: absolute;
-  top: 10px;
-  left: 50%;
-  transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   gap: 6px;
-  z-index: 25;
-  max-width: 60%;
+  flex: 0 0 auto;
+  max-height: 120px;
+  overflow: auto;
+  padding: 6px 10px;
+  background: var(--lowest);
+  overflow-wrap: anywhere;
+}
+.toasts:empty {
+  display: none;
+}
+.toasts .toast {
+  flex-shrink: 0;
+  box-shadow: none;
+  flex-wrap: wrap;
 }
 .toast {
   padding: 7px 11px;
@@ -1424,6 +1470,8 @@ button:disabled {
   align-items: center;
   gap: 8px;
 }
+.toast.closable > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.toast.closable > button { flex-shrink: 0; }
 .toast.closable .btn-icon {
   font-size: 12px;
   padding: 0 4px;
@@ -1683,8 +1731,43 @@ button:disabled {
   background: var(--lowest);
   backdrop-filter: none;
 }
-.tl-head .group {
+.tl-head {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.tl-summary {
   min-width: 0;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tl-controls {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 2px;
+  white-space: nowrap;
+}
+.tl-controls > *, .tl-close {
+  flex-shrink: 0;
+}
+.tl-controls:focus-visible {
+  outline: 1px solid var(--green);
+  outline-offset: -1px;
+}
+@container (max-width: 1280px) {
+  .tl-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "summary close" "controls controls";
+  }
+  .tl-summary { grid-area: summary; }
+  .tl-controls { grid-area: controls; }
+  .tl-close { grid-area: close; }
 }
 .tl-legend {
   color: var(--faint);
@@ -1760,37 +1843,37 @@ button:disabled {
   background: rgba(0, 255, 135, 0.08);
 }
 
-/* narrow windows: headers clip and drop extras instead of spilling into the next panel */
+/* Keep every action reachable rather than clipping non-wrapping control groups. */
 .stage,
 .dock {
-  overflow: hidden;
-}
-.stage-head,
-.tl-head {
-  overflow: hidden;
-}
-.stage-head > .group,
-.tl-head > .group {
-  flex-wrap: nowrap;
-  white-space: nowrap;
-}
-.stage-head > .group:first-child,
-.tl-head > .group:first-child {
-  min-width: 0;
   overflow: hidden;
 }
 .step-count,
 .btn-rewind,
 .tl-head .badge {
   white-space: nowrap;
-  flex-shrink: 0;
 }
-@media (max-width: 1280px) {
-  .stage-head .chip.plain,
-  .tl-head [data-testid='rewind'],
-  .tl-head .chip.plain:not([data-testid]) {
-    display: none;
+@media (max-width: 900px) {
+  .topbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "identity help" "controls controls";
+    gap: 6px;
   }
+  .topbar > .group:first-child { grid-area: identity; }
+  .topbar > .group:last-child { grid-area: help; }
+  .topbar .deck {
+    grid-area: controls;
+    flex-wrap: wrap;
+    padding: 4px;
+  }
+  .topbar .args-field { flex: 1 1 120px; min-width: 0; }
+  .topbar .args-field input { min-width: 0; width: 100%; }
+}
+@media (max-width: 700px) {
+  .explorer { width: clamp(126px, 24vw, 210px); }
+  .topbar { padding-inline: 8px; }
+  .topbar > .group { gap: 6px; }
 }
 @media (max-width: 1100px) {
   .brand-text,
@@ -2073,6 +2156,12 @@ button:disabled {
   background: var(--surface);
   font-size: 11px;
 }
+.console-head,
+.console-head > .group {
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
 .console-body {
   flex: 1;
   padding: 8px 12px;
@@ -2103,6 +2192,7 @@ button:disabled {
 }
 .console-input {
   flex: 1;
+  min-width: 0;
   background: var(--lowest);
   color: var(--text);
   border: 1px solid var(--border);
@@ -2170,10 +2260,22 @@ button:disabled {
 
 /* ---------- help modal (task 12) ---------- */
 .help-modal {
-  width: min(760px, 92vw);
+  width: min(800px, calc(100vw - 32px));
+  box-sizing: border-box;
+  color: var(--text);
+  margin: auto;
+  overscroll-behavior: contain;
   max-height: 82vh;
-  display: flex;
   flex-direction: column;
+}
+.help-modal[open] {
+  display: flex;
+}
+.help-modal:not([open]) {
+  display: none;
+}
+.help-modal::backdrop {
+  background: rgba(0, 0, 0, 0.55);
 }
 .help-head {
   display: flex;

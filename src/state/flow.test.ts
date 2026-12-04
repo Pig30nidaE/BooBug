@@ -103,6 +103,56 @@ test('START with unchanged code goes on in the same recording without a new run'
   assert.equal(store.getState().session?.selected, 1);
 });
 
+for (const change of ['helper edit', 'header edit', 'source added', 'header removed'] as const) {
+  test(`START re-records after a project ${change}`, async () => {
+    const { store, actions, runs } = flowWorkspace();
+    const main = store.getState().files[0];
+    const helper: WorkspaceFile = { ...main, id: 'folder:f1/util.c', name: 'util.c',
+      path: 'util.c', text: 'int util(void) { return 1; }', savedText: 'int util(void) { return 1; }' };
+    const header: WorkspaceFile = { ...main, id: 'folder:f1/util.h', name: 'util.h',
+      path: 'util.h', kind: 'h', text: 'int util(void);', savedText: 'int util(void);' };
+    store.update(s => ({ ...s, files: [...s.files, helper, header] }));
+    await actions.startFlow();
+    actions.stepIn();
+    actions.stopFlow();
+    assert.equal(reenterStepFor(store.getState()), 1);
+    if (change === 'helper edit' || change === 'header edit') {
+      const file = change === 'helper edit' ? helper : header;
+      actions.openFile(file.id);
+      actions.editOpenFile(`${file.text}\n// changed`);
+      actions.openFile(main.id);
+    } else if (change === 'source added') {
+      store.update(s => ({ ...s, files: [...s.files, { ...helper, id: 'folder:f1/other.c',
+        name: 'other.c', path: 'other.c' }] }));
+    } else {
+      store.update(s => ({ ...s, files: s.files.filter(file => file.id !== header.id) }));
+    }
+    assert.equal(reenterStepFor(store.getState()), null);
+    await actions.startFlow();
+    assert.equal(runs(), 2);
+    assert.equal(store.getState().mode, 'flow');
+    assert.equal(store.getState().session?.selected, 1);
+  });
+}
+
+test('changes outside the recorded project do not invalidate flow', async () => {
+  const { store, actions, runs } = flowWorkspace();
+  const main = store.getState().files[0];
+  const other: WorkspaceFile = { ...main, id: 'folder:f2/other.c', origin: 'folder:f2',
+    name: 'other.c', path: 'other.c', text: 'int other(void) { return 1; }' };
+  store.update(s => ({ ...s, files: [...s.files, other] }));
+  await actions.startFlow();
+  actions.stepIn();
+  actions.stopFlow();
+  store.update(s => ({ ...s, files: s.files.map(file =>
+    file.id === other.id ? { ...file, text: 'int other(void) { return 2; }' } : file) }));
+  assert.equal(reenterStepFor(store.getState()), 1);
+  const session = store.getState().session;
+  await actions.startFlow();
+  assert.equal(runs(), 1);
+  assert.equal(store.getState().session, session);
+});
+
 test('START after an edit above the stop re-records and finds the same line and visit', async () => {
   const { store, actions, runs } = flowWorkspace();
   await actions.startFlow();

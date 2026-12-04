@@ -1,4 +1,5 @@
 import {
+  type CSSProperties,
   type DragEvent,
   type ReactNode,
   useCallback,
@@ -285,7 +286,7 @@ export function App() {
 function StorageNotice({ notice }: { notice: string | null }) {
   if (notice === null) return null;
   return (
-    <div className="toast notice closable" data-testid="storage-notice">
+    <div className="toast notice closable" role="status" data-testid="storage-notice">
       <span>{notice}</span>
       <button
         type="button"
@@ -840,7 +841,10 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   layoutRef.current = layout;
 
   const onManorLocate = useCallback((fn: string, line?: number) => {
-    if (!layoutRef.current.code) return;
+    // Only deliberate navigation in the manor follows the explorer into the editor.
+    // A passive location update (for example after switching tabs or a flow stop)
+    // must not change the file while the user is typing in the code panel.
+    if (!layoutRef.current.code || !document.activeElement?.closest('.manor-play')) return;
     const s = store.getState();
     const sym = symbolByRoom(projectRef.current, fn);
     if (sym !== null) {
@@ -867,16 +871,16 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     const sym = symbolByRoom(project, aim.room);
     if (sym === null || sym.fileId !== file.id) return null;
     const lines = file.text.split('\n');
-    const remove = aim.deletable ? deletionRange(lines, aim.line) : null;
-    const unwrap = aim.deletable ? unwrapPlan(lines, aim.line) : null;
+    const remove = !file.readOnly && aim.deletable ? deletionRange(lines, aim.line) : null;
+    const unwrap = !file.readOnly && aim.deletable ? unwrapPlan(lines, aim.line) : null;
     return {
       line: aim.line,
       deleteFrom: remove?.startLine ?? null,
       deleteTo: remove?.endLine ?? null,
       unwrapLines: unwrap?.removed ?? null,
-      insertAfter: insertionPoint(lines, aim.line).index,
+      insertAfter: file.readOnly ? 0 : insertionPoint(lines, aim.line).index,
     };
-  }, [tracing, aim, project, file.id, file.text]);
+  }, [tracing, aim, project, file.id, file.text, file.readOnly]);
 
   const historyRef = useRef<CodeHistory>(EMPTY_HISTORY);
   const [canUndo, setCanUndo] = useState(false);
@@ -889,6 +893,10 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     const latest = store.getState();
     const targetFile = openFile(latest);
     if (targetFile === null) return;
+    if (targetFile.readOnly) {
+      actions.setNotice('Examples are read-only. Open a writable project folder to edit source code.');
+      return;
+    }
     const accepted = acceptedSource(latest, targetFile);
     if (latest.mode === 'debug' && accepted !== null && targetFile.text !== accepted) {
       actions.appendConsoleLine('Apply or discard the draft before editing a recorded station.');
@@ -929,8 +937,6 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
           : op.kind === 'replace' ? `Changed line ${op.line}`
             : `Inserted after line ${op.afterLine}`;
       actions.editOpenFile(nextText);
-      // Editing a built-in example opens an editable copy, so record against the file that
-      // actually holds the new text now.
       const edited = openFile(store.getState());
       if (edited !== null && edited.text === nextText) {
         historyRef.current = recordEdit(historyRef.current, {
@@ -1009,13 +1015,18 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     if (fileId && state.openFileId !== fileId) actions.openFile(fileId);
     const selected = openFile(store.getState());
     if (!selected) return;
+    if (selected.readOnly) {
+      actions.setNotice('Examples are read-only. Open a writable project folder to edit source code.');
+      showPanel('code');
+      return;
+    }
     const fn = symbol?.fn ?? room;
     const accepted = acceptedSource(store.getState(), selected) ?? selected.text;
     setCoding(previous => previous &&
       previous.fileId === selected.id
       ? { ...previous, room: fn, name }
       : { fileId: selected.id, room: fn, name, baseline: accepted });
-  }, []);
+  }, [showPanel]);
   const onManorExplore = useCallback(() => {
     setAnimating(false);
     if (store.getState().mode === 'debug') actions.setDebugView('explore');
@@ -1803,8 +1814,61 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
         />
       }
     >
-      <div className="workbench" ref={bench_}>
-        <div className="upper" ref={upper}>
+      <div className="workbench">
+        <div className="toasts">
+          {compiling && (
+            <div className="toast notice" data-testid="native-status">
+              {flowStarting === 'update' ? 'Updating flow…'
+                : 'Compiling with clang and recording the run with LLDB…'}
+            </div>
+          )}
+          {!compiling && nativeHere && native.status === 'failed' && native.message !== 'Compile failed' && (
+            <div className="toast error" data-testid="native-status">
+              The C bridge could not run this file: {native.message}
+            </div>
+          )}
+          {headerNotice !== null && (
+            <div className="toast notice" data-testid="header-notice">
+              {headerNotice}
+            </div>
+          )}
+          {shownError !== null && !compiling && (
+            <div className="toast error" role="alert" data-testid="error">
+              <button
+                type="button"
+                className="console-line-link"
+                onClick={() => {
+                  if (shownError.file !== undefined) {
+                    const target = projectFileByPath(store.getState(), file, shownError.file);
+                    if (target !== null && target.id !== file.id) actions.openFile(target.id);
+                  }
+                  actions.setCursor(shownError.line, null, true);
+                  showPanel('code');
+                }}
+              >
+                {shownError.file !== undefined ? `${shownError.file}:${shownError.line}` : `Line ${shownError.line}`}
+              </button>
+              : {shownError.message}
+            </div>
+          )}
+          <StorageNotice notice={state.notice} />
+          {session?.notice !== null && session !== null && (
+            <div className="toast notice" data-testid="notice">
+              {session.notice}
+            </div>
+          )}
+          {dirty && (
+            <div className="toast dirty" data-testid="dirty">
+              <span>Editor has unapplied edits</span>
+              <button type="button" className="toast-link" onClick={onResume}>
+                Resume with edits
+              </button>
+            </div>
+          )}
+        </div>
+        <div className="workbench-panels" ref={bench_} role="region" aria-label="Workspace panels" tabIndex={0}>
+        <div className="upper manor-workspace" ref={upper}
+          style={{ '--dock-width': `${dockWidth}px` } as CSSProperties}>
           <main className="stage">
             <div className="stage-head">
               <div className="group">
@@ -1859,7 +1923,6 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                 </button>
               </div>
             </div>
-
             <div className="stage-canvas manor-stage">
               <div className={`manor-map-frame ${
                 isDebug && state.debugView === 'explore' ? 'explore' : ''}`}
@@ -1921,10 +1984,11 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   onFollow={onManorFollow}
                   onPause={onManorPause}
                   onLocate={onManorLocate}
-                  onMutateCode={isFlow ? undefined : onManorMutateCode}
+                  onMutateCode={isFlow || file.readOnly ? undefined : onManorMutateCode}
+                  sourceReadOnly={file.readOnly}
                   onAim={setAim}
-                  onUndoCode={canUndo ? onManorUndo : undefined}
-                  onRedoCode={canRedo ? onManorRedo : undefined}
+                  onUndoCode={!file.readOnly && canUndo ? onManorUndo : undefined}
+                  onRedoCode={!file.readOnly && canRedo ? onManorRedo : undefined}
                 />
               {codingVisible && coding && <CodingWorkbench
                 key={coding.fileId + ':' + coding.room}
@@ -1950,90 +2014,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   upper.current?.querySelector<HTMLElement>('.manor-viewport')?.focus();
                 }}
               />}
-
-              <div className="toasts">
-                {compiling && (
-                  <div className="toast notice" data-testid="native-status">
-                    {flowStarting === 'update' ? 'Updating flow…'
-                      : 'Compiling with clang and recording the run with LLDB…'}
-                  </div>
-                )}
-                {!compiling && nativeHere && native.status === 'failed' && native.message !== 'Compile failed' && (
-                  <div className="toast error" data-testid="native-status">
-                    The C bridge could not run this file: {native.message}
-                  </div>
-                )}
-                {headerNotice !== null && (
-                  <div className="toast notice" data-testid="header-notice">
-                    {headerNotice}
-                  </div>
-                )}
-                {shownError !== null && !compiling && (
-                  <div className="toast error" role="alert" data-testid="error">
-                    <button
-                      type="button"
-                      className="console-line-link"
-                      onClick={() => {
-                        if (shownError.file !== undefined) {
-                          const target = projectFileByPath(store.getState(), file, shownError.file);
-                          if (target !== null && target.id !== file.id) actions.openFile(target.id);
-                        }
-                        actions.setCursor(shownError.line, null, true);
-                        showPanel('code');
-                      }}
-                    >
-                      {shownError.file !== undefined ? `${shownError.file}:${shownError.line}` : `Line ${shownError.line}`}
-                    </button>
-                    : {shownError.message}
-                  </div>
-                )}
-                <StorageNotice notice={state.notice} />
-                {session?.notice !== null && session !== null && (
-                  <div className="toast notice" data-testid="notice">
-                    {session.notice}
-                  </div>
-                )}
-                {dirty && (
-                  <div className="toast dirty" data-testid="dirty">
-                    <span>Editor has unapplied edits</span>
-                    <button type="button" className="toast-link" onClick={onResume}>
-                      Resume with edits
-                    </button>
-                  </div>
-                )}
               </div>
 
-              </div>
-
-              {layout.inspector && (
-                <Notebook
-                  snapshot={current}
-                  nextLine={nextLine}
-                  frameLines={frameLines}
-                  watch={watch}
-                  watchValue={watchValue}
-                  onWatch={(name) =>
-                    setWatch(watch?.fn === topFn && watch.name === name ? null : { fn: topFn, name })
-                  }
-                  onSelectFrame={(line, index) => {
-                    const frameFile = current.frames[index]?.file;
-                    if (frameFile !== undefined) {
-                      const target = projectFileByPath(store.getState(), file, frameFile);
-                      if (target !== null && target.id !== file.id) actions.openFile(target.id);
-                    }
-                    actions.setCursor(line, { kind: 'stackFrame', index }, true);
-                    showPanel('code');
-                  }}
-                  onSelectHeap={(blockId, allocLine) => {
-                    actions.setCursor(allocLine, { kind: 'heapBlock', id: blockId }, true);
-                    showPanel('code');
-                  }}
-                  onClose={() => frame.onToggle('inspector')}
-                  editContext={editContext}
-                  onSetValue={onSetValue}
-                  onWriteMemory={onWriteMemory}
-                />
-              )}
             </div>
           </main>
 
@@ -2049,7 +2031,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   onResize({ dockWidth: clampDockWidth(dragStart.current - delta, upperWidth) })
                 }
               />
-              <aside className="dock" style={{ width: dockWidth }}>
+              <aside className="dock">
                 {pane({
                   highlightLine: isDebugFile ? highlightLine : (shownError?.line ?? null),
                   highlightKind: isDebugFile ? (runtimeError !== null ? 'error' : 'next') : 'error',
@@ -2094,6 +2076,35 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
               </aside>
             </>
           )}
+              {layout.inspector && (
+                <Notebook
+                  snapshot={current}
+                  nextLine={nextLine}
+                  frameLines={frameLines}
+                  watch={watch}
+                  watchValue={watchValue}
+                  onWatch={(name) =>
+                    setWatch(watch?.fn === topFn && watch.name === name ? null : { fn: topFn, name })
+                  }
+                  onSelectFrame={(line, index) => {
+                    const frameFile = current.frames[index]?.file;
+                    if (frameFile !== undefined) {
+                      const target = projectFileByPath(store.getState(), file, frameFile);
+                      if (target !== null && target.id !== file.id) actions.openFile(target.id);
+                    }
+                    actions.setCursor(line, { kind: 'stackFrame', index }, true);
+                    showPanel('code');
+                  }}
+                  onSelectHeap={(blockId, allocLine) => {
+                    actions.setCursor(allocLine, { kind: 'heapBlock', id: blockId }, true);
+                    showPanel('code');
+                  }}
+                  onClose={() => frame.onToggle('inspector')}
+                  editContext={editContext}
+                  onSetValue={onSetValue}
+                  onWriteMemory={onWriteMemory}
+                />
+              )}
         </div>
 
         {layout.console && (
@@ -2167,6 +2178,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
             />
           </>
         )}
+        </div>
       </div>
     </Frame>
   );

@@ -138,3 +138,37 @@ test('a free in a live step marks the block allocated before it as freed', () =>
   assert.equal(next.log.at(-1)?.heap[0].freed, true);
   assert.equal(next.log.at(-1)?.heap.length, 1);
 });
+
+test('live termination applies unobserved heap and output only to the end snapshot', () => {
+  const start = liveNativeSession('', 'main.c', [{
+    frames: [{ fn: 'main', file: 'main.c', line: 3, vars: {} }],
+    heap: [{ kind: 'alloc', ptr: '0x1000', size: 4, line: 2 }],
+    output: 'first\r\n',
+    memory: { '0x1000': { bytes: [1, 2, 3, 4], truncated: false } },
+  }], null);
+  const end = {
+    status: 'terminated' as const, exitCode: 0, message: null, line: null,
+    heap: [
+      { kind: 'free' as const, ptr: '0x1000', size: 0, line: 4 },
+      { kind: 'alloc' as const, ptr: '0x1000', size: 8, line: 5 },
+    ],
+    output: 'last\r\n',
+  };
+  const session = appendLiveSteps(start, 'main.c', [], end);
+  assert.equal(session.log.length, 2);
+  assert.equal(session.log[0].line, 3);
+  assert.equal(session.log[0].stdout, 'first\n');
+  assert.deepEqual(session.log[0].heap[0].bytes, [1, 2, 3, 4]);
+  assert.equal(session.log[0].heap[0].freed, false);
+  assert.deepEqual(session.log[1].heap.map((block) => [block.size, block.freed]), [[4, true], [8, false]]);
+  assert.equal(session.log[1].stdout, 'first\nlast\n');
+  assert.equal(session.log[1].line, undefined);
+  assert.deepEqual(session.log[1].frames, []);
+  assert.equal(session.log[1].heap[0].bytes, undefined);
+
+  const noStops = liveNativeSession('', 'main.c', [], end);
+  assert.equal(noStops.log.length, 1);
+  assert.equal(noStops.log[0].status, 'terminated');
+  assert.equal(noStops.log[0].stdout, 'last\n');
+  assert.deepEqual(noStops.log[0].heap.map((block) => [block.size, block.freed]), [[8, false]]);
+});
