@@ -123,11 +123,13 @@ See bugs such as memory leaks, and fix them inside the game.
 |---|---|---|
 | Interpreter | Parses a subset of C and runs one statement at a time. Produces an immutable state per step (call stack, variables, heap) | `src/interp/` |
 | Bridge | Vite dev server plugin. Compiles with `clang -g -O0`, runs line by line under `lldb-dap` and records frames, variables, `malloc`/`free` and output. Also opens live LLDB sessions | `server/bridge/` |
+| Browser demo | Simulated execution and in-memory workspace, without the native bridge or local file access | `src/demo/` |
 | Shared state | Holds the source, run history, selected step, breakpoints and output. Does rewind and resume. The game attaches here. Turns bridge recordings into the same session format (`native/`) | `src/state/` |
 | Panels | Editor (CodeMirror 6), toolbar, inspector (notebook), timeline, console, terminal (xterm), help | `src/panels/` |
 | Game | 3D manor with rooms, inhabitant and recorded-state inspector | `src/game/` |
 | Examples | C example files | `examples/` |
 | Assets | 3D models, motions and audio | `public/assets/manor-3d/` |
+| Asset sources | Original sound recipes and archived 2D art sources | `media/haunted-manor/` |
 
 ### Two kinds of game action
 

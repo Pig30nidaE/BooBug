@@ -4,6 +4,7 @@ node_modules/
 dist/
 dist-demo/
 release/
+/tmp/
 coverage/
 .env
 .env.*
@@ -11,6 +12,10 @@ coverage/
 
 # Local native debug symbols
 *.dSYM/
+
+# Python asset-generation caches
+__pycache__/
+*.pyc
 
 # Local assistant notes
 Claude outputs/

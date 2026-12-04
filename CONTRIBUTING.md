@@ -16,10 +16,12 @@ README.ko.md의 협업 규칙을 따른다. 규칙은 README.ko.md `## 협업 �
 | 화면 틀 (상단 바, 아이콘 바, 크기 조절) | `src/shell/` |
 | 브라우저 디스크 접근, 브리지 클라이언트 | `src/platform/` |
 | clang + lldb-dap 브리지 (개발 서버) | `server/bridge/` |
+| 브라우저 데모(시뮬레이션 전용 어댑터) | `src/demo/`, `vite.demo.config.ts` |
 | 브리지 결과를 세션으로 | `src/state/native/` |
 | 화면 조립 | `src/app.tsx`, `src/main.tsx` |
 | C 예제 | `examples/` |
-| 스프라이트 | `public/assets/` |
+| 3D 모델, 애니메이션, 음원 | `public/assets/manor-3d/` |
+| 에셋 제작 원본 | `media/haunted-manor/` |
 | 테스트 | `src/**/*.test.ts`, `server/**/*.test.ts` |
 | 계약 | `src/state/`, `src/interp/types.ts` |
 

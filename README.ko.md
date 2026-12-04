@@ -73,11 +73,13 @@ flowchart LR
 |---|---|---|
 | 해석기 | C 일부를 파싱하고 한 문장씩 실행한다. 단계마다 바뀌지 않는 상태(호출 스택, 변수, 힙)를 만든다 | `src/interp/` |
 | 브리지 | Vite 개발 서버 플러그인. `clang -g -O0`으로 컴파일하고 `lldb-dap`으로 한 줄씩 실행해 프레임, 변수, `malloc`/`free`, 출력을 기록한다. live LLDB 세션도 연다 | `server/bridge/` |
+| 브라우저 데모 | 실제 브리지·로컬 파일 접근 없는 실행 기록 및 메모리 작업 공간 | `src/demo/` |
 | 공통 상태 | 소스, 실행 기록, 선택한 단계, 브레이크포인트, 출력을 한 곳에 둔다. 되감기와 이어서 실행을 한다. 게임이 붙는 연결 지점이다. 브리지 기록을 같은 세션 형식으로 바꾼다(`native/`) | `src/state/` |
 | 패널 | 에디터(CodeMirror 6), 툴바, 인스펙터(수첩), 타임라인, 콘솔, 터미널(xterm), 도움말 | `src/panels/` |
 | 게임 | 3D 저택. 방, 주민, 기록된 상태 조사를 그린다 | `src/game/` |
 | 예제 | C 예제 파일 | `examples/` |
 | 에셋 | 3D 모델, 동작, 음원 | `public/assets/manor-3d/` |
+| 에셋 제작 원본 | 음원 생성 원본, 보존된 2D 아트 제작 자료 | `media/haunted-manor/` |
 
 ### 게임 행동 두 가지
 
@@ -325,11 +327,13 @@ pnpm dev                          # http://127.0.0.1:5173/
 지금 구조다. workspace-tools 작업 1에서 나눴다. (변경)
 
 ```
-package.json, pnpm-lock.yaml, tsconfig.json, vite.config.ts, index.html
+package.json, pnpm-lock.yaml, tsconfig.json, vite.config.ts, vite.demo.config.ts, index.html
 examples/        c/(내장 C 예제), native/(clang + LLDB 예제), interp/(해석기 예제와 기대 결과)
 public/assets/   manor-3d/(3D 모델, 동작, 음원 audio/)
+media/           음원 생성 원본과 이전 2D 아트 제작 자료
 scripts/         예제 회귀, e2e, 저택 브라우저 확인·녹화, 에셋 준비
 server/bridge/   clang + lldb-dap 브리지 (Vite 개발 서버 플러그인, Node)
+.github/workflows/  정적 데모 배포
 src/
   interp/        해석기: parser.ts, interpreter.ts, types.ts (순수 TS)
   state/         공통 상태: 소스, 실행 기록, 선택, 브레이크포인트, 출력. 되감기·이어서 실행. 게임 연결 지점
@@ -337,6 +341,8 @@ src/
   game/          Three.js 3D 저택: 세계, 방 배치, 흐름 방, 코드 패치 (변경)
   shell/         상단 바, 왼쪽 아이콘 바, 크기 조절
   platform/      브라우저 디스크 접근, 브리지 클라이언트
+  demo/          브라우저 데모의 실행 기록 및 메모리 작업 공간
+  test-support/  테스트 도우미
   main.tsx, app.tsx   화면 조립
 ```
 
