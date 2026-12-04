@@ -1,5 +1,7 @@
 # Tasks
 
+> 2026-12-04 (#46): the first-person camera and enclosed interior shell from task 1 were replaced by the bird's-eye camera and room fog. The other tasks still describe current behavior.
+
 - [x] Implement the first-person debug camera, enclosed rooms, manual exploration and wardrobe handoff.
 - [x] Use original 3D materials, lighting and shadows in edit, debug and wardrobe views.
 - [x] Synchronize displayed snapshots, source locations and observed values across travel, history and skipped steps.

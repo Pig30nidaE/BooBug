@@ -41,7 +41,7 @@ flowchart LR
 | 버그 | 게임에서 보이는 모습 | 고치는 법 | 상태 |
 |---|---|---|---|
 | 메모리 누수 | 끝났는데 방에 남은 무덤 위의 유령 | `free(p);` 주문서 | 보이기는 됨. 주문서는 예정 |
-| NULL·해제 후 사용 | 함정 | 고칠 줄 보여 주기 | 예정 (interpreter-pointers) |
+| NULL·잘못된 메모리 접근 | 안내자 아래 구덩이 | **Rewind before fault**, **Open failing line** | NULL 접근은 됨(`manor-hazards`). 해제 후 사용·이중 free 감지는 예정 |
 | 좀비 프로세스 | 끝났는데 방에 남은 주민 | `waitpid` 주문서 | 범위 밖 (`fork` 필요) |
 | 교착 상태 | 서로 기다리며 멈춘 주민 | 잠금 순서 바꾸기 | 범위 밖 (스레드 필요) |
 
@@ -52,7 +52,7 @@ flowchart LR
 | 해석기 | C 일부를 파싱하고 한 문장씩 실행한다. 단계마다 바뀌지 않는 상태(호출 스택, 변수, 힙)를 만든다 | `src/interp/` |
 | 브리지 | Vite 개발 서버 플러그인. `clang -g -O0`으로 컴파일하고 `lldb-dap`으로 한 줄씩 실행해 프레임, 변수, `malloc`/`free`, 출력을 기록한다. live LLDB 세션도 연다 | `server/bridge/` |
 | 공통 상태 | 소스, 실행 기록, 선택한 단계, 브레이크포인트, 출력을 한 곳에 둔다. 되감기와 이어서 실행을 한다. 게임이 붙는 연결 지점이다. 브리지 기록을 같은 세션 형식으로 바꾼다(`native/`) | `src/state/` |
-| 패널 | 에디터(CodeMirror 6), 툴바, 인스펙터(수첩), 타임라인, 콘솔, 터미널(xterm), 도움말(예정) | `src/panels/` |
+| 패널 | 에디터(CodeMirror 6), 툴바, 인스펙터(수첩), 타임라인, 콘솔, 터미널(xterm), 도움말 | `src/panels/` |
 | 게임 | 3D 저택. 방, 주민, 무덤, 유령을 그린다 | `src/game/` |
 | 예제 | C 예제 파일 | `examples/` |
 | 에셋 | 3D 모델, 동작, 음원 | `public/assets/manor-3d/` |
@@ -121,17 +121,22 @@ C는 clang이 컴파일하는 그대로 돈다(2026-11-29부터 해석기로 C�
 
 제한: 호출은 대입·`return`의 오른쪽 전체로만, 한 줄에 문장 하나, 모든 함수는 `return`으로 끝남, 최대 10,000단계, 호출 깊이 100.
 
-예정 (interpreter-pointers): `int*` 포인터, `NULL`, `*p`, `p[i]`, `int a[N]`, 초기값 없는 선언, `++`/`--`, `printf`(`%d`, 문자열 리터럴), 오류 감지(NULL 접근, 범위 밖 접근, 해제 후 사용, 이중 free). 그 뒤에 `scanf`, `for`, `&&`/`||`, `!`, 단항 `-`.
+해석기 범위는 넓히지 않는다(2026-11-29). 포인터, 배열, `printf`, 오류 감지는 clang + LLDB 실행에서 다룬다. `interpreter-pointers` spec은 만들지 않는다.
 
 범위 밖: `char` 문자열, 구조체, 전역 변수, 스레드, `fork`, 여러 파일과 헤더.
 
 ## 작업 범위
 
+열린 작업만 적는다. 전체 목록과 상태는 `.kiro/steering/product.md`에 있다.
+
 | spec | 작업 | 상태 |
 |---|---|---|
 | `codemirror-spike` | Phaser + CodeMirror + TS 해석기 비교 시제품 | 끝남 (`feat/codemirror-spike`, 비교 기록) |
-| `workspace-tools` | 패널, 파일, 에디터, 실행 툴바, 콘솔, 수첩, 타임라인, 단축키, 도움말 | 다음 |
-| `interpreter-pointers` | 포인터, 배열, `printf`, 오류 감지 | 다음 |
+| `workspace-tools` | 패널, 파일, 에디터, 실행 툴바, 콘솔, 수첩, 타임라인, 단축키, 도움말 | 1–10, 12, 13 끝남. 11(겹친 이벤트 점 쌓기), 14 체크포인트 남음 |
+| `native-bridge` | clang + lldb-dap 기록 실행, live LLDB | 1, 2 끝남. 3 신뢰 경계 보강, 4 세션 변환 테스트, 5 live 제어를 `state/`로 옮기기 남음 |
+| `manor-function-create` | 핫바 8 새 함수, 5 호출 검색, 9 include, return 값 고치기 | #47, #48로 main에 들어감. 5.3 디버그 중 Apply 브라우저 확인 남음 |
+| `manor-integration` | 배열 다리, 포인터 밧줄 | 9번 남음 |
+| `interpreter-pointers` | 해석기 확장 | 하지 않음 (2026-11-29) |
 
 ## 시작하기
 
@@ -260,16 +265,21 @@ pnpm dev                          # http://127.0.0.1:5173/
 
 ### 예정 (workspace-tools)
 
-예제 목록과 새 파일, 자동 저장, 브레이크포인트와 Continue·Step in·Step out, 단축키(F5, F10, F11, Shift+F11), 콘솔, 변수 값 줄 끝 표시, 실행된 줄과 안 된 줄 구분, 지원 범위 도움말, 좁은 창(600px)에서도 에디터와 맵이 함께 보이는 배치.
+같은 자리의 타임라인 이벤트 점을 세로로 쌓기(작업 11). 변수 호버, 패치 미리보기, 관찰 목록 같은 있으면 좋은 기능(작업 15)은 사람이 시작을 정한 뒤 만든다.
 
 ## 문서
 
 - `.kiro/specs/codemirror-spike/` (`feat/codemirror-spike` 브랜치) — 비교 실험 spec과 결과(`results.md`)
-- `.kiro/specs/workspace-tools/`, `.kiro/specs/interpreter-pointers/` — 다음 spec (예정)
+- `.kiro/specs/workspace-tools/` — 패널, 파일, 에디터, 실행 툴바, 콘솔, 수첩, 타임라인, 도움말
 - `.kiro/specs/project-folder-lock/` — 작업 공간을 프로젝트 폴더 하나로 고정
 - `.kiro/specs/native-bridge/` — clang + LLDB 브리지 요구사항, 설계, 작업
-- `.kiro/specs/manor-flow/` — 방 안을 코드 흐름(갈림길, 반복 복도)으로 짜는 순수 모듈. 저택 연결은 다음 작업
+- `.kiro/specs/terminal/` — xterm 터미널, 셸과 프로그램 입출력
+- `.kiro/specs/inspector-value-edit/` — 인스펙터에서 live LLDB 값과 메모리 고치기
+- `.kiro/specs/manor-flow/` — 방 안을 코드 흐름(갈림길, 반복 복도)으로 짜는 모듈과 저택 연결
+- `.kiro/specs/manor-edit-flow/`, `manor-function-create/`, `manor-coding-loop/` — 저택에서 코드 고치기, 새 함수·호출·include, flow 모드
 - `.kiro/specs/manor-3d/`, `manor-integration/`, `manor-playability/`, `manor-execution/`, `manor-hazards/`, `manor-readability/` — 현재 저택 구현과 검증 기록
+- `.kiro/specs/manor-character/`, `manor-customization/` — 캐릭터와 옷장
+- `.kiro/specs/first-person-debug/` — 디버깅 시점과 실행 표시. 1인칭 시점은 #46(2026-12-04)에서 조감도로 바꿨다
 - 삭제한 데스크톱 설계와 아틀라스는 Git 이력에서 확인한다. 현재 구현의 근거로 쓰지 않는다
 - `CONTRIBUTING.md` — 부품별 폴더, 담당, 로컬 환경. 규칙은 README의 협업 규칙을 따른다
 - `.kiro/steering/` — Kiro가 읽는 안내. 늘: 제품, 기술, 구조, 결정, 팀 규칙
@@ -288,8 +298,9 @@ pnpm dev                          # http://127.0.0.1:5173/
 
 ```
 package.json, pnpm-lock.yaml, tsconfig.json, vite.config.ts, index.html
-examples/        interp/(해석기로 도는 예제와 기대 결과)
+examples/        c/(내장 C 예제), native/(clang + LLDB 예제), interp/(해석기 예제와 기대 결과)
 public/assets/   manor-3d/(3D 모델, 동작, 음원 audio/)
+scripts/         예제 회귀, e2e, 저택 브라우저 확인·녹화, 에셋 준비
 server/bridge/   clang + lldb-dap 브리지 (Vite 개발 서버 플러그인, Node)
 src/
   interp/        해석기: parser.ts, interpreter.ts, types.ts (순수 TS)

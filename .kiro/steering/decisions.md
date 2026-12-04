@@ -29,8 +29,9 @@ Phaser 4 + CodeMirror 6 + React + Vite + TypeScript 해석기로 만들고, pnpm
 - (2026-11-29) workspace-tools는 작업 1–10, 12, 13이 main(PR #11, #12)과 `feat/live-lldb-and-tools`에 들어갔다. 남은 것은 11(겹친 점 쌓기), 14 체크포인트, 선택 속성 테스트다. `interpreter-pointers` spec은 아직 만들지 않았다.
 - (2026-11-29) 게임은 Phaser 2.5D 호출 맵에 더해 Three.js 3D 저택(`src/game/manor-*`)이 들어갔다. spec은 `manor-3d`, `manor-integration`이다.
 - (2026-12-02) 2.5D 호출 맵, 에셋 갤러리, 2D 아틀라스와 쓰지 않는 음원, `phaser` 의존성을 지웠다. 게임은 3D 저택만 쓴다. 음원 11개는 `public/assets/manor-3d/audio/`로 옮겼다.
+- (2026-12-04) 디버깅 시점을 1인칭에서 조감도로 바꿨다(#46). `manor-first-person.ts`, `manor-interior.ts`를 지웠고, 닫힌 빈 방은 안개로 가린다. 실행 세션은 에디터 탭과 따로 산다(#49): 탭을 바꾸거나 모두 닫아도 live LLDB, flow, 브레이크포인트, 콘솔이 유지된다. 저택 새 함수·호출 검색·return 값(#47)과 include(#48)가 main에 들어갔다.
 - (2026-11-29) clang + lldb-dap 브리지가 들어갔다(PR #11에서 main에 머지, `feat/live-lldb-and-tools`에서 live LLDB로 넓힘). 2026-11-29에 쓰기로 정했다. spec은 `native-bridge`다.
-- 옛 코드(`workbench/`, `desktop/`, 옛 `src/`, `native/`, 옛 `scripts/`, `art/`, `contracts/`, npm 설정)는 2026-11-24에 지웠다. Monaco도 함께 없어졌다. 지금 `scripts/`에는 `examples-regression.ts`, `e2e.sh`, `prepare-manor-assets.py`가 있다.
+- 옛 코드(`workbench/`, `desktop/`, 옛 `src/`, `native/`, 옛 `scripts/`, `art/`, `contracts/`, npm 설정)는 2026-11-24에 지웠다. Monaco도 함께 없어졌다. 지금 `scripts/`에는 `examples-regression.ts`, `e2e.sh`, `prepare-manor-assets.py`와 저택 브라우저 확인·녹화 스크립트(`verify-manor-*.mjs`, `record-manor-*.mjs`, `manor-browser-tools.mjs`)가 있다.
 
 ## 바뀐 결정
 
@@ -68,7 +69,7 @@ Phaser 4 + CodeMirror 6 + React + Vite + TypeScript 해석기로 만들고, pnpm
 | 저택에서 코드 고치기(핫바 넣기, Space 지우기)의 확정 단계 | 지금은 미리보기 없이 바로 에디터 텍스트를 바꾼다. 핵심 원칙 2(패치는 미리보기 → 확정)와 맞출지 정해야 한다 (`manor-flow` 10.6) |
 | 런타임 행동(free, kill, reap, close)을 해석기 상태에 적용하는 방법 | 미정 |
 | 좀비 프로세스·교착 상태 예제에 필요한 `fork`, 스레드 | 범위 밖. 나중에 정함 |
-| Kiro 훅 | `post-task-verify`, `examples-regression`, `biome-on-save`(새 구조 `src`·`scripts`, `.tsx` 포함으로 수정함), `kiro-usage-log`, `ui-english-check`를 `.kiro/hooks/`에 만들었다. 프롬프트 훅 둘은 실제 발동을 아직 확인하지 못했다 |
+| Kiro 훅 | `guard-main`, `post-task-verify`, `examples-regression`, `biome-on-save`(새 구조 `src`·`scripts`, `.tsx` 포함으로 수정함), `kiro-usage-log`, `ui-english-check`를 `.kiro/hooks/`에 만들었다. 프롬프트 훅 둘은 실제 발동을 아직 확인하지 못했다 |
 | 예제 회귀의 출력 비교 | 해석기에 `printf`가 없어 종료 값·상태·누수 개수·오류·단계 수만 비교한다. `interpreter-pointers`에서 출력 필드를 더함 |
 | `biome.json` 작성 | 준비 중 |
 | 에셋 다시 만들기 | 음원은 `media/haunted-manor/soundkit.py`(`draw.py`)가 만든 것이다. 2D 아틀라스는 더 쓰지 않는다. 다시 만든 음원은 `public/assets/manor-3d/audio/`에 둔다. `scripts/prepare-manor-assets.py`가 선택한 3D 모델을 가져온다. 제작 원본과 라이선스를 유지한다 |

@@ -1,5 +1,7 @@
 # First-person debugging
 
+> 2026-12-04 (#46): eye-level debugging was replaced by the orbit (bird's-eye) camera in every mode. `manor-first-person.ts` and `manor-interior.ts` were removed; closed empty rooms are hidden by fog instead of an interior shell. Requirements about the call path, Trace details, Focus execution, Skip animation, colors and reduced motion still apply. Requirements that name the eye-level view or enclosed interiors no longer do.
+
 - Debug play and exploration use an eye-level view. Editing retains the orbit camera; the wardrobe retains original 3D rendering and pauses execution.
 - Render the manor and characters with original 3D materials, lighting, shadows and occlusion in every view. Source, labels, controls and recorded values remain readable text.
 - During trace playback, recorded adjacent calls and returns travel through doorways. Manual steps, history selection and skipped observations restore state immediately without invented intermediate travel. Local writes frame observed changed values, including values and heap blocks outside the previously displayed slots.

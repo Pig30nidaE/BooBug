@@ -17,7 +17,11 @@ A game that moves through code. First language: **C**.
 |---|---|---|
 | Editor → Run | Edit code, then **Resume with edits** | The history up to the first changed statement is kept and the new code continues from there. If it cannot continue, it restarts from the beginning |
 | Run → Game | **Step**, **Run to end**, timeline | The editor (next-line highlight), inspector, timeline and map (inhabitant, graves, ghosts) all read the same run history |
-| Game → Editor | In the manor, aim at a statement and insert with hotbar 1–6 (`if` with `else if`/`else`; `if` and `while` can wrap the next N statements) or delete with Delete / Backspace; Ctrl/Cmd+Z undoes | The editor text changes at once. Preview then confirm is planned |
+| Game → Editor | In the manor, aim at a statement and insert with hotbar 1–7 (`if` with `else if`/`else`; 7 is a bare `{ }` block). For a block, pick the statements to wrap with W/S or ↑/↓ and press Enter; Esc cancels (zero statements gives an empty block). X deletes (a whole block for a block), Shift+X removes only the `if`/`while`/`for`/`do`/`{ }` and keeps the body. Ctrl/Cmd+Z undoes | The editor text changes at once. Preview then confirm is planned |
+| Game → Editor | In edit mode, E on a `return` line (including `return f(x);`) | A form edits only the return value without leaving the room or entering the call. A void function takes no value; others need one |
+| Game → Editor | In hotbar 5 (**Portal**), type part of a name in the function field to search project functions; pick with ↑/↓ and Enter or a click | The signature and file show, and the argument field fills with parameter names. Enter again inserts the call |
+| Game → Editor | Hotbar 9 (**Include**) lists the file's `#include` lines (× removes one) and searches system headers on clang's include path and project headers; an unlisted `.h` can be added as typed | Headers missing for calls in use show first as suggested; included headers are not added twice. The line goes after the last `#include` of the same kind. Without the bridge only built-in standard headers are searched |
+| Game → Editor | Hotbar 8 (**Function**) opens a form for return type, name, parameters, file and position (before or after a function, end of file); **Create**. Prototype also adds a declaration above the first function | The function is added to that file and the explorer walks to its new room. During debugging the room appears after Apply |
 | Game → Run | An in-map action that changes only the current state | Planned |
 
 ```mermaid
@@ -87,7 +91,7 @@ See bugs such as memory leaks, and fix them inside the game.
 | Bug | How it looks | How to fix | Status |
 |---|---|---|---|
 | Memory leak | A ghost over a grave left in a room at exit | A `free(p);` scroll | Visible now. Scroll planned |
-| NULL or use after free | A trap | Show the line to fix | Planned (interpreter-pointers) |
+| NULL or invalid memory access | A pit under the execution guide | **Rewind before fault**, **Open failing line** | NULL access works (`manor-hazards`). Use-after-free and double-free detection planned |
 | Zombie process | An inhabitant left in a room after finishing | A `waitpid` scroll | Out of scope (needs `fork`) |
 | Deadlock | Inhabitants frozen waiting for each other | Reorder the locks | Out of scope (needs threads) |
 
@@ -98,10 +102,10 @@ See bugs such as memory leaks, and fix them inside the game.
 | Interpreter | Parses a subset of C and runs one statement at a time. Produces an immutable state per step (call stack, variables, heap) | `src/interp/` |
 | Bridge | Vite dev server plugin. Compiles with `clang -g -O0`, runs line by line under `lldb-dap` and records frames, variables, `malloc`/`free` and output. Also opens live LLDB sessions | `server/bridge/` |
 | Shared state | Holds the source, run history, selected step, breakpoints and output. Does rewind and resume. The game attaches here. Turns bridge recordings into the same session format (`native/`) | `src/state/` |
-| Panels | Editor (CodeMirror 6), toolbar, inspector (notebook), timeline, console (planned), help (planned) | `src/panels/` |
+| Panels | Editor (CodeMirror 6), toolbar, inspector (notebook), timeline, console, terminal (xterm), help | `src/panels/` |
 | Game | 3D manor with rooms, inhabitant, graves and ghosts | `src/game/` |
 | Examples | C example files | `examples/` |
-| Sprites | Manor atlas, audio and 3D models | `public/assets/` |
+| Assets | 3D models, motions and audio | `public/assets/manor-3d/` |
 
 ### Two kinds of game action
 
@@ -164,7 +168,7 @@ C runs as clang compiles it (since 2026-11-29 the interpreter no longer runs C).
 
 Limits: a call must be the whole right-hand side of an assignment or `return`, one statement per line, every function ends with `return`, at most 10,000 steps, call depth 100.
 
-Planned (interpreter-pointers): `int*` pointers, `NULL`, `*p`, `p[i]`, `int a[N]`, declarations without initializer, `++`/`--`, `printf` (`%d`, string literals), error detection (NULL access, out-of-bounds, use after free, double free). Then `scanf`, `for`, `&&`/`||`, `!`, unary `-`.
+The interpreter scope will not grow (2026-11-29). Pointers, arrays, `printf` and error detection are handled by the clang + LLDB run. There is no `interpreter-pointers` spec.
 
 Out of scope: `char` strings, structs, globals, threads, `fork`, multiple files and headers.
 
@@ -236,7 +240,7 @@ The workspace has one project folder.
 - The left icon bar shows or hides the code panel, inspector and timeline.
 - Focus an editor tab and use Left/Right to switch tabs, or Home/End to select the first/last tab.
 
-Planned (workspace-tools): example list and new file, autosave, breakpoints with Continue, Step in and Step out, shortcuts (F5, F10, F11, Shift+F11), console, variable values at line ends, executed and not-yet-executed lines, a help screen for the supported C, and a layout that keeps the editor and map visible down to 600px wide.
+Planned (workspace-tools): stacking overlapping timeline event markers (task 11). Nice-to-have features such as variable hover, patch preview and a watch list (task 15) wait for a human go-ahead.
 
 ## License
 
