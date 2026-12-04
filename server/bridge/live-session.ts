@@ -80,6 +80,8 @@ interface ActiveSession {
   heapOffset: number;
   exitCode: number | null;
   ended: NativeEnd | null;
+  readonly termination: Promise<void>;
+  signalTermination(): void;
   lastFrames: DapFrame[];
   // Live heap blocks (address -> size), kept from the alloc/free events of readHeap.
   readonly liveMemory: Map<string, number>;
@@ -199,7 +201,11 @@ export class LiveLldbManager {
     let cur = stop;
     for (let guard = 0; guard < 16; guard += 1) {
       if (cur.event !== 'stopped') {
-        const end: NativeEnd = { status: 'terminated', exitCode: s.exitCode, message: null, line: null };
+        if (cur.event === 'exited') await s.termination;
+        const heap = await this.readHeap(s);
+        const output = s.output.slice(s.printed);
+        s.printed = s.output.length;
+        const end: NativeEnd = { status: 'terminated', exitCode: s.exitCode, message: null, line: null, heap, output };
         s.ended = end;
         return { step: null, end };
       }
@@ -267,6 +273,8 @@ export class LiveLldbManager {
 
     const dap = new DapClient(lldbDap);
     const id = `live-${++this.counter}`;
+    let signalTermination!: () => void;
+    const termination = new Promise<void>((resolve) => { signalTermination = resolve; });
     const session: ActiveSession = {
       id,
       dap,
@@ -279,6 +287,8 @@ export class LiveLldbManager {
       heapOffset: 0,
       exitCode: null,
       ended: null,
+      termination,
+      signalTermination,
       lastFrames: [],
       liveMemory: new Map(),
       varSlots: [],
@@ -295,6 +305,7 @@ export class LiveLldbManager {
         session.exitCode = Number(body.exitCode);
         if (this.current === session) this.program.exit(session.exitCode);
       }
+      if (name === 'terminated') session.signalTermination();
     });
     this.current = session;
     this.touch();

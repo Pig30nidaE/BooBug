@@ -69,6 +69,9 @@ export interface NativeEnd {
   // Why it stopped with an error (crash description, step limit).
   readonly message: string | null;
   readonly line: number | null;
+  // Events and output produced after the final observed stop, without another source step.
+  readonly heap?: readonly NativeHeapEvent[];
+  readonly output?: string;
 }
 
 export type NativeRunResult =

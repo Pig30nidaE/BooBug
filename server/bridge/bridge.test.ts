@@ -4,7 +4,7 @@ import type { IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { nativeSession } from '../../src/state/native/to-session.ts';
+import { appendLiveSteps, liveNativeSession, nativeSession } from '../../src/state/native/to-session.ts';
 import { DapClient } from './dap.ts';
 import { isTrustedRequest } from './plugin.ts';
 import { LiveLldbManager } from './live-session.ts';
@@ -239,6 +239,60 @@ test('LiveLldbManager supports targetStep re-entry, expr mutation, and thread ju
     }
   } finally {
     await mgr.stop();
+  }
+});
+
+test('live termination retains pending heap events and output without inventing a stop', { timeout: 120_000 }, async (t) => {
+  const have = await tools();
+  if (have.clang === null || have.lldbDap === null) {
+    t.skip('clang or lldb-dap is not installed');
+    return;
+  }
+  for (const scenario of [
+    { free: true, targetStep: 1 },
+    { free: true, targetStep: 0 },
+    { free: false, targetStep: 0 },
+    { free: true, targetStep: 100 },
+  ]) {
+    const source = [
+      '#include <stdlib.h>',
+      '#include <stdio.h>',
+      'int main(void) {',
+      '  int *block = malloc(sizeof(int));',
+      '  puts("before");',
+      scenario.free ? '  free(block);' : '  (void)block;',
+      '  puts("after");',
+      '  return 0;',
+      '}',
+      '',
+    ].join('\n');
+    const mgr = new LiveLldbManager();
+    try {
+      const started = await mgr.start({
+        request: { main: { path: 'main.c', text: source }, files: [], stdin: '' },
+        targetStep: scenario.targetStep,
+      });
+      assert.ok(started.ok, JSON.stringify(started));
+      let session = liveNativeSession(source, 'main.c', started.steps, started.end);
+      if (started.end === null) {
+        const previous = session.log.at(-1);
+        const done = await mgr.command(started.sessionId, { kind: 'step', mode: 'continue' });
+        assert.ok(done.ok, JSON.stringify(done));
+        assert.equal(done.end?.status, 'terminated');
+        assert.equal(done.end?.exitCode, 0);
+        assert.deepEqual(done.steps, []);
+        session = appendLiveSteps(session, 'main.c', done.steps, done.end);
+        assert.deepEqual(session.log.at(-2), previous);
+      }
+      const end = session.log.at(-1);
+      assert.equal(end?.status, 'terminated');
+      assert.deepEqual(end?.frames, []);
+      assert.equal(end?.stdout, 'before\nafter\n');
+      assert.deepEqual(end?.heap.map((block) => [block.size, block.freed]), [[4, scenario.free]]);
+      assert.equal(end?.returnValue, 0);
+    } finally {
+      await mgr.stop();
+    }
   }
 });
 

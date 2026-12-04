@@ -4,7 +4,7 @@
 import type { Frame, FunctionDef, HeapBlock, ObservedValue, Program, Snapshot } from '../../interp/types.ts';
 import { blankBlockComments } from '../directives.ts';
 import type { Session } from '../session.ts';
-import type { NativeEnd, NativeFrame, NativeRunResult, NativeStep, NativeValue } from './protocol.ts';
+import type { NativeEnd, NativeFrame, NativeHeapEvent, NativeRunResult, NativeStep, NativeValue } from './protocol.ts';
 
 type OkResult = Extract<NativeRunResult, { ok: true }>;
 
@@ -48,8 +48,8 @@ interface HeapState {
   nextId: number;
 }
 
-function applyHeap(heap: HeapState, step: NativeStep, fn: string, file?: string): void {
-  for (const e of step.heap) {
+function applyHeap(heap: HeapState, events: readonly NativeHeapEvent[], fn: string, file?: string): void {
+  for (const e of events) {
     if (e.kind === 'alloc') {
       const id = heap.nextId;
       heap.nextId += 1;
@@ -116,7 +116,7 @@ interface Builder {
 
 function stepSnapshot(b: Builder, step: NativeStep, index: number, before: readonly Frame[], mainPath: string): Snapshot {
   const top = step.frames[step.frames.length - 1];
-  applyHeap(b.heap, step, top?.fn ?? 'main', top?.file);
+  applyHeap(b.heap, step.heap, top?.fn ?? 'main', top?.file);
   b.heap.blocks = b.heap.blocks.map(block => {
     const bytes = block.address ? step.memory?.[block.address] : undefined;
     return { ...block, bytes: !block.freed ? bytes?.bytes : undefined,
@@ -147,6 +147,12 @@ function stepSnapshot(b: Builder, step: NativeStep, index: number, before: reado
 }
 
 function endSnapshot(b: Builder, end: NativeEnd, index: number, last: Snapshot | undefined): Snapshot {
+  if (end.heap !== undefined) {
+    applyHeap(b.heap, end.heap, 'unknown');
+    // The process ran without observation; earlier captured bytes may no longer be valid.
+    b.heap.blocks = b.heap.blocks.map((block) => ({ ...block, bytes: undefined, bytesTruncated: undefined }));
+  }
+  b.stdout += (end.output ?? '').replace(/\r\n/g, '\n');
   return {
     step: index,
     status: end.status,
