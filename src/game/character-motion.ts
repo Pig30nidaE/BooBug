@@ -8,14 +8,13 @@ export type CharacterMotionName = 'idle' | 'walk' | 'run' | 'resident' | 'reside
 
 const CLIP_NAMES: Record<CharacterMotionName, string> = {
   idle: 'Idle_Loop', walk: 'Walk_Loop', run: 'Jog_Fwd_Loop',
-  resident: 'Idle_Lantern_Loop', residentWalk: 'Walk_Carry_Loop',
+  resident: 'Idle_Loop', residentWalk: 'Walk_Loop',
   interact: 'Interact', inscribe: 'Spell_Simple_Shoot', gather: 'PickUp_Table',
   dispel: 'Spell_Simple_Exit', signal: 'Idle_Rail_Call', flinch: 'Hit_Chest',
   openChest: 'Chest_Open', knockback: 'Hit_Knockback', toss: 'OverhandThrow',
   affirm: 'Yes', refuse: 'Idle_No_Loop', wait: 'Idle_FoldArms_Loop',
 };
 const FADE_SECONDS = 0.14;
-const CLIP_REPLACEMENT_SECONDS = 0.18;
 const WALK_BLEND_START = 1.55;
 const RUN_BLEND_END = 3.55;
 const MIN_MOVEMENT = 0.035;
@@ -41,17 +40,11 @@ export class CharacterMotion {
   private readonly clips: Map<string, AnimationClip>;
   private readonly resident: boolean;
   private readonly actions = new Map<string, AnimationAction>();
-  private idle: AnimationAction;
-  private walk: AnimationAction;
+  private readonly idle: AnimationAction;
+  private readonly walk: AnimationAction;
   private readonly run: AnimationAction;
-  private walkStride: number;
-  private walkContact: number;
+  private readonly walkStride: number;
   private readonly runStride: number;
-  private previousIdle: AnimationAction | null = null;
-  private previousWalk: AnimationAction | null = null;
-  private previousWalkStride = 0;
-  private clipTransition = 1;
-  private knownClipCount: number;
   private requested: CharacterMotionName;
   private shot: AnimationAction | null = null;
   private shotName: CharacterMotionName | null = null;
@@ -72,13 +65,11 @@ export class CharacterMotion {
     this.clips = clips;
     this.resident = resident;
     this.mixer = new AnimationMixer(rig);
-    this.idle = this.loop(resident ? 'resident' : 'idle', 'idle');
-    this.walk = this.loop(resident ? 'residentWalk' : 'walk', 'walk');
-    this.run = this.loop('run', 'run');
-    this.walkStride = this.walk.getClip().duration * this.walkSpeed();
-    this.walkContact = GAITS.walk.contacts[0];
+    this.idle = this.loop('idle');
+    this.walk = this.loop('walk');
+    this.run = this.loop('run');
+    this.walkStride = this.walk.getClip().duration * GAITS.walk.clipSpeed;
     this.runStride = this.run.getClip().duration * GAITS.run.clipSpeed;
-    this.knownClipCount = clips.size;
     this.requested = resident ? 'resident' : 'idle';
     this.label = this.requested;
     this.idle.setEffectiveWeight(1);
@@ -92,7 +83,6 @@ export class CharacterMotion {
   /** Discard presentation history when seeking, restarting, or leaving the character preview. */
   resetPose(): void {
     if (this.disposed) return;
-    this.refreshResidentClips();
     for (const action of this.actions.values()) {
       action.reset().setEffectiveTimeScale(0).setEffectiveWeight(0);
     }
@@ -103,9 +93,6 @@ export class CharacterMotion {
     this.shotWeight = 0;
     this.outgoing = null;
     this.outgoingWeight = 0;
-    this.previousIdle = null;
-    this.previousWalk = null;
-    this.clipTransition = 1;
     this.phase = 0;
     this.movingWeight = 0;
     this.runWeight = 0;
@@ -141,7 +128,6 @@ export class CharacterMotion {
   /** Returns one contact at most per frame. A stopped or paused actor never emits contacts. */
   animate(dt: number, measuredSpeed: number, reducedMotion = false): boolean {
     if (this.disposed || !Number.isFinite(dt) || dt <= 0) return false;
-    this.refreshResidentClips();
     const speed = Number.isFinite(measuredSpeed) ? Math.max(0, measuredSpeed) : 0;
     const response = reducedMotion ? 1 : 1 - Math.exp(-dt / 0.085);
     const targetMove = speed > MIN_MOVEMENT ? smooth(speed / 0.22) : 0;
@@ -149,43 +135,25 @@ export class CharacterMotion {
     this.movingWeight += (targetMove - this.movingWeight) * response;
     this.runWeight += (targetRun - this.runWeight) * response;
 
-    this.clipTransition = Math.min(1, this.clipTransition + dt / CLIP_REPLACEMENT_SECONDS);
-    const replacement = smooth(this.clipTransition);
-    const walkStride = this.previousWalk ? this.previousWalkStride +
-      (this.walkStride - this.previousWalkStride) * replacement : this.walkStride;
-    const stride = walkStride + (this.runStride - walkStride) * this.runWeight;
+    const stride = this.walkStride + (this.runStride - this.walkStride) * this.runWeight;
     const advance = speed > MIN_MOVEMENT ? speed * dt / stride : 0;
     const endPhase = this.phase + advance;
     const contact = Math.floor(endPhase * 2) > Math.floor(this.phase * 2);
     if (contact) this.side = Math.floor(endPhase * 2) % 2 === 0 ? 'left' : 'right';
     this.phase = fraction(endPhase);
-    this.walk.time = fraction(this.phase + this.walkContact) * this.walk.getClip().duration;
+    this.walk.time = fraction(this.phase + GAITS.walk.contacts[0]) * this.walk.getClip().duration;
     this.run.time = fraction(this.phase + GAITS.run.contacts[0]) * this.run.getClip().duration;
     this.idle.time = reducedMotion ? 0 : fraction(
       (this.idle.time + dt) / this.idle.getClip().duration,
     ) * this.idle.getClip().duration;
-    if (this.previousIdle) {
-      this.previousIdle.time = this.idle.time / this.idle.getClip().duration *
-        this.previousIdle.getClip().duration;
-    }
-    if (this.previousWalk) {
-      this.previousWalk.time = fraction(this.phase + GAITS.walk.contacts[0]) *
-        this.previousWalk.getClip().duration;
-    }
 
     this.updateShot(dt, speed, reducedMotion);
     const available = 1 - this.shotWeight - this.outgoingWeight;
     const travelWeight = this.movingWeight * available;
     const idleWeight = (1 - this.movingWeight) * available;
     const walkWeight = travelWeight * (1 - this.runWeight);
-    this.idle.setEffectiveWeight(idleWeight * (this.previousIdle ? replacement : 1));
-    this.walk.setEffectiveWeight(walkWeight * (this.previousWalk ? replacement : 1));
-    this.previousIdle?.setEffectiveWeight(idleWeight * (1 - replacement));
-    this.previousWalk?.setEffectiveWeight(walkWeight * (1 - replacement));
-    if (this.clipTransition === 1) {
-      this.previousIdle = null;
-      this.previousWalk = null;
-    }
+    this.idle.setEffectiveWeight(idleWeight);
+    this.walk.setEffectiveWeight(walkWeight);
     this.run.setEffectiveWeight(travelWeight * this.runWeight);
     this.label = this.shotName && this.shotWeight > 0.05 ? this.shotName :
       speed > WALK_BLEND_START ? 'run' : speed > MIN_MOVEMENT ?
@@ -241,34 +209,8 @@ export class CharacterMotion {
     } else this.shot?.setEffectiveWeight(0);
   }
 
-  private walkSpeed(): number {
-    return this.walk.getClip().name === CLIP_NAMES.residentWalk ?
-      GAITS.residentWalk.clipSpeed : GAITS.walk.clipSpeed;
-  }
-
-  private refreshResidentClips(): void {
-    if (!this.resident || this.knownClipCount === this.clips.size) return;
-    this.knownClipCount = this.clips.size;
-    const oldIdle = this.idle;
-    const oldWalk = this.walk;
-    const oldWalkStride = this.walkStride;
-    this.idle = this.loop('resident', 'idle');
-    this.walk = this.loop('residentWalk', 'walk');
-    if (oldIdle !== this.idle || oldWalk !== this.walk) {
-      this.previousIdle?.setEffectiveWeight(0);
-      this.previousWalk?.setEffectiveWeight(0);
-      this.previousIdle = oldIdle !== this.idle ? oldIdle : null;
-      this.previousWalk = oldWalk !== this.walk ? oldWalk : null;
-      this.previousWalkStride = oldWalkStride;
-      this.clipTransition = 0;
-      this.idle.time = oldIdle.time / oldIdle.getClip().duration * this.idle.getClip().duration;
-    }
-    this.walkStride = this.walk.getClip().duration * this.walkSpeed();
-    this.walkContact = GAITS.residentWalk.contacts[0];
-  }
-
-  private loop(name: CharacterMotionName, fallback: CharacterMotionName): AnimationAction {
-    const clip = this.clips.get(CLIP_NAMES[name]) ?? this.clips.get(CLIP_NAMES[fallback]);
+  private loop(name: CharacterMotionName): AnimationAction {
+    const clip = this.clips.get(CLIP_NAMES[name]);
     if (!clip) throw new Error('Missing character animation ' + CLIP_NAMES[name]);
     return this.action(clip).setLoop(LoopRepeat, Infinity).setEffectiveWeight(0)
       .setEffectiveTimeScale(0).play();

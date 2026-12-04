@@ -16,7 +16,7 @@ A game that moves through code. First language: **C**.
 | Direction | Action | What happens |
 |---|---|---|
 | Editor → Run | Edit code, then **Resume with edits** | The history up to the first changed statement is kept and the new code continues from there. If it cannot continue, it restarts from the beginning |
-| Run → Game | **Step**, **Run to end**, timeline | The editor (next-line highlight), inspector, timeline and map (inhabitant, graves, ghosts) all read the same run history |
+| Run → Game | **Step**, **Run to end**, timeline | The editor (next-line highlight), inspector, timeline and map all read the same run history |
 | Game → Editor | In the manor, aim at a statement and insert with hotbar 1–6 (`if` with `else if`/`else`; `if` and `while` can wrap the next N statements) or delete with Delete / Backspace; Ctrl/Cmd+Z undoes | The editor text changes at once. Preview then confirm is planned |
 | Game → Run | An in-map action that changes only the current state | Planned |
 
@@ -76,9 +76,9 @@ state without replaying movement; reduced motion omits travel between recorded
 steps.
 Try **manor-asset-tour.c** or **readable-flow.c** to see calls and memory events.
 
-The garden stairs lead to the heap graveyard. Inspect a grave to find its
-allocation line, size and state. Rewind restores the graves at the selected
-step.
+Use **Inspect values** to see heap blocks, their allocation locations, sizes and
+live or freed states. Blocks still live at exit are marked as leaks. Rewind
+shows the heap at the selected step.
 
 ## What you learn
 
@@ -86,7 +86,7 @@ See bugs such as memory leaks, and fix them inside the game.
 
 | Bug | How it looks | How to fix | Status |
 |---|---|---|---|
-| Memory leak | A ghost over a grave left in a room at exit | A `free(p);` scroll | Visible now. Scroll planned |
+| Memory leak | A live block marked as a leak in the inspector at exit | A `free(p);` scroll | Visible now. Scroll planned |
 | NULL or use after free | A trap | Show the line to fix | Planned (interpreter-pointers) |
 | Zombie process | An inhabitant left in a room after finishing | A `waitpid` scroll | Out of scope (needs `fork`) |
 | Deadlock | Inhabitants frozen waiting for each other | Reorder the locks | Out of scope (needs threads) |
@@ -99,7 +99,7 @@ See bugs such as memory leaks, and fix them inside the game.
 | Bridge | Vite dev server plugin. Compiles with `clang -g -O0`, runs line by line under `lldb-dap` and records frames, variables, `malloc`/`free` and output. Also opens live LLDB sessions | `server/bridge/` |
 | Shared state | Holds the source, run history, selected step, breakpoints and output. Does rewind and resume. The game attaches here. Turns bridge recordings into the same session format (`native/`) | `src/state/` |
 | Panels | Editor (CodeMirror 6), toolbar, inspector (notebook), timeline, console (planned), help (planned) | `src/panels/` |
-| Game | 3D manor with rooms, inhabitant, graves and ghosts | `src/game/` |
+| Game | 3D manor with rooms, inhabitant and recorded-state inspector | `src/game/` |
 | Examples | C example files | `examples/` |
 | Sprites | Manor atlas, audio and 3D models | `public/assets/` |
 
@@ -232,7 +232,7 @@ The workspace has one project folder.
 - Reset and Resume with edits compile and run again from the start.
 - After an edit, "Editor has unapplied edits" appears. **Resume with edits** keeps history up to the changed statement and continues, then reports, for example, "Kept 10 snapshots, dropped 21 (first changed line 13)." A syntax error is shown and the history stays as it is.
 - Drag the timeline, or click an event marker (malloc purple, free green, error or leak at exit orange `!`) or a log row, to jump to that step without re-running. **Step** from a rewound point drops the later history. A bridge run rewinds its recorded tape, and you can re-enter live LLDB at a tape step (a temporary breakpoint with `hitCondition` runs to it).
-- On the map, the running room has a green label and floor. The inhabitant walks the corridor on each call. A grave is a live `malloc` block in the room that allocated it; a ghost is a block never freed at exit. Hover a ghost to see its block number, size and line in the inspector.
+- On the map, the running room has a green label and floor. The inhabitant walks the corridor on each call. Use **Inspect values** to see each recorded allocation, including blocks still live at exit.
 - The left icon bar shows or hides the code panel, inspector and timeline.
 - Focus an editor tab and use Left/Right to switch tabs, or Home/End to select the first/last tab.
 
