@@ -196,7 +196,9 @@ memory, control, output or study furnishings. Workbenches display recorded local
 call depth and live heap blocks. Observed branches select TRUE/FALSE signs; loops
 turn a floor dial. Native steps without a recorded branch outcome do not guess one.
 On a narrow game view, open **Details** for execution or **Show** for the minimap.
-The inspector stays hidden while either is expanded and returns when it closes.
+The inspector has its own panel, below the editor when it is open and beside the
+manor otherwise. At narrow widths the panels stack and the workspace scrolls.
+The hotbar and timeline controls scroll horizontally when they do not fit.
 
 An actual NULL or invalid-memory access opens a pit beneath the execution guide.
 **Rewind before fault** restores the floor; **Open failing line** opens the source.
@@ -211,8 +213,8 @@ The workspace has one project folder.
 - A folder opened with **Open folder** (`Mod+Alt+O`) or by dropping it becomes the project. A single file cannot be opened on its own.
 - Opening another folder replaces the project, after a confirmation if there are edits not written to disk. Opening the same folder again re-reads the disk and keeps your edits.
 - The project survives a reload. If access was revoked, press **Grant access**.
-- Examples are read-only and shown only when no folder is open.
-- **New file** (`Mod+Alt+N`) works only inside a writable project folder.
+- Examples are read-only and shown only when no folder is open. Their game editing controls are disabled; open a project folder to edit.
+- **New file** (`Mod+Alt+N`) works only inside a writable project folder. Existing files are never replaced by the new-file command.
 - The shell terminal starts in the project folder.
 
 - **Step** runs one statement. **Run to end** runs until exit or an error. Both are disabled after the run ends. **Reset** restarts with the code in the editor.
@@ -223,6 +225,7 @@ The workspace has one project folder.
 - Drag the timeline, or click an event marker (malloc purple, free green, error or leak at exit orange `!`) or a log row, to jump to that step without re-running. **Step** from a rewound point drops the later history. A bridge run rewinds its recorded tape, and you can re-enter live LLDB at a tape step (a temporary breakpoint with `hitCondition` runs to it).
 - On the map, the running room has a green label and floor. The inhabitant walks the corridor on each call. A grave is a live `malloc` block in the room that allocated it; a ghost is a block never freed at exit. Hover a ghost to see its block number, size and line in the inspector.
 - The left icon bar shows or hides the code panel, inspector and timeline.
+- Focus an editor tab and use Left/Right to switch tabs, or Home/End to select the first/last tab.
 
 Planned (workspace-tools): example list and new file, autosave, breakpoints with Continue, Step in and Step out, shortcuts (F5, F10, F11, Shift+F11), console, variable values at line ends, executed and not-yet-executed lines, a help screen for the supported C, and a layout that keeps the editor and map visible down to 600px wide.
 

@@ -16,6 +16,8 @@ export const KEY = {
   ArrowDown: 'ArrowDown',
   ArrowLeft: 'ArrowLeft',
   ArrowRight: 'ArrowRight',
+  Home: 'Home',
+  End: 'End',
 } as const;
 
 export type Key = (typeof KEY)[keyof typeof KEY];

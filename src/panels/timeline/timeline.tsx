@@ -95,7 +95,7 @@ export function Timeline(props: TimelineProps) {
   return (
     <section className="timeline" style={props.height === undefined ? undefined : { height: props.height }}>
       <div className="tl-head">
-        <div className="group">
+        <div className="group tl-summary">
           <span className="tl-title">
             <span className="tl-icon">◷</span>Execution timeline
           </span>
@@ -103,7 +103,8 @@ export function Timeline(props: TimelineProps) {
             Step {selected} / {last} · {current.status}
             {current.status === 'terminated' ? ` · returned ${current.returnValue}` : ''}
           </span>
-          <div className="divider" />
+        </div>
+        <div className="tl-controls" role="group" aria-label="Timeline controls" tabIndex={0}>
           <button
             type="button"
             className="btn-rewind"
@@ -172,8 +173,7 @@ export function Timeline(props: TimelineProps) {
           >
             ⏭
           </button>
-        </div>
-        <div className="group">
+          <div className="divider" />
           <span className="chip plain" data-testid="rewind">
             Last rewind: {lastRewindMs === null ? '-' : `${lastRewindMs.toFixed(3)} ms`}
           </span>
@@ -192,12 +192,12 @@ export function Timeline(props: TimelineProps) {
           >
             {status} // line {pcLine ?? events[selected]?.line ?? '—'}
           </span>
-          {onClose !== undefined && (
-            <button type="button" className="btn-icon" title="Close timeline" onClick={onClose}>
-              ×
-            </button>
-          )}
         </div>
+        {onClose !== undefined && (
+          <button type="button" className="btn-icon tl-close" title="Close timeline" onClick={onClose}>
+            ×
+          </button>
+        )}
       </div>
 
       <div className="scrub">
