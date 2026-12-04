@@ -14,6 +14,8 @@
 
 ## Kiroween 제출용 브라우저 데모
 
+**[BooBug 온라인 데모](https://boobug.is-a.software/)**
+
 실제 BooBug의 저택·에디터·인스펙터·타임라인 UI를 그대로 사용하며, 예제 실행 기록만 시뮬레이션한다.
 실제 C 컴파일, 로컬 파일 접근, 서버 명령 실행은 없다.
 
@@ -29,8 +31,7 @@ pnpm preview:demo
 `while (coins < 9) { coins += 1; }`을 추가하면 반복 실행도 시연할 수 있다.
 다른 프로그램을 실행하려면 로컬 BooBug를 설치한다.
 
-배포 예정 주소: `https://boobug.is-a.dev`. 저장소 공개 후 GitHub Pages 및 도메인 등록이 필요하다.
-[배포 절차](README.md#public-demo-deployment)를 참고한다.
+GitHub Pages로 배포한다. [배포 절차](README.md#public-demo-deployment)를 참고한다.
 
 ## 에디터와 게임
 

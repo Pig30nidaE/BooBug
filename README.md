@@ -14,6 +14,8 @@ A game that moves through code. First language: **C**.
 
 ## Browser demo for Kiroween
 
+**[Try BooBug online](https://boobug.is-a.software/)**
+
 The public demo uses the original manor, editor, inspector and timeline with a simulated C trace.
 It never compiles C, reads local projects or sends commands to a backend.
 
@@ -29,8 +31,7 @@ Start Debug and run to the end to see the leak. Add `free(cache);` after `malloc
 apply the edits and run again. Add `while (coins < 9) { coins += 1; }` before the return
 to try the loop. The sample is reset on reload. Other programs need the local app.
 
-The planned URL is `https://boobug.is-a.dev`. Deployment is prepared but requires a public
-repository and domain registration; see [public demo deployment](#public-demo-deployment).
+The demo is deployed on GitHub Pages; see [public demo deployment](#public-demo-deployment).
 
 ## Editor and game
 
@@ -280,18 +281,8 @@ Collaboration rules (rule IDs A, S, C, Q, G, K) and the folder layout are in [RE
 
 ## Public demo deployment
 
-1. Make the repository public when ready for submission. In **Settings → Pages → Build and deployment**, select **GitHub Actions**.
+1. In **Settings → Pages → Build and deployment**, use **GitHub Actions**.
 2. Run the **Deploy browser demo** workflow manually on `main`. It uploads `dist-demo/` only.
-   Confirm the site at `https://pig30nidae.github.io/BooBug/` before registering the domain.
-3. Follow [is-a.dev's GitHub Pages guide](https://docs.is-a.dev/guides/github-pages/).
-   In a fork of [`is-a-dev/register`](https://github.com/is-a-dev/register), add
-   `domains/boobug.json` and submit a pull request:
-
-   ```json
-   {
-     "owner": { "username": "Pig30nidaE" },
-     "records": { "CNAME": "pig30nidae.github.io" }
-   }
-   ```
-
-4. When the registration is approved, set the Pages custom domain to `boobug.is-a.dev`, then enable **Enforce HTTPS** once DNS and the certificate are ready.
+3. The custom domain `boobug.is-a.software` is managed through [is-a.software](https://is-a.software/).
+   Its CNAME points to `pig30nidae.github.io`. Keep the GitHub Pages ownership TXT record in place.
+4. Confirm HTTPS is enforced in **Settings → Pages** and check [the deployed demo](https://boobug.is-a.software/).
