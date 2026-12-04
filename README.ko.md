@@ -8,7 +8,7 @@
 
 > **실행 조건**
 > - 개발에는 Node.js 24와 pnpm(corepack)이 있어야 한다. 화면은 최신 브라우저에서 본다.
-> - 실제 C 실행에는 `clang`과 `lldb-dap`이 있어야 한다. macOS는 Xcode Command Line Tools(`xcrun -f lldb-dap`)를 설치한다. 확인한 곳은 macOS다. Linux는 LLVM을 설치해 `PATH`에 두면 되지만 아직 확인하지 않았고, Windows는 지원하지 않는다. 브리지는 `pnpm dev`에서만 돈다.
+> - 실제 C 실행에는 `clang`과 `lldb-dap`이 있어야 한다. macOS는 Xcode Command Line Tools(`xcrun -f lldb-dap`)를 설치한다. 확인한 곳은 macOS다. Linux는 LLVM을 설치해 `PATH`에 두면 되지만 아직 확인하지 않았고, Windows는 지원하지 않는다. 브리지는 `pnpm start`(`pnpm dev`와 같음)에서만 돈다.
 > - clang이나 lldb-dap이 없거나 `pnpm build`로 만든 정적 파일이면 C를 돌리지 않는다. 화면과 에디터는 열린다.
 > - Electron은 쓰지 않는다.
 
@@ -170,7 +170,7 @@ git clone https://github.com/Pig30nidaE/BooBug.git
 cd BooBug
 corepack enable pnpm              # package.json의 pnpm 12.23.0
 pnpm install --frozen-lockfile
-pnpm dev                          # http://127.0.0.1:5173/
+pnpm start                        # 앱과 브리지, http://127.0.0.1:5173/ (pnpm dev와 같음)
 ```
 
 `http://127.0.0.1:5173/`을 열고 Files의 **Open folder**에서 로컬 C 프로젝트를 선택한다.
@@ -461,7 +461,7 @@ Biome과 tsc로 바로 잡는 규칙이다. 표에 없는 규칙은 PRoof 모델
 ```sh
 corepack enable pnpm
 pnpm install --frozen-lockfile
-pnpm dev                          # 개발 서버와 브리지, http://127.0.0.1:5173/
+pnpm start                        # 개발 서버와 브리지, http://127.0.0.1:5173/ (pnpm dev와 같음)
 ```
 
 실제 C 실행에는 `clang`과 `lldb-dap`이 필요하다. macOS는 `xcode-select --install`을 실행한다. Linux(확인 안 함)는 LLVM을 설치하고 `clang --version`과 `lldb-dap`이 `PATH`에서 찾히는지 확인한다. Windows는 지원하지 않는다. 없으면 C를 돌리지 않는다. 자세한 내용은 `.kiro/specs/native-bridge/`에 있다.

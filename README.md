@@ -8,7 +8,7 @@ A game that moves through code. First language: **C**.
 
 > **Requirements**
 > - Development needs Node.js 24 and pnpm (via corepack). The app is shown in a current web browser.
-> - Running real C needs `clang` and `lldb-dap`. On macOS install the Xcode Command Line Tools (`xcrun -f lldb-dap`). Only macOS has been tested. Linux should work with LLVM on `PATH` but is untested; Windows is not supported. The bridge runs only under `pnpm dev`. Details are in `.kiro/specs/native-bridge/`.
+> - Running real C needs `clang` and `lldb-dap`. On macOS install the Xcode Command Line Tools (`xcrun -f lldb-dap`). Only macOS has been tested. Linux should work with LLVM on `PATH` but is untested; Windows is not supported. The bridge runs only under `pnpm start` (same as `pnpm dev`). Details are in `.kiro/specs/native-bridge/`.
 > - Without clang or lldb-dap, or in the static `pnpm build` output, C does not run. The screens and editor still open.
 > - No Electron.
 
@@ -204,7 +204,7 @@ git clone https://github.com/Pig30nidaE/BooBug.git
 cd BooBug
 corepack enable pnpm              # pnpm 12.23.0 from package.json
 pnpm install --frozen-lockfile
-pnpm dev                          # dev server and bridge, http://127.0.0.1:5173/
+pnpm start                        # app and bridge, http://127.0.0.1:5173/ (same as pnpm dev)
 pnpm test                         # node --test, no watch mode
 pnpm exec tsc --noEmit            # strict type check
 pnpm build                        # static build into dist/
