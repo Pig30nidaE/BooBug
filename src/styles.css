@@ -345,6 +345,11 @@ button:disabled {
   display: flex;
   flex-direction: column;
 }
+/* The compact workspace can scroll even when the scene or editor handles wheel input. */
+.workbench-panels:focus-visible {
+  outline: 1px solid var(--green);
+  outline-offset: -1px;
+}
 
 .upper {
   flex: 1;
@@ -483,15 +488,23 @@ button:disabled {
 }
 
 .toasts {
-  position: absolute;
-  top: 10px;
-  left: 50%;
-  transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   gap: 6px;
-  z-index: 25;
-  max-width: 60%;
+  flex: 0 0 auto;
+  max-height: 120px;
+  overflow: auto;
+  padding: 6px 10px;
+  background: var(--lowest);
+  overflow-wrap: anywhere;
+}
+.toasts:empty {
+  display: none;
+}
+.toasts .toast {
+  flex-shrink: 0;
+  box-shadow: none;
+  flex-wrap: wrap;
 }
 .toast {
   padding: 7px 11px;
@@ -1424,6 +1437,8 @@ button:disabled {
   align-items: center;
   gap: 8px;
 }
+.toast.closable > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.toast.closable > button { flex-shrink: 0; }
 .toast.closable .btn-icon {
   font-size: 12px;
   padding: 0 4px;

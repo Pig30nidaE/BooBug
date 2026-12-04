@@ -1,4 +1,5 @@
 import {
+  type CSSProperties,
   type DragEvent,
   type ReactNode,
   useCallback,
@@ -285,7 +286,7 @@ export function App() {
 function StorageNotice({ notice }: { notice: string | null }) {
   if (notice === null) return null;
   return (
-    <div className="toast notice closable" data-testid="storage-notice">
+    <div className="toast notice closable" role="status" data-testid="storage-notice">
       <span>{notice}</span>
       <button
         type="button"
@@ -1806,8 +1807,61 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
         />
       }
     >
-      <div className="workbench" ref={bench_}>
-        <div className="upper" ref={upper}>
+      <div className="workbench">
+        <div className="toasts">
+          {compiling && (
+            <div className="toast notice" data-testid="native-status">
+              {flowStarting === 'update' ? 'Updating flow…'
+                : 'Compiling with clang and recording the run with LLDB…'}
+            </div>
+          )}
+          {!compiling && nativeHere && native.status === 'failed' && native.message !== 'Compile failed' && (
+            <div className="toast error" data-testid="native-status">
+              The C bridge could not run this file: {native.message}
+            </div>
+          )}
+          {headerNotice !== null && (
+            <div className="toast notice" data-testid="header-notice">
+              {headerNotice}
+            </div>
+          )}
+          {shownError !== null && !compiling && (
+            <div className="toast error" role="alert" data-testid="error">
+              <button
+                type="button"
+                className="console-line-link"
+                onClick={() => {
+                  if (shownError.file !== undefined) {
+                    const target = projectFileByPath(store.getState(), file, shownError.file);
+                    if (target !== null && target.id !== file.id) actions.openFile(target.id);
+                  }
+                  actions.setCursor(shownError.line, null, true);
+                  showPanel('code');
+                }}
+              >
+                {shownError.file !== undefined ? `${shownError.file}:${shownError.line}` : `Line ${shownError.line}`}
+              </button>
+              : {shownError.message}
+            </div>
+          )}
+          <StorageNotice notice={state.notice} />
+          {session?.notice !== null && session !== null && (
+            <div className="toast notice" data-testid="notice">
+              {session.notice}
+            </div>
+          )}
+          {dirty && (
+            <div className="toast dirty" data-testid="dirty">
+              <span>Editor has unapplied edits</span>
+              <button type="button" className="toast-link" onClick={onResume}>
+                Resume with edits
+              </button>
+            </div>
+          )}
+        </div>
+        <div className="workbench-panels" ref={bench_} role="region" aria-label="Workspace panels" tabIndex={0}>
+        <div className="upper manor-workspace" ref={upper}
+          style={{ '--dock-width': `${dockWidth}px` } as CSSProperties}>
           <main className="stage">
             <div className="stage-head">
               <div className="group">
@@ -1862,7 +1916,6 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                 </button>
               </div>
             </div>
-
             <div className="stage-canvas manor-stage">
               <div className={`manor-map-frame ${
                 isDebug && state.debugView === 'explore' ? 'explore' : ''}`}
@@ -1953,90 +2006,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   upper.current?.querySelector<HTMLElement>('.manor-viewport')?.focus();
                 }}
               />}
-
-              <div className="toasts">
-                {compiling && (
-                  <div className="toast notice" data-testid="native-status">
-                    {flowStarting === 'update' ? 'Updating flow…'
-                      : 'Compiling with clang and recording the run with LLDB…'}
-                  </div>
-                )}
-                {!compiling && nativeHere && native.status === 'failed' && native.message !== 'Compile failed' && (
-                  <div className="toast error" data-testid="native-status">
-                    The C bridge could not run this file: {native.message}
-                  </div>
-                )}
-                {headerNotice !== null && (
-                  <div className="toast notice" data-testid="header-notice">
-                    {headerNotice}
-                  </div>
-                )}
-                {shownError !== null && !compiling && (
-                  <div className="toast error" role="alert" data-testid="error">
-                    <button
-                      type="button"
-                      className="console-line-link"
-                      onClick={() => {
-                        if (shownError.file !== undefined) {
-                          const target = projectFileByPath(store.getState(), file, shownError.file);
-                          if (target !== null && target.id !== file.id) actions.openFile(target.id);
-                        }
-                        actions.setCursor(shownError.line, null, true);
-                        showPanel('code');
-                      }}
-                    >
-                      {shownError.file !== undefined ? `${shownError.file}:${shownError.line}` : `Line ${shownError.line}`}
-                    </button>
-                    : {shownError.message}
-                  </div>
-                )}
-                <StorageNotice notice={state.notice} />
-                {session?.notice !== null && session !== null && (
-                  <div className="toast notice" data-testid="notice">
-                    {session.notice}
-                  </div>
-                )}
-                {dirty && (
-                  <div className="toast dirty" data-testid="dirty">
-                    <span>Editor has unapplied edits</span>
-                    <button type="button" className="toast-link" onClick={onResume}>
-                      Resume with edits
-                    </button>
-                  </div>
-                )}
               </div>
 
-              </div>
-
-              {layout.inspector && (
-                <Notebook
-                  snapshot={current}
-                  nextLine={nextLine}
-                  frameLines={frameLines}
-                  watch={watch}
-                  watchValue={watchValue}
-                  onWatch={(name) =>
-                    setWatch(watch?.fn === topFn && watch.name === name ? null : { fn: topFn, name })
-                  }
-                  onSelectFrame={(line, index) => {
-                    const frameFile = current.frames[index]?.file;
-                    if (frameFile !== undefined) {
-                      const target = projectFileByPath(store.getState(), file, frameFile);
-                      if (target !== null && target.id !== file.id) actions.openFile(target.id);
-                    }
-                    actions.setCursor(line, { kind: 'stackFrame', index }, true);
-                    showPanel('code');
-                  }}
-                  onSelectHeap={(blockId, allocLine) => {
-                    actions.setCursor(allocLine, { kind: 'heapBlock', id: blockId }, true);
-                    showPanel('code');
-                  }}
-                  onClose={() => frame.onToggle('inspector')}
-                  editContext={editContext}
-                  onSetValue={onSetValue}
-                  onWriteMemory={onWriteMemory}
-                />
-              )}
             </div>
           </main>
 
@@ -2052,7 +2023,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   onResize({ dockWidth: clampDockWidth(dragStart.current - delta, upperWidth) })
                 }
               />
-              <aside className="dock" style={{ width: dockWidth }}>
+              <aside className="dock">
                 {pane({
                   highlightLine: isDebugFile ? highlightLine : (shownError?.line ?? null),
                   highlightKind: isDebugFile ? (runtimeError !== null ? 'error' : 'next') : 'error',
@@ -2097,6 +2068,35 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
               </aside>
             </>
           )}
+              {layout.inspector && (
+                <Notebook
+                  snapshot={current}
+                  nextLine={nextLine}
+                  frameLines={frameLines}
+                  watch={watch}
+                  watchValue={watchValue}
+                  onWatch={(name) =>
+                    setWatch(watch?.fn === topFn && watch.name === name ? null : { fn: topFn, name })
+                  }
+                  onSelectFrame={(line, index) => {
+                    const frameFile = current.frames[index]?.file;
+                    if (frameFile !== undefined) {
+                      const target = projectFileByPath(store.getState(), file, frameFile);
+                      if (target !== null && target.id !== file.id) actions.openFile(target.id);
+                    }
+                    actions.setCursor(line, { kind: 'stackFrame', index }, true);
+                    showPanel('code');
+                  }}
+                  onSelectHeap={(blockId, allocLine) => {
+                    actions.setCursor(allocLine, { kind: 'heapBlock', id: blockId }, true);
+                    showPanel('code');
+                  }}
+                  onClose={() => frame.onToggle('inspector')}
+                  editContext={editContext}
+                  onSetValue={onSetValue}
+                  onWriteMemory={onWriteMemory}
+                />
+              )}
         </div>
 
         {layout.console && (
@@ -2170,6 +2170,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
             />
           </>
         )}
+        </div>
       </div>
     </Frame>
   );
