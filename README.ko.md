@@ -108,7 +108,7 @@ flowchart LR
 | 되감기·이어서 실행 | 스냅샷 기록 | `src/state/`. 최대 10,000단계 |
 | 언어 | TypeScript 7 strict | `tsconfig.json` |
 | 테스트 | Node 내장 `node:test` + fast-check 속성 테스트 | `src/**/*.test.ts`, `server/**/*.test.ts`, `pnpm test`. 브리지 테스트는 clang이나 lldb-dap이 없으면 건너뛴다 |
-| 포맷·린트 | Biome 2.6.8 | `biome.json` 아직 없음 |
+| 검사 | tsc(`pnpm typecheck`) + PRoof 모델 검사기 | 별도 포맷·린트 도구 없음(2026-12-05) |
 | 터미널 | `@xterm/xterm` 6.0.0, `@xterm/addon-fit` 0.11.0, `node-pty` 1.1.0(개발 서버) | `src/panels/terminal/`, `server/bridge/terminal.ts` |
 | 패키지 | pnpm 12.23.0 (corepack) | `pnpm-lock.yaml`. `pnpm-workspace.yaml`은 node-pty 설치 스크립트 허용(`allowBuilds`)만 담는다 |
 
@@ -127,7 +127,6 @@ flowchart LR
 | fast-check | 4.11.0 |
 | xterm | `@xterm/xterm` 6.0.0, `@xterm/addon-fit` 0.11.0 |
 | node-pty | 1.1.0 (devDependency, 셸 터미널) |
-| Biome | 2.6.8 |
 | clang, lldb-dap | 설치된 버전 (macOS는 Xcode Command Line Tools) |
 
 ## 언어
@@ -314,7 +313,7 @@ pnpm start                        # dist/와 브리지, http://127.0.0.1:5173/
 - 삭제한 데스크톱 설계와 아틀라스는 Git 이력에서 확인한다. 현재 구현의 근거로 쓰지 않는다
 - `CONTRIBUTING.md` — 부품별 폴더, 담당, 로컬 환경. 규칙은 README의 협업 규칙을 따른다
 - `.kiro/steering/` — Kiro가 읽는 안내. 늘: 제품, 기술, 구조, 결정, 팀 규칙
-- `.kiro/hooks/` — main 보호, force push 금지, 저장 시 Biome 검사, 작업 뒤 타입 검사·테스트·빌드
+- `.kiro/hooks/` — main 보호, force push 금지, 작업 뒤 타입 검사·테스트·빌드
 - `.kiro` 폴더는 저장소 루트에 커밋한다. `.gitignore`하지 않는다 (K4)
 
 ## 협업 규칙
@@ -398,25 +397,14 @@ import { selectLine } from '../state/index.ts'; // 에디터는 state의 선택�
 
 ### 도구 검사
 
-Biome과 tsc로 바로 잡는 규칙이다. 표에 없는 규칙은 PRoof 모델이 검사기를 만든다. 확인 결과는 Biome 2.6.8 기준이다. Biome 설정은 `biome.json`에 둔다(아직 없음). `examples/`는 설정에서 뺀다.
+| 담당 | 규칙 | 근거 |
+|---|---|---|
+| tsc (`pnpm typecheck`, 자동) | S11 | `tsc --noEmit`, `strict: true` |
+| tsc (`pnpm typecheck`, 자동) | S5 | `verbatimModuleSyntax: true`라서 타입만 쓰는 값 import를 `import type` 없이 쓰면 오류 |
+| PRoof 모델 검사기 | S1, S2, S3, S4, S6, S7, S8, S9, S10, A1, A2, A3, A4, Q1–Q4, C1–C3, G1–G8, K1–K4 | 도구 설정이 없다. 새 도구는 사람에게 먼저 묻는다 |
 
-| ID | 도구 규칙 | 기본 상태 | 확인 결과 |
-|---|---|---|---|
-| S11 | `pnpm typecheck` (`tsc --noEmit`, strict) | — | Vite는 타입 오류를 안 잡으므로 따로 돌림 (변경) |
-| S2 | `suspicious/noExplicitAny` | 켜짐 (warn) | TS에서 잡힘. PR을 막으려면 error로 올림. JSDoc `@type {any}`는 안 잡힘 |
-| S5 | `style/useImportType` | 켜짐 (warn), 안전 수정 | 잡힘 |
-| S6 | `suspicious/noDoubleEquals` | 켜짐 (error) | 잡힘. `.js`, `.cjs`도 잡힘 |
-| S8 | `suspicious/noConsole` | **꺼짐** | 켜야 함. `allow: ["warn", "error"]`를 안 주면 warn도 잡음. `.js`, `.cjs`도 잡힘 |
-| S3 | `style/useNamingConvention` | 꺼짐 | 켜면 잡힘. 모듈 상수는 camelCase도 통과 → UPPER_SNAKE_CASE 강제는 안 됨 |
-| S4 | `style/useFilenamingConvention`, `filenameCases: ["kebab-case"]` | 꺼짐, 자동 수정 없음 | 켜면 잡힘 |
-| S10 | formatter, `javascript.formatter.quoteStyle: "single"` | 켜짐 (기본 들여쓰기는 탭, 큰따옴표) | `biome.json`에 2칸·작은따옴표를 꼭 적어야 함 |
-| A1 | `style/noRestrictedImports` + overrides (`src/interp/**`, `src/state/**`) | 꺼짐 | `import`와 `require()` 모두 잡힘 (변경) |
-| A2 | `style/noRestrictedImports` + overrides (`src/game/**` ↔ `src/panels/**`) | 꺼짐 | A1과 같은 방식 (변경) |
-| A3 | `style/noRestrictedImports` + overrides (`three`, `@codemirror/*`) | 꺼짐 | A1과 같은 방식 (변경) |
-
-| 도구로 안 되는 규칙 | 맡는 곳 |
-|---|---|
-| A4, S1, S3의 모듈 상수, S7, S9, Q1–Q4, C1–C3, G1–G8, K1–K4 | PRoof 모델 검사기 |
+S2: strict는 명시적 `any`를 잡지 않는다.
+S10: 포맷터가 없으므로 2칸·작은따옴표·세미콜론·끝 쉼표·100자·LF를 PR에서 본다. `examples/`는 제외한다.
 
 ### 공통 계약 규칙
 

@@ -20,7 +20,6 @@ inclusion: always
 | fast-check | 4.11.0 (속성 테스트) |
 | xterm | `@xterm/xterm` 6.0.0, `@xterm/addon-fit` 0.11.0 (터미널 화면) |
 | node-pty | 1.1.0 (devDependency, `BOOBUG_SHELL=1`일 때 셸 터미널) |
-| Biome | 2.6.8 (아직 `package.json`에 없음) |
 | clang, lldb-dap | 설치된 버전 (실제 C 실행, 개발 서버에서만) |
 
 Electron, VSCodium은 쓰지 않는다.
@@ -31,8 +30,7 @@ clang과 lldb-dap은 실제 C 실행에 쓴다(2026-11-29 결정). `server/bridg
 
 | 도구 | 상태 |
 |---|---|
-| Biome | `biome.json` 아직 없음. 2칸 들여쓰기·작은따옴표·`noConsole`·파일 이름 규칙·A1–A3 import 제한을 적어야 동작 |
-| tsc | `tsconfig.json` (strict, `noEmit`). `pnpm exec tsc --noEmit` |
+| tsc | `tsconfig.json` (strict, `noEmit`). `pnpm exec tsc --noEmit`. S11, S5(`verbatimModuleSyntax`) |
 | PRoof 모델 | 도구로 안 되는 규칙 담당 (README.ko.md `### 도구 검사`) |
 
 ## 빌드

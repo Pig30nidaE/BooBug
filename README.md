@@ -158,7 +158,7 @@ See bugs such as memory leaks, and fix them inside the game.
 | Rewind and resume | Snapshot history | `src/state/`. Up to 10,000 steps |
 | Language | TypeScript 7 strict | `tsconfig.json` |
 | Tests | Node `node:test` + fast-check properties | `src/**/*.test.ts`, `server/**/*.test.ts`, `pnpm test`. Bridge tests are skipped without clang or lldb-dap |
-| Format/lint | Biome 2.6.8 | `biome.json` not written yet |
+| Checks | tsc (`pnpm typecheck`) + PRoof model checker | no separate format/lint tool (2026-12-05) |
 | Package | pnpm 12.23.0 (corepack) | `pnpm-lock.yaml` |
 
 One package at the repository root, no monorepo. Folder boundaries are enforced by collaboration rules A1–A4.
@@ -174,7 +174,6 @@ One package at the repository root, no monorepo. Folder boundaries are enforced 
 | React / react-dom | 19.3.1 |
 | CodeMirror | `codemirror` 6.0.2, `@codemirror/view` 6.43.15, `@codemirror/state` 6.7.6, `@codemirror/language` 6.13.1, `@codemirror/lang-cpp` 6.0.3 |
 | fast-check | 4.11.0 |
-| Biome | 2.6.8 |
 | clang, lldb-dap | Installed version (Xcode Command Line Tools on macOS) |
 
 ## Language

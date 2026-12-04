@@ -1,0 +1,338 @@
+{
+  "pbtResults": {
+    "1. 버그 조건 탐색 테스트 작성·실행 (고치기 전 `main`)": {
+      "status": "passed",
+      "failingExample": "On main 532fce2, all 1.1–1.12 assertions fail (remnants exist): biome-saved-file.mjs exits 0 with no output (biome.json missing, line 45); Biome rows in README.ko.md 111/130/316/400/411, README.md 161/177, tech.md 23/34, team-rules.md 14/18/19, decisions.md 58/72/74, shell-parts.tsx:408 biome-ignore; tsc --noEmit passes with `export const x: any = 1;` (S2 not caught) while TS1484 catches value import of type Snapshot (S5 caught); setCue written 11x in app.tsx (650–1463), never read; computeDiagnostics/interpreterAccepts/UNSUPPORTED_FEATURES only used by diagnostics.test.ts; MANOR_KEY_CODES, MIN_PANEL, checkFileName, unsavedDiskFiles, LineChange, type Key have only their declaration; CSS .ex-input, .editor-only, .btn-icon.boxed, .editor-notes, .help-chips, .help-chip, .manor-composer-num only in CSS; comments code-patch.ts:1 \"2.5D\", game-api.ts:2 \"Phaser\", interpreter.test.ts:105 `phaser`.",
+      "lastRunTimestamp": 1796399312205
+    },
+    "2. 보존 속성 테스트 작성 (고치기 전 `main`, 커밋하지 않음)": {
+      "status": "passed",
+      "lastRunTimestamp": 1796399777094
+    }
+  },
+  "executionHistory": {
+    "1. 버그 조건 탐색 테스트 작성·실행 (고치기 전 `main`)": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399200980
+      },
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399217757
+      },
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399342983
+      }
+    ],
+    "2. 보존 속성 테스트 작성 (고치기 전 `main`, 커밋하지 않음)": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201010
+      },
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399347859
+      },
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399803916
+      }
+    ],
+    "3.1 브랜치 만들기": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201029
+      },
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399810412
+      },
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399901925
+      }
+    ],
+    "3.2 Biome 훅과 소스 주석 지우기": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201048
+      },
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399902328
+      },
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399974943
+      }
+    ],
+    "3.3 README.ko.md, README.md 고치기": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201069
+      },
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399979800
+      },
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796400046817
+      }
+    ],
+    "3.4 steering 고치기": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201089
+      },
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796400051438
+      },
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796400113473
+      }
+    ],
+    "3.5 PR 1 범위의 버그 조건 검사 다시 돌리기": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201116
+      },
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796400114076
+      },
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796400169568
+      }
+    ],
+    "3.6 보존 확인과 PR 1 검증": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201135
+      },
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796400170180
+      },
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796400399485
+      }
+    ],
+    "3.7 tasks.md 상태 갱신과 커밋 (K2)": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201151
+      },
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796400404479
+      }
+    ],
+    "3.8 PR 1 설명 쓰기 (G5)": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201168
+      }
+    ],
+    "4.1 브랜치 만들기": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201188
+      }
+    ],
+    "4.2 `watchedValue` 보존 테스트를 꺼내 먼저 커밋하기": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201208
+      }
+    ],
+    "4.3 cue 상태와 export 지우기": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201229
+      }
+    ],
+    "4.4 PR 2 범위의 버그 조건 검사 다시 돌리기": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201247
+      }
+    ],
+    "4.5 보존 확인과 PR 2 검증": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201266
+      }
+    ],
+    "4.6 tasks.md 상태 갱신과 커밋 (K2)": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201287
+      }
+    ],
+    "4.7 PR 2 설명 쓰기 (G5, C1–C3)": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201305
+      }
+    ],
+    "5.1 브랜치 만들기": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201328
+      }
+    ],
+    "5.2 `maskLine` 보존 테스트를 꺼내 먼저 커밋하기": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201353
+      }
+    ],
+    "5.3 해석기 진단 지우기": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201371
+      }
+    ],
+    "5.4 안 쓰는 state export 지우기와 `game-api.ts` 주석": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201388
+      }
+    ],
+    "5.5 PR 3 범위의 버그 조건 검사 다시 돌리기": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201404
+      }
+    ],
+    "5.6 보존 확인과 PR 3 검증": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201420
+      }
+    ],
+    "5.7 tasks.md 상태 갱신과 커밋 (K2)": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201437
+      }
+    ],
+    "5.8 PR 3 설명 쓰기 (G5, C1–C3)": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201454
+      }
+    ],
+    "6.1 브랜치 만들기": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201471
+      }
+    ],
+    "6.2 안 쓰는 game·shell export 지우기": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201488
+      }
+    ],
+    "6.3 안 쓰는 CSS 규칙 지우기": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201504
+      }
+    ],
+    "6.4 지운 기능을 현재형으로 적은 코드 주석 고치기": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201521
+      }
+    ],
+    "6.5 전체 버그 조건 검사 다시 돌리기": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201536
+      }
+    ],
+    "6.6 보존 확인과 PR 4 검증": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201554
+      }
+    ],
+    "6.7 tasks.md 상태 갱신과 커밋 (K2)": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201569
+      }
+    ],
+    "6.8 PR 4 설명 쓰기 (G5)": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201587
+      }
+    ],
+    "7. Checkpoint - 모든 테스트 통과 확인": [
+      {
+        "executionId": "4f430ce4-5d89-4ded-8828-0b7ba9c75531",
+        "chatSessionId": "sess_d1a05c79-5c61-4d62-bd95-7625269e42db",
+        "timestamp": 1796399201604
+      }
+    ]
+  }
+}
