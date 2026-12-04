@@ -198,7 +198,7 @@ export function ManorPlay({
   // A function just created; the explorer walks into its room once the room exists.
   const pendingRoom = useRef<string | null>(null);
   const [hud, setHud] = useState<ManorHud>({
-    phase: 'ready', paused: false, shownStep: 0, where: '', wing: 0, room: undefined, destination: '', offer: '', page: 0, pages: 1, heaps: 0,
+    phase: 'ready', paused: false, shownStep: 0, where: '', wing: 0, room: undefined, destination: '', offer: '',
     executionDestination: '', shownExecution: null, overflow: '', aim: null,
     map: { player: { x: 0, z: 0 }, guide: null, heading: 0, route: [], hazard: null },
   });
@@ -700,12 +700,6 @@ export function ManorPlay({
           scene.current?.interact();
           if (/door$/.test(hud.offer)) focusManor();
         }}><kbd>E</kbd> {hud.offer}</button>}
-      {hud.where === 'Heap graveyard' && hud.pages > 1 && <div className="manor-plot-pages" aria-label="Graveyard pages">
-        <button type="button" disabled={!hud.page} onClick={() => scene.current?.editPage(-1)}>Previous</button>
-        <span>{hud.page + 1} / {hud.pages}</span>
-        <button type="button" disabled={hud.page === hud.pages - 1}
-          onClick={() => scene.current?.editPage(1)}>Next</button>
-      </div>}
     </>}
   </>;
 
@@ -1357,8 +1351,8 @@ export function ManorPlay({
               {progress && !flow && <button type="button" aria-pressed={follow} onClick={() => follow ? onExplore() : focusExecution()}>
                 Follow execution</button>}
               <button type="button" onClick={() => {
-                scene.current?.goToGraveyard(); selectPanel();
-              }}>Graveyard{hud.heaps ? ' · ' + hud.heaps : ''}</button>
+                scene.current?.goToCorridor(); selectPanel();
+              }}>Entry corridor</button>
               <button type="button" aria-label="Manor sound" aria-pressed={!muted} onClick={view.onToggleSound}>
                 Sound {muted ? 'off' : 'on'}</button>
               <div className="manor-zoom" aria-label="Zoom controls">
@@ -1384,7 +1378,6 @@ export function ManorPlay({
             layout={map} position={hud.map} following={follow}
             activeRoom={runningRoom} fault={hazard?.title ?? null}
             onRoom={name => scene.current?.goTo(name)}
-            onGraveyard={() => scene.current?.goToGraveyard()}
             onClose={() => { selectPanel(); toolsButton.current?.focus({ preventScroll: true }); }} />}
           {mapOpen && (
             <div id="manor-floor-plan" className="manor-floor-plan" aria-label="Floor plan">
@@ -1421,10 +1414,6 @@ export function ManorPlay({
                   </div>
                 ))}
               </div>
-              <button type="button" onClick={() => {
-                selectPanel();
-                scene.current?.goToGraveyard();
-              }}>↓ Garden stairs · Heap graveyard</button>
             </div>
           )}
             </aside>}

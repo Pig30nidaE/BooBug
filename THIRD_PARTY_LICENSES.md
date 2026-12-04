@@ -35,10 +35,10 @@ is a paid listing with conflicting license information and is excluded.
   The importer uses the shipped name and limits large textures to 768 px.
 - **KayKit.** Both archives ship glTF, FBX and OBJ. BooBug uses selected glTF
   meshes with their PNG atlases. Dungeon supplies walls, floors, the doorframe,
-  furnishings, candles and stairs. Halloween supplies arches, pumpkins, trees,
+  furnishings and candles. Halloween supplies arches, pumpkins, trees,
   fences, a shrine and a coffin. The exploration update adds Dungeon's
-  decorated tile, torch, chest and broken shield, and Halloween's crypt,
-  yellow jack-o'-lantern, candle plaque, bench, standing lantern and orange pine.
+  decorated tile, torch, chest and broken shield, and Halloween's
+  yellow jack-o'-lantern, bench, standing lantern and orange pine.
 - **Kenney.** The archive ships GLB, FBX and OBJ. BooBug uses GLB grave markers,
   grave plots, lanterns, iron railings and a ghost. The GLB texture URI is
   embedded alongside the mesh for local loading.

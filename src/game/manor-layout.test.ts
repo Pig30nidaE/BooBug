@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  floorHeight, graveyardRoute, manorLayout, roomRoute, roomToWorld, stationRoute, walkable, workbenchRoute, workbenchStand,
+  corridorRoute, manorLayout, roomRoute, roomToWorld, stationRoute, walkable, workbenchRoute, workbenchStand,
 } from './manor-layout.ts';
 import type { Layout, Point } from './manor-layout.ts';
 import { buildRoomPlan } from './room-plan.ts';
@@ -46,10 +46,9 @@ test('40 function rooms share bounded wings and connect in both directions', () 
   assert.equal(new Set(manor.rooms.map(room => room.x)).size, 4);
   for (const from of manor.rooms) {
     for (const to of manor.rooms) assertRoute(manor, from, roomRoute(manor, from, to));
-    const path = graveyardRoute(manor, from);
-    assertRoute(manor, from, path);
-    const graveyard = path[path.length - 1];
-    assertRoute(manor, graveyard, roomRoute(manor, graveyard, from));
+    const route = corridorRoute(manor, from);
+    assertRoute(manor, from, route);
+    assertRoute(manor, route[route.length - 1], roomRoute(manor, route[route.length - 1], from));
   }
 });
 
@@ -69,16 +68,15 @@ test('execution routes can be redirected mid-walk to any function', () => {
   }
 });
 
-test('only the stair opening crosses between garden and graveyard', () => {
+test('the walled garden ends at its back fence', () => {
   const manor = manorLayout(['main', 'helper']);
   const { east } = manor;
-  for (let z = 1.5; z <= 12; z += 0.1) {
+  for (let z = 1.5; z <= 5.7; z += 0.1) {
     assert.equal(walkable(manor, new Set(), east, z), true);
   }
-  assert.equal(walkable(manor, new Set(), east + 2, 8), false);
-  assert.equal(floorHeight(manor, east, 6), 0);
-  assert.equal(floorHeight(manor, east, 8), -0.8);
-  assert.equal(floorHeight(manor, east, 12), -1.6);
+  assert.equal(walkable(manor, new Set(), east, 6.3), false);
+  assert.equal(walkable(manor, new Set(), east, 13), false);
+  assertRoute(manor, { x: east, z: 5 }, roomRoute(manor, { x: east, z: 5 }, manor.rooms[0]));
 });
 
 

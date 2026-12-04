@@ -127,35 +127,51 @@ test('flinch takes priority over gestures while travel can still regain control'
   motion.dispose();
 });
 
-test('late optional clips replace resident fallbacks and preserve gait phase', () => {
+test('resident uses normal alternating arm swing even when carry clips arrive or after remount', () => {
+  const { rig, clips, motion } = fixture(true);
+  const left = new Group();
+  left.name = 'leftArm';
+  const right = new Group();
+  right.name = 'rightArm';
+  rig.add(left, right);
+  const arms = (name: string, leftValues: number[], rightValues: number[]) =>
+    new AnimationClip(name, 4 / 3, [
+      new NumberKeyframeTrack('leftArm.rotation[x]', [0, 2 / 3, 4 / 3], leftValues),
+      new NumberKeyframeTrack('rightArm.rotation[x]', [0, 2 / 3, 4 / 3], rightValues),
+    ]);
+  clips.set('Walk_Loop', arms('Walk_Loop', [0.6, -0.6, 0.6], [-0.6, 0.6, -0.6]));
+  clips.set('Walk_Carry_Loop', arms('Walk_Carry_Loop', [1, 1, 1], [1, 1, 1]));
+  clips.set('Idle_Lantern_Loop', arms('Idle_Lantern_Loop', [1, 1, 1], [1, 1, 1]));
+  // Recreate the controller so its cached walk action sees the arm tracks.
+  motion.dispose();
+  const resident = new CharacterMotion(rig, clips, true);
+  resident.animate(0.1, 1.24, true);
+  assert(left.rotation.x > 0.2 && right.rotation.x < -0.2);
+  const firstPhase = resident.gaitPhase;
+  assert(Math.abs(firstPhase - 1.24 * 0.1 / (4 / 3 * 0.86)) < 0.00001);
+  resident.animate((4 / 3 * 0.86) / (2 * 1.24), 1.24, true);
+  assert(left.rotation.x < -0.2 && right.rotation.x > 0.2);
+  resident.resetPose();
+  assert.equal(resident.currentMotion, 'resident');
+  assert.equal(left.rotation.x, 0);
+  resident.dispose();
+  const remounted = new CharacterMotion(rig, clips, true);
+  remounted.animate(0.1, 1.24, true);
+  assert(left.rotation.x > 0.2 && right.rotation.x < -0.2);
+  remounted.dispose();
+});
+
+test('late carry clips do not change resident idle or gait', () => {
   const { rig, clips, motion } = fixture(true);
   frames(motion, 1.24);
   const before = motion.gaitPhase;
   clips.set('Idle_Lantern_Loop', clip('Idle_Lantern_Loop', 2.5, 3));
   clips.set('Walk_Carry_Loop', clip('Walk_Carry_Loop', 2, 5));
   motion.animate(0.01, 1.24);
-  const advancement = motion.gaitPhase - before;
-  assert(advancement >= 1.24 * 0.01 / (4 / 3 * 0.86));
-  assert(advancement <= 1.24 * 0.01 / 1.1);
-  assert(rig.position.x > 1 && rig.position.x < 1.1);
-  motion.animate(0.08, 1.24);
-  assert(Math.abs(rig.position.x - 3) < 0.001);
-  motion.animate(0.1, 1.24);
-  assert(Math.abs(rig.position.x - 5) < 0.001);
-  assert.equal(motion.currentMotion, 'residentWalk');
-  motion.dispose();
-});
-
-test('late resident idle crossfades and reset removes its old fallback immediately', () => {
-  const { rig, clips, motion } = fixture(true);
-  clips.set('Idle_Lantern_Loop', clip('Idle_Lantern_Loop', 2.5, 3));
-  motion.animate(0.09, 0);
-  assert(Math.abs(rig.position.x - 1.5) < 0.001);
+  assert(Math.abs(motion.gaitPhase - before - 1.24 * 0.01 / (4 / 3 * 0.86)) < 0.00001);
+  assert(Math.abs(rig.position.x - 1) < 0.001);
   motion.resetPose();
-  assert.equal(motion.currentMotion, 'resident');
-  assert.equal(rig.position.x, 3);
-  motion.animate(0.01, 0);
-  assert.equal(rig.position.x, 3);
+  assert.equal(rig.position.x, 0);
   motion.dispose();
 });
 
@@ -194,8 +210,7 @@ test('reset discards flinch immediately and allows the same gesture to play agai
 });
 
 test('reset clears cast and outgoing crossfade without changing resident identity', () => {
-  const { rig, clips, motion } = fixture(true);
-  clips.set('Idle_Lantern_Loop', clip('Idle_Lantern_Loop', 2.5, 3));
+  const { rig, motion } = fixture(true);
   motion.play('inscribe');
   motion.animate(0.2, 0);
   assert(rig.position.x > 7.9);
@@ -204,9 +219,9 @@ test('reset clears cast and outgoing crossfade without changing resident identit
   assert(rig.position.x > 3);
   motion.resetPose();
   assert.equal(motion.currentMotion, 'resident');
-  assert.equal(rig.position.x, 3);
+  assert.equal(rig.position.x, 0);
   frames(motion, 0);
-  assert.equal(rig.position.x, 3);
+  assert.equal(rig.position.x, 0);
   motion.play('inscribe');
   motion.animate(0.2, 0);
   assert.equal(motion.currentMotion, 'inscribe');

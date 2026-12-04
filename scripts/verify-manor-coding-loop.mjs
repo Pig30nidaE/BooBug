@@ -181,6 +181,38 @@ try {
     await page.screenshot({ path: path.join(output, 'native-array.png') });
     console.log('PASS actual native array and allocated memory rendering');
 
+    const heapSteps = await page.evaluate(async () => {
+      const { actions, store } = await import(window.codingTestModule);
+      actions.stopDebug();
+      actions.openProject({ name: 'heap-inspection', access: 'readonly', notice: null,
+        entries: [{ path: 'main.c', text: '#include <stdlib.h>\nint main(void) {\n  void *leak = malloc(16);\n  void *released = malloc(8);\n  free(released);\n  return leak == NULL;\n}\n' }] }, null);
+      await actions.runNative();
+      const log = store.getState().session.log;
+      const exit = log.findLastIndex(snapshot => snapshot.status === 'terminated');
+      const beforeExit = log.findLastIndex(snapshot => snapshot.status === 'running' &&
+        snapshot.heap.some(block => !block.freed) && snapshot.heap.some(block => block.freed));
+      if (exit < 0 || beforeExit < 0) throw new Error('Heap snapshots not recorded');
+      actions.select(exit);
+      return { exitStep: log[exit].step, beforeExit, beforeStep: log[beforeExit].step };
+    });
+    await page.waitForFunction(step => document.querySelector('.manor-viewport')?.dataset.shownStep === String(step), heapSteps.exitStep);
+    await manor.getByRole('button', { name: 'Inspect values', exact: true }).click();
+    const heap = manor.getByRole('region', { name: 'Recorded heap', exact: true });
+    await heap.getByText(/Live at exit · Leak/).waitFor();
+    assert.match(await heap.innerText(), /16 B · Live at exit · Leak/);
+    assert.match(await heap.innerText(), /8 B · Freed/);
+    assert.match(await heap.innerText(), /Open allocation/);
+    await page.evaluate(async index => {
+      const { actions } = await import(window.codingTestModule);
+      actions.select(index);
+    }, heapSteps.beforeExit);
+    await page.waitForFunction(step => document.querySelector('.manor-viewport')?.dataset.shownStep === String(step), heapSteps.beforeStep);
+    assert.match(await heap.innerText(), /16 B · Live/);
+    assert.doesNotMatch(await heap.innerText(), /Live at exit|Leak/);
+    assert.match(await heap.innerText(), /8 B · Freed/);
+    await manor.getByRole('button', { name: 'Close execution details', exact: true }).click();
+    console.log('PASS heap inspection at exit and after rewind');
+
     // A helper tab edits its own accepted source while the entry owns the run.
     await page.evaluate(async () => {
       const { actions } = await import(window.codingTestModule);

@@ -80,12 +80,12 @@ export function ManorInspectionPanel({ snapshot, execution, selection, source,
       <button type="button" onClick={() => onEdit(frame.fn, undefined, frame.file)}>Edit function source</button>
     </>}
     <section className="manor-inspection-heap" aria-label="Recorded heap">
-      <h3>Heap · {liveHeap.length} live · {liveHeap.reduce((bytes, block) => bytes + block.size, 0)} B</h3>
+      <h3>Heap · {liveHeap.length} live · {liveHeap.reduce((bytes, block) => bytes + block.size, 0)} B · {snapshot.heap.length - liveHeap.length} freed</h3>
       {selection.blockId !== undefined && !snapshot.heap.some(block => block.id === selection.blockId) &&
         <p>Block #{selection.blockId} was not recorded in this snapshot.</p>}
       {snapshot.heap.length === 0 ? <p>No heap blocks recorded.</p> : snapshot.heap.map(block =>
         <div key={block.id} data-inspected={selection.blockId === block.id}>
-          <strong>Block #{block.id} · {block.size} B · {block.freed ? 'Freed' : 'Live'}</strong>
+          <strong>Block #{block.id} · {block.size} B · {block.freed ? 'Freed' : snapshot.status === 'terminated' ? 'Live at exit · Leak' : 'Live'}</strong>
           {block.address && <code>{block.address}</code>}
           <span>{block.freed ? 'Storage released' : block.bytes
             ? `Recorded bytes: ${block.bytes.map(byte => byte.toString(16).padStart(2, '0')).join(' ')}${block.bytesTruncated ? ' … (partial)' : ''}`

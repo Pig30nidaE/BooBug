@@ -36,9 +36,6 @@ const DEFAULT_DEPTH = 7.8;
 export const HALL_HALF = 2;
 export const DOOR_HALF = 0.84;
 export const RADIUS = 0.22;
-export const STAIRS_TOP = 6;
-export const STAIRS_BOTTOM = 10;
-export const CRYPT_DEPTH = 1.6;
 
 export function contains(area: Bounds, x: number, z: number, margin = 0): boolean {
   return x > area.left + margin && x < area.right - margin &&
@@ -134,10 +131,8 @@ export function manorLayout(
   const spines = wings.length > 1 ? [west, east].map(x => ({
     left: x - 2, right: x + 2, back: wings[wings.length - 1].z - 1, front: 1,
   })) : [];
-  const garden = { left: east - 3.5, right: east + 3.5, back: 2, front: STAIRS_TOP };
-  const stairs = { left: east - 1.5, right: east + 1.5, back: 6, front: 10 };
-  const crypt = { left: east - 4.8, right: east + 4.8, back: 10, front: 22 };
-  return { rooms, wings, columns, spines, garden, stairs, crypt, east, west };
+  const garden = { left: east - 3.5, right: east + 3.5, back: 2, front: 6 };
+  return { rooms, wings, columns, spines, garden, east, west };
 }
 
 export interface Layout {
@@ -146,23 +141,16 @@ export interface Layout {
   columns: number;
   spines: Bounds[];
   garden: Bounds;
-  stairs: Bounds;
-  crypt: Bounds;
   east: number;
   west: number;
 }
 
-export function floorHeight(layout: Layout, x: number, z: number): number {
-  if (Math.abs(x - layout.east) > 4.9 || z <= STAIRS_TOP) return 0;
-  return -CRYPT_DEPTH * Math.min(1, (z - STAIRS_TOP) / (STAIRS_BOTTOM - STAIRS_TOP));
-}
 
 export function walkable(layout: Layout, open: ReadonlySet<string>, x: number, z: number): boolean {
   if (layout.wings.some(wing => contains(wing.bounds, x, z, RADIUS))) return true;
   if (layout.spines.some(spine => contains(spine, x, z, RADIUS))) return true;
-  if (contains(layout.garden, x, z, RADIUS) || contains(layout.stairs, x, z, RADIUS)) return true;
-  if (contains(layout.crypt, x, z, RADIUS)) return true;
-  if (Math.abs(x - layout.east) < 1.25 && z > 1.7 && z < 10.3) return true;
+  if (contains(layout.garden, x, z, RADIUS)) return true;
+  if (Math.abs(x - layout.east) < 1.25 && z > 1.7 && z < 2.3) return true;
   for (const room of layout.rooms) {
     if (Math.abs(x - room.x) < DOOR_HALF && Math.abs(z - room.door.z) < 0.35) {
       return open.has(room.name);
@@ -216,7 +204,6 @@ function accessHall(layout: Layout, from: Point) {
     return { wing: room.wing, x: room.x, path: [...path, { x: room.x, z: hall }] };
   }
   if (contains(layout.garden, from.x, from.z) ||
-      contains(layout.stairs, from.x, from.z) || contains(layout.crypt, from.x, from.z) ||
       (from.z > HALL_HALF && Math.abs(from.x - layout.east) < 1.25)) {
     return { wing: 0, x: layout.east,
       path: [{ x: layout.east, z: from.z }, { x: layout.east, z: 0 }] };
@@ -271,12 +258,10 @@ export function workbenchRoute(layout: Layout, from: Point, room: Room): Point[]
   return [...roomRoute(layout, from, room), workbenchStand(room)];
 }
 
-export function graveyardRoute(layout: Layout, from: Point): Point[] {
-  const access = accessHall(layout, from);
-  const path = from.z > HALL_HALF && access.x === layout.east && access.path.length === 2
-    ? access.path.slice(0, 1) : hallRoute(layout, from, 0, layout.east);
-  return [...path, { x: layout.east, z: 13.45 }];
+export function corridorRoute(layout: Layout, from: Point): Point[] {
+  return hallRoute(layout, from, 0, layout.east);
 }
+
 
 // A call or return in flow mode: walk inside the room being left to its door (`approach`), then
 // appear at the door of the room being entered and walk to the station (`arrive`). Neither

@@ -13,24 +13,23 @@ const MODELS = {
   kitchen: 'dungeon/table_medium_decorated_A', shelf: 'dungeon/shelf_large',
   chair: 'dungeon/chair', candle: 'dungeon/candle_lit',
   banner: 'dungeon/banner_patternA_red', blueBanner: 'dungeon/banner_patternA_blue',
-  stairs: 'dungeon/stairs_long', dirt: 'dungeon/floor_dirt_large',
+  dirt: 'dungeon/floor_dirt_large',
   gardenArch: 'halloween/arch', pumpkin: 'halloween/pumpkin_orange_jackolantern',
   tree: 'halloween/tree_dead_large_decorated', fence: 'halloween/fence',
   shrine: 'halloween/shrine_candles', coffin: 'halloween/coffin_decorated',
   cross: 'kenney/gravestone-cross', broken: 'kenney/gravestone-broken',
-  round: 'kenney/gravestone-round', lantern: 'kenney/lantern-candle',
+  lantern: 'kenney/lantern-candle',
   plot: 'kenney/grave', iron: 'kenney/iron-fence', ghost: 'kenney/character-ghost',
   medallion: 'dungeon/floor_tile_small_decorated', torch: 'dungeon/torch_lit',
   chest: 'dungeon/chest', shield: 'dungeon/sword_shield_broken',
-  mausoleum: 'halloween/crypt', yellowPumpkin: 'halloween/pumpkin_yellow_jackolantern',
-  memorial: 'halloween/plaque_candles', bench: 'halloween/bench_decorated',
+  yellowPumpkin: 'halloween/pumpkin_yellow_jackolantern', bench: 'halloween/bench_decorated',
   standingLight: 'halloween/lantern_standing', orangePine: 'halloween/tree_pine_orange_medium',
 };
 export type Model = keyof typeof MODELS;
 
 const ESSENTIAL_MODELS: readonly Model[] = [
-  'stone', 'wood', 'wall', 'lowWall', 'window', 'doorway', 'desk', 'kitchen', 'stairs', 'dirt',
-  'cross', 'broken', 'round', 'lantern', 'plot', 'iron', 'ghost', 'medallion', 'chest',
+  'stone', 'wood', 'wall', 'lowWall', 'window', 'doorway', 'desk', 'kitchen', 'dirt',
+  'cross', 'broken', 'lantern', 'plot', 'iron', 'ghost', 'medallion', 'chest',
 ];
 
 export interface ManorLoadProgress {

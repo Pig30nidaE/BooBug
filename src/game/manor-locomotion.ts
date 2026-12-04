@@ -4,7 +4,7 @@ export type Gait = 'walk' | 'run' | 'residentWalk';
 export const GAITS = {
   walk: { speed: 1.28, clipSpeed: 0.86, contacts: [0.04, 0.54] },
   run: { speed: 4.15, clipSpeed: 4.65, contacts: [0.025, 0.525] },
-  residentWalk: { speed: 1.24, clipSpeed: 0.55, contacts: [0.04, 0.54] },
+  residentWalk: { speed: 1.24 },
 } as const;
 
 const ACCELERATION = 4.8;

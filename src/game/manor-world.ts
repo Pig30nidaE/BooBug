@@ -8,7 +8,7 @@ import {
 } from 'three';
 import type { Object3D } from 'three';
 import type { CharacterPreview, CharacterStyle } from '../state/character-style.ts';
-import type { HeapBlock, Snapshot } from '../interp/types.ts';
+import type { Snapshot } from '../interp/types.ts';
 import { KEY_CODE } from '../state/keys.ts';
 import type { ExecutionBeat } from '../state/manor-execution.ts';
 import {
@@ -21,12 +21,12 @@ import { ManorTrap } from './manor-trap.ts';
 import { ManorRoomStage } from './manor-room-stage.ts';
 import type { ManorInspection } from './manor-stage-model.ts';
 import { isObjectClick, takeoverPoint } from './manor-takeover.ts';
-import { buildManor, plotPosition, updateBillboard } from './manor-architecture.ts';
+import { buildManor, updateBillboard } from './manor-architecture.ts';
 import { ManorEffects } from './manor-effects.ts';
 import { EXECUTION_MOTION, executionPose } from './manor-execution-motion.ts';
 import type { ExecutionPose } from './manor-execution-motion.ts';
 import {
-  callTransit, contains, CRYPT_DEPTH, floorHeight, graveyardRoute, manorLayout, returnTransit,
+  callTransit, contains, corridorRoute, manorLayout, returnTransit,
   roomToWorld, stationRoute, walkable, wingAt, workbenchRoute, workbenchStand,
 } from './manor-layout.ts';
 import type { Point, Room } from './manor-layout.ts';
@@ -45,7 +45,6 @@ import {
 import { frameValues, valueLabel } from '../state/manor-execution.ts';
 
 const KEYS = new Set<string>(MANOR_MOVE_KEYS);
-const PLOTS_PER_PAGE = 12;
 const MOTION = '(prefers-reduced-motion: reduce)';
 const MOON = new Color(0x201e35);
 const DUSK = new Color(0x403346);
@@ -73,8 +72,7 @@ type Target =
   | { kind: 'call'; label: string; fromRoom: string; targetRoom: string; line: number; returnPos: Point }
   | { kind: 'exit'; label: string; fromRoom: string; line: number }
   | { kind: 'door'; label: string; name: string }
-  | { kind: 'resident'; label: string; name: string }
-  | { kind: 'heap'; label: string; block: HeapBlock; status: string };
+  | { kind: 'resident'; label: string; name: string };
 
 export interface ManorHud {
   phase: PresentationPhase;
@@ -89,9 +87,6 @@ export interface ManorHud {
   destination: string;
   offer: string;
   overflow: string;
-  page: number;
-  pages: number;
-  heaps: number;
   executionDestination: string;
   map: ManorMapPosition;
   // Where the explorer aims while editing: X deletes the statement at `line` (when `deletable`),
@@ -165,12 +160,10 @@ export class ManorWorld {
   private readonly keys = new Set<string>();
   private readonly unlocked = new Set<string>();
   private readonly open = new Set<string>();
-  private readonly plots = new Group();
   private readonly relic = new Group();
   private readonly targetReticle = new Group();
   private readonly summonReticle = new Group();
   private readonly eventOrigin = new Vector3();
-  private readonly plotMotion: { object: Group; release: boolean }[] = [];
   private readonly fog = new FogExp2(MOON, 0.039);
   private readonly dust: Points<BufferGeometry, PointsMaterial>;
   private readonly resize: ResizeObserver;
@@ -198,8 +191,6 @@ export class ManorWorld {
   private building: ReturnType<typeof buildManor> | undefined;
   private residentRoute: Point[] = [];
   private walkRoute: Point[] = [];
-  private plotTargets: { position: Point; block: HeapBlock; status: string; head: Group }[] = [];
-  private ghosts: Group[] = [];
   private target: Target | undefined;
   private snapshot: Snapshot | undefined;
   private pendingSnapshot: Snapshot | undefined;
@@ -251,7 +242,6 @@ export class ManorWorld {
   private actUntil = 0;
   private destination = '';
   private walkingToCursor = false;
-  private page = 0;
   private hudKey = '';
   private hudSnapshot: Snapshot | undefined;
   private locatedKey: string | null = null;
@@ -279,7 +269,7 @@ export class ManorWorld {
     });
     this.moon.shadow.bias = -0.00035;
     this.moon.shadow.normalBias = 0.06;
-    this.scene.add(this.sky, this.moon, this.moon.target, this.plots, this.signal, ...this.lamps);
+    this.scene.add(this.sky, this.moon, this.moon.target, this.signal, ...this.lamps);
     this.relic.add(prop(assets, 'chest', [0.62, 0.48]));
     this.relic.visible = false;
     this.scene.add(this.relic);
@@ -417,7 +407,7 @@ export class ManorWorld {
         if (cur?.plan && !walkable(this.layout, this.open, p.x, p.z)) {
           const fallback = cur.plan.stations.at(-1)?.stand ?? ROOM_DOOR;
           const w = roomToWorld(this.layout, cur, fallback);
-          p.set(w.x, floorHeight(this.layout, w.x, w.z), w.z);
+          p.set(w.x, 0, w.z);
         }
         this.updateFlowVisuals();
         return;
@@ -440,7 +430,7 @@ export class ManorWorld {
       if (cur?.plan && !walkable(this.layout, this.open, p.x, p.z)) {
         const fallback = cur.plan.stations.at(-1)?.stand ?? ROOM_DOOR;
         const w = roomToWorld(this.layout, cur, fallback);
-        p.set(w.x, floorHeight(this.layout, w.x, w.z), w.z);
+        p.set(w.x, 0, w.z);
       }
       return;
     }
@@ -454,9 +444,7 @@ export class ManorWorld {
     this.doorAt = null;
     this.unlocked.clear();
     this.open.clear();
-    this.page = 0;
     this.resetView();
-    this.drawPlots();
   }
 
   private clearBuilding(): void {
@@ -572,7 +560,7 @@ export class ManorWorld {
       );
       if (!position) return false;
       this.player.object.position.set(
-        position.x, floorHeight(this.layout, position.x, position.z), position.z,
+        position.x, 0, position.z,
       );
       this.player.object.rotation.y = this.resident.object.rotation.y;
       this.explorerMotor.speed = 0;
@@ -611,7 +599,6 @@ export class ManorWorld {
     this.shownExecution = this.pendingExecution;
     this.pendingSnapshot = undefined;
     this.pendingExecution = null;
-    this.drawPlots();
     this.roomStage.show(this.snapshot, this.layout, this.shownExecution, this.active);
     this.lastTargetAt = -1;
     this.updateFlowVisuals();
@@ -691,8 +678,7 @@ export class ManorWorld {
     const pos = actor.object.position;
     this.effects.flash(pos.clone(), this.clock);
     if (openRoom) this.unlocked.add(openRoom);
-    const y = floorHeight(this.layout, dest.x, dest.z);
-    pos.set(dest.x, y, dest.z);
+    pos.set(dest.x, 0, dest.z);
     motor.speed = 0;
     this.effects.flash(pos.clone(), this.clock);
   }
@@ -736,7 +722,7 @@ export class ManorWorld {
           this.teleportActor(this.resident, this.residentMotor, stand, room.name);
           if (this.follow) this.followPoint.set(stand.x, this.followPoint.y, stand.z);
         } else {
-          position.set(stand.x, floorHeight(this.layout, stand.x, stand.z), stand.z);
+          position.set(stand.x, 0, stand.z);
         }
         this.residentRoute = [];
         this.residentMotor.speed = 0;
@@ -779,12 +765,6 @@ export class ManorWorld {
     this.relic.visible = false;
     this.pose = undefined;
     this.signal.color.setHex(this.snapshot?.error ? 0xff735e : 0x76e4ca);
-    for (const plot of this.plotMotion) {
-      if (plot.release) plot.object.removeFromParent();
-      else plot.object.scale.setScalar(1);
-    }
-    this.plotMotion.length = 0;
-
   }
 
   private startExecution(execution: ExecutionBeat): void {
@@ -810,21 +790,6 @@ export class ManorWorld {
       this.resident.play(this.pose, ACTION_DURATION);
     }
 
-    if (this.motion.matches) return;
-    for (const plot of this.plotTargets) {
-      const change = execution.heap.findLast(event => event.block.id === plot.block.id);
-      if (change?.kind === 'allocate') {
-        this.plotMotion.push({ object: plot.head, release: false });
-      } else if (change?.kind === 'release') {
-        const previous = new Group();
-        const stone = prop(this.assets, 'cross', [0.78, 0.98]);
-        previous.position.copy(plot.head.position);
-        previous.add(stone);
-        this.plots.add(previous);
-        this.plotMotion.push({ object: previous, release: true });
-        this.plotMotion.push({ object: plot.head, release: false });
-      }
-    }
   }
 
   private animateExecution(time: number): void {
@@ -838,15 +803,7 @@ export class ManorWorld {
       this.relic.scale.setScalar(rising ? Math.max(0.05, Math.sin(t * Math.PI)) : Math.max(0.05, 1 - t));
       this.relic.rotation.y = this.motion.matches ? 0 : t * Math.PI;
     }
-    for (const plot of this.plotMotion) {
-      const progress = 1 - Math.pow(1 - phase, 3);
-      plot.object.scale.setScalar(plot.release ? Math.max(0.001, 1 - progress) : Math.max(0.001, progress));
-      if (plot.release && phase === 1) plot.object.removeFromParent();
-    }
-    if (phase === 1) {
-      this.pose = undefined;
-      this.plotMotion.length = 0;
-    }
+    if (phase === 1) this.pose = undefined;
   }
 
   // Move explorer directly to the editor cursor's room/line without taking focus away.
@@ -877,12 +834,13 @@ export class ManorWorld {
     this.host.focus({ preventScroll: true });
   }
 
-  goToGraveyard(): void {
+  goToCorridor(): void {
     if (!this.beginExploration()) return;
-    this.walkRoute = graveyardRoute(this.layout, this.player.object.position);
-    this.destination = 'Heap graveyard';
+    this.walkRoute = corridorRoute(this.layout, this.player.object.position);
+    this.destination = 'Entry corridor';
     this.host.focus({ preventScroll: true });
   }
+
 
   resetView(): void {
     this.cancelWalk();
@@ -962,17 +920,12 @@ export class ManorWorld {
     this.actions.inspect(this.snapshot, selection);
   }
 
-  editPage(delta: number): void {
-    this.page += delta;
-    this.drawPlots();
-  }
 
   interact = (): void => {
     const target = this.target;
     if (!target || (this.flowMode && this.follow)) return;
-    // Opening a grave's chest uses the chest motion; everything else the generic reach.
-    this.player.play(target.kind === 'heap' ? 'openChest' : 'interact');
-    this.actUntil = this.manualClock + (target.kind === 'heap' ? 1.1 : 0.7);
+    this.player.play('interact');
+    this.actUntil = this.manualClock + 0.7;
     this.effects.flash(this.player.object.position, this.clock);
     switch (target.kind) {
       case 'door':
@@ -1045,41 +998,9 @@ export class ManorWorld {
           this.editRoom(target.name);
         }
         break;
-      case 'heap':
-        this.actions.sound('spark');
-        this.inspect({ frameIndex: (this.snapshot?.frames.length ?? 0) - 1, blockId: target.block.id });
-        break;
     }
   };
 
-  private drawPlots(): void {
-    this.plots.clear();
-    this.plotTargets = [];
-    this.ghosts = [];
-    const blocks = this.snapshot?.heap ?? [];
-    const pages = Math.max(1, Math.ceil(blocks.length / PLOTS_PER_PAGE));
-    this.page = Math.max(0, Math.min(pages - 1, this.page));
-    const start = this.page * PLOTS_PER_PAGE;
-    for (let i = start; i < Math.min(start + PLOTS_PER_PAGE, blocks.length); i++) {
-      const block = blocks[i];
-      const position = plotPosition(this.layout, i, start / 4);
-      const leak = !block.freed && this.snapshot?.status === 'terminated';
-      const status = block.freed ? 'Released' : leak ? 'Live at exit' : 'Allocated';
-      const ground = prop(this.assets, 'plot', [1.42, 0.1, 1.55]);
-      ground.position.set(position.x, -CRYPT_DEPTH, position.z);
-      const head = new Group();
-      head.add(prop(this.assets, block.freed ? 'broken' : 'cross', [0.78, block.freed ? 0.38 : 0.98]));
-      head.position.set(position.x, -CRYPT_DEPTH, position.z - 0.61);
-      this.plotTargets.push({ position, block, status, head });
-      this.plots.add(ground, head);
-      if (leak) {
-        const ghost = prop(this.assets, 'ghost', [0.69]);
-        ghost.position.set(position.x, -CRYPT_DEPTH + 0.45, position.z);
-        this.plots.add(ghost);
-        this.ghosts.push(ghost);
-      }
-    }
-  }
 
   private nearestEditableStation(): {
     room: Room;
@@ -1424,7 +1345,6 @@ export class ManorWorld {
     p.x += x;
     const z = !collide || this.canStand(actor, p.x, p.z + dz) ? dz : 0;
     p.z += z;
-    p.y = floorHeight(this.layout, p.x, p.z);
     return Math.hypot(x, z);
   }
 
@@ -1436,9 +1356,7 @@ export class ManorWorld {
     const room = this.layout.rooms.find(item => contains(item.bounds, x, z));
     const wing = wingAt(this.layout, { x, z });
     let where = room ? room.name + '()' : wing === 0 ? 'Entry corridor' : 'Wing ' + (wing + 1) + ' corridor';
-    if (contains(this.layout.crypt, x, z)) where = 'Heap graveyard';
-    else if (contains(this.layout.stairs, x, z)) where = 'Crypt stairs';
-    else if (contains(this.layout.garden, x, z)) where = 'Walled garden';
+    if (contains(this.layout.garden, x, z)) where = 'Walled garden';
 
     for (const { room: door } of this.building?.doors ?? []) {
       const gap = Math.hypot(x - door.x, z - door.door.z);
@@ -1544,25 +1462,13 @@ export class ManorWorld {
       candidate = { kind: 'resident', label: 'Inspect execution resident', name: this.residentRoom };
       distance = near;
     }
-    for (const plot of this.plotTargets) {
-      const gap = Math.hypot(x - plot.position.x, z - plot.position.z);
-      if (gap >= distance) continue;
-      distance = gap;
-      candidate = {
-        kind: 'heap', block: plot.block, status: plot.status,
-        label: `Block #${plot.block.id} · ${plot.block.size} B · ${plot.block.allocFn}:${plot.block.allocLine}`,
-      };
-    }
     if (following) {
       candidate = room && !this.isInTransit()
         ? { kind: 'resident', label: 'Inspect ' + room.name + '() values', name: room.name }
         : undefined;
     }
     this.target = candidate;
-    const heaps = this.snapshot?.heap.length ?? 0;
-    const pages = Math.max(1, Math.ceil(heaps / PLOTS_PER_PAGE));
-    const offer = candidate?.kind === 'heap'
-      ? candidate.label + ' · ' + candidate.status : candidate?.label ?? '';
+    const offer = candidate?.label ?? '';
     const player = this.player.object.position;
     const playerWing = following ? wingAt(this.layout, player) : wing;
     const playerRoom = following
@@ -1583,7 +1489,7 @@ export class ManorWorld {
     } : null;
     const key = JSON.stringify([
       aim?.room, aim?.line, aim?.deletable,
-      this.phase(), this.paused, this.snapshot?.step, where, offer, this.page, heaps, this.destination, playerWing, playerRoom, executionDestination,
+      this.phase(), this.paused, this.snapshot?.step, where, offer, this.destination, playerWing, playerRoom, executionDestination,
       Math.round(player.x * 10), Math.round(player.z * 10),
       Math.round(resident.x * 10), Math.round(resident.z * 10),
       Math.round(map.heading * 10), route.length, pit !== null, this.follow,
@@ -1597,7 +1503,7 @@ export class ManorWorld {
         shownSnapshot: this.snapshot, shownExecution: this.shownExecution,
         where, wing: playerWing, room: playerRoom, viewedRoom: room?.name,
         destination: this.destination,
-        offer, page: this.page, pages, heaps, executionDestination, map, aim,
+        offer, executionDestination, map, aim,
         overflow: this.roomStage.overflowLabel,
       });
     }
@@ -1703,8 +1609,7 @@ export class ManorWorld {
     if (this.active && this.replaySnapshot && this.snapshot?.error && !this.isInTransit()) {
       this.trap.show(this.snapshot.error, this.building.hatches.get(this.residentRoom ?? ''), resident, time);
     }
-    resident.y = floorHeight(this.layout, resident.x, resident.z) +
-      this.trap.update(time, dt, this.motion.matches);
+    resident.y = this.trap.update(time, dt, this.motion.matches);
     this.resident.object.rotation.z = this.motion.matches ? 0 : resident.y * 0.1;
     if (residentSpeed > WALK_TO_RUN) this.resident.play('run');
     else if (residentSpeed > 0.035) this.resident.play(this.flowMode ? 'walk' : 'residentWalk');
@@ -1734,8 +1639,7 @@ export class ManorWorld {
     this.followPoint.lerp(this.viewTarget, this.motion.matches ? 1 : 1 - Math.exp(-6 * wallDelta));
     this.viewTarget.copy(this.followPoint);
     // Keep the camera above the opening while the guide falls below the floor.
-    this.viewTarget.y = floorHeight(this.layout, focus.x, focus.z);
-    this.viewTarget.y += this.studio ? 0.92 : 0.68;
+    this.viewTarget.y = this.studio ? 0.92 : 0.68;
     const response = this.motion.matches ? 1 : 1 - Math.exp(-13 * wallDelta);
     this.yaw = MathUtils.lerp(this.yaw, this.desiredYaw, response);
     const pitch = !this.studio && this.follow && this.trap.occupied
@@ -1805,7 +1709,7 @@ export class ManorWorld {
       sign.material.opacity = this.motion.matches ? targetOpacity
         : MathUtils.damp(sign.material.opacity, targetOpacity, 14, wallDelta);
     }
-    this.cameraRay.origin.set(focus.x, floorHeight(this.layout, focus.x, focus.z) + 0.82, focus.z);
+    this.cameraRay.origin.set(focus.x, 0.82, focus.z);
     this.cameraRay.direction.copy(this.camera.position).sub(this.cameraRay.origin).normalize();
     for (const cutaway of this.building.cutaways) {
       let obscured = this.cameraRay.intersectBox(cutaway.bounds, this.intersection) !== null &&
@@ -1815,7 +1719,7 @@ export class ManorWorld {
         this.cameraRay.direction.copy(this.camera.position).sub(this.cameraRay.origin).normalize();
         obscured ||= this.cameraRay.intersectBox(cutaway.bounds, this.intersection) !== null &&
           this.intersection.distanceToSquared(this.cameraRay.origin) < orbit * orbit;
-        this.cameraRay.origin.set(focus.x, floorHeight(this.layout, focus.x, focus.z) + 0.82, focus.z);
+        this.cameraRay.origin.set(focus.x, 0.82, focus.z);
         this.cameraRay.direction.copy(this.camera.position).sub(this.cameraRay.origin).normalize();
       }
       const cx = (cutaway.bounds.min.x + cutaway.bounds.max.x) / 2 - focus.x;
@@ -1872,12 +1776,8 @@ export class ManorWorld {
     }
     const guide = this.follow ? this.residentRoute : this.walkRoute;
     const next = guide.find(point => Math.hypot(point.x - focus.x, point.z - focus.z) > 0.55);
-    if (next) this.waypoint.set(next.x, floorHeight(this.layout, next.x, next.z), next.z);
+    if (next) this.waypoint.set(next.x, 0, next.z);
     this.effects.update(this.lamps, focus, next ? this.waypoint : undefined, time, this.motion.matches);
-    for (const [index, ghost] of this.ghosts.entries()) {
-      ghost.position.y = -CRYPT_DEPTH + 0.52 + (this.motion.matches ? 0 : Math.sin(time * 1.7 + index) * 0.16);
-      ghost.rotation.y = this.yaw;
-    }
     this.dust.position.set(cameraX, 0, this.followPoint.z);
     this.dust.rotation.y = this.motion.matches ? 0 : time * 0.043;
     if (wallTime - this.lastTargetAt > 0.09) {

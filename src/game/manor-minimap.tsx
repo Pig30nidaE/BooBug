@@ -17,12 +17,11 @@ interface Props {
   activeRoom: string | undefined;
   fault: string | null;
   onRoom: (name: string) => void;
-  onGraveyard: () => void;
   onClose: () => void;
 }
 
 export function ManorMinimap({
-  layout, position, following, activeRoom, fault, onRoom, onGraveyard, onClose,
+  layout, position, following, activeRoom, fault, onRoom, onClose,
 }: Props) {
   const [selectedWing, setSelectedWing] = useState<number | null>(null);
   const left = layout.west - 3;
@@ -30,9 +29,8 @@ export function ManorMinimap({
 
   const focus = following && position.guide ? position.guide : position.player;
   const wing = Math.min(layout.wings.length - 1, selectedWing ?? wingAt(layout, focus));
-  const inCrypt = selectedWing === null && focus.z > 6;
-  const back = inCrypt ? 5 : layout.wings[wing].z - 11;
-  const height = inCrypt ? 19 : 22;
+  const back = layout.wings[wing].z - 11;
+  const height = 22;
   const here = layout.rooms.find(room => room.wing === wing &&
     focus.x >= room.bounds.left && focus.x <= room.bounds.right &&
     focus.z >= room.bounds.back && focus.z <= room.bounds.front)?.name;
@@ -46,19 +44,18 @@ export function ManorMinimap({
         <div className="minimap-level">
           <button type="button" aria-label="Previous wing" disabled={wing === 0}
             onClick={() => setSelectedWing(wing - 1)}>←</button>
-          <span>{inCrypt ? 'Heap garden' : 'Wing ' + (wing + 1) + ' / ' + layout.wings.length}</span>
+          <span>Wing {wing + 1} / {layout.wings.length}</span>
           <button type="button" aria-label="Next wing" disabled={wing >= layout.wings.length - 1}
             onClick={() => setSelectedWing(wing + 1)}>→</button>
           {selectedWing !== null && <button type="button" onClick={() => setSelectedWing(null)}>Locate</button>}
         </div>
         <svg id="manor-minimap-map" viewBox={`${left} ${back} ${width} ${height}`}
           role="group" aria-label="Rooms and current route">
-          {[...layout.wings.map(wing => wing.bounds), ...layout.spines,
-            layout.garden, layout.stairs, layout.crypt].map((area, index) => (
+          {[...layout.wings.map(wing => wing.bounds), ...layout.spines, layout.garden].map((area, index) => (
             <rect key={index} className="minimap-passage" x={area.left} y={area.back}
               width={area.right - area.left} height={area.front - area.back} />
           ))}
-          {layout.rooms.filter(room => room.wing === wing && !inCrypt).map(room => (
+          {layout.rooms.filter(room => room.wing === wing).map(room => (
             <g key={room.name} role="button" tabIndex={0} aria-label={'Minimap: walk to ' + room.name}
               className="minimap-room" data-running={activeRoom === room.name}
               onClick={() => onRoom(room.name)} onKeyDown={event => {
@@ -76,13 +73,6 @@ export function ManorMinimap({
               <path d={`M${room.x - 0.7},${room.door.z} h1.4`} className="minimap-door" />
             </g>
           ))}
-          <g role="button" tabIndex={0} className="minimap-room" aria-label="Minimap: walk to graveyard"
-            onClick={onGraveyard} onKeyDown={event => {
-              if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onGraveyard(); }
-            }}>
-            <rect x={layout.crypt.left} y={layout.crypt.back} width={9.6} height={12} />
-            <text x={layout.east} y={17}>Heap</text>
-          </g>
           {position.route.length > 0 && <polyline className="minimap-route" points={route} />}
           <circle className="minimap-player" cx={position.player.x} cy={position.player.z} r={0.65} />
           {position.guide && <path className="minimap-guide"
@@ -96,7 +86,7 @@ export function ManorMinimap({
           </g>}
         </svg>
         <div className="minimap-legend"><span>● You</span><span>◆ Execution</span><span>! Fault</span></div>
-        <small className="minimap-location">{here ? here + '()' : inCrypt ? 'Heap garden' : 'Corridor'}</small>
+        <small className="minimap-location">{here ? here + '()' : 'Corridor'}</small>
         <small>Room numbers · full names in Floor plan</small>
     </aside>
   );
