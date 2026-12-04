@@ -4,7 +4,7 @@
 
 `design.md`의 PR 4개 순서로 작업한다. 작업 1과 2는 고치기 전 `main`(`532fce2` 이상)에서 했다. 작업 3–6은 PR 하나씩이고, 각 PR은 `main`에서 새 브랜치를 만드는 것으로 시작해 확인과 PR 설명으로 끝난다.
 
-- 기준 커밋은 `origin/main` `0d85e15`(PR #52 "chore: run the app with pnpm start" merge)다. 그 전 `532fce2`(PR #53)가 안 쓰는 모델과 `media/haunted-manor/README.md`를 이미 정리했으므로 이 작업 목록에는 그 일이 없다(bugfix.md 3.14). 작업 1, 3.1–3.8은 `532fce2` 위에서 했고, 커밋 `44000d2`(`chore/remove-biome`, 아직 push 안 함)에 있다. 로컬 `main`은 아직 `532fce2`다
+- 기준 커밋은 `origin/main` `0d85e15`(PR #52 "chore: run the app with pnpm start" merge)다. 그 전 `532fce2`(PR #53)가 안 쓰는 모델과 `media/haunted-manor/README.md`를 이미 정리했으므로 이 작업 목록에는 그 일이 없다(bugfix.md 3.14). 작업 1, 3.1–3.8은 `532fce2` 위에서 했고, `0d85e15` 위로 rebase해 커밋 `3f6d4b1`(`chore/remove-biome`, 아직 push 안 함)에 있다. 로컬 `main`은 아직 `532fce2`다
 - PR 1에 A(붙여 넣으면 깨지는 README 명령), B(e2e 다시 쓰기), C(#52 뒤 포트·실행·e2e 문서)를 더한다(2026-12-05 사람이 정함). 작업 3.9–3.15다. 그래서 PR 1은 400줄을 넘을 수 있고, 나누지 않는 대신 줄 수와 이유를 PR 설명에 적는다(G4)
 - 시작 전과 브랜치를 만들 때마다 **사람이** 로컬 `main`을 당긴다(`git switch main && git pull --ff-only`). Kiro는 `main`에서 pull·merge하지 않는다(`guard-main` 훅). 로컬 `main`이 `532fce2`보다 오래됐으면 Kiro는 멈추고 사람에게 당겨 달라고 한다
 - `main`에 직접 커밋하지 않는다(G1). 브랜치 이름은 `design.md` `### PR 나누기와 브랜치` 표를 따른다(G2)
@@ -66,7 +66,7 @@
   - _Requirements: 3.1, 3.4, 3.5_
 
 - [x] 3. PR 1: Biome 제거와 규칙 담당 표, README 명령·e2e·실행 문서 (`chore/remove-biome`)
-  - 3.1–3.8은 끝남(커밋 `44000d2`). 3.9–3.15는 사람이 PR 1에 더하기로 정한 A–C다
+  - 3.1–3.8은 끝남(커밋 `3f6d4b1`). 3.9–3.15는 사람이 PR 1에 더하기로 정한 A–C다
 
   - [x] 3.1 브랜치 만들기
     - 사람이 `git switch main && git pull --ff-only`로 `main`을 `532fce2` 이상으로 당긴다(Kiro는 `main`에서 pull·merge하지 않는다)
@@ -154,7 +154,7 @@
     - `git log --oneline origin/main..HEAD`가 커밋 하나를 보이고, `pnpm typecheck`가 통과한다
     - A–C의 반례를 고치기 전에 모은다: `design.md` `### Exploratory Bug Condition Checking` 7–11. 결과를 PR 설명 `## 왜`에 붙인다
     - _Bug_Condition: isBugCondition(item) for 1.13–1.20 (탐색만)_
-    - _Preservation: 3.18 `44000d2`의 정리와 #52 문장이 둘 다 남는다, stash 그대로_
+    - _Preservation: 3.18 `3f6d4b1`의 정리와 #52 문장이 둘 다 남는다, stash 그대로_
     - _Requirements: 1.13, 1.14, 1.15, 1.16, 1.17, 1.18, 1.19, 1.20, 3.18_
 
   - [x] 3.10 붙여 넣으면 깨지는 명령 블록 고치기 (A)
