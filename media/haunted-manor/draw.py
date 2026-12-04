@@ -14,7 +14,7 @@ from toolkit import add_tools
 from worldkit import add_world
 
 ROOT = Path(__file__).resolve().parent
-PUBLIC = ROOT.parents[1] / 'public' / 'assets' / ROOT.name
+OUTPUT = ROOT.parents[1] / 'release' / ROOT.name / 'atlas'
 INK = '#171722'
 IRON = '#282637'
 STEEL = '#41394e'
@@ -542,13 +542,13 @@ def output(preview_path):
         x += w + 4
         row_height = max(row_height, h)
     atlas = atlas.crop((0, 0, atlas.width, y + row_height + 2))
-    PUBLIC.mkdir(parents=True, exist_ok=True)
-    image_path = PUBLIC / 'manor.png'
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    image_path = OUTPUT / 'manor.png'
     atlas.save(image_path, optimize=True)
     data = dict(frames=rows, meta=dict(image='manor.png', format='RGBA8888',
                                      size=dict(w=atlas.width, h=atlas.height), scale='1'))
     lines = ',\n'.join(f'    {json.dumps(k)}: {json.dumps(v)}' for k, v in rows.items())
-    (PUBLIC / 'manor.json').write_text(
+    (OUTPUT / 'manor.json').write_text(
         '{\n  "frames": {\n' + lines + '\n  },\n  "meta": '
         + json.dumps(data['meta']) + '\n}\n', encoding='utf-8',
     )
@@ -585,7 +585,7 @@ def output(preview_path):
         },
         gallery=groups,
     )
-    sound = write_sounds(PUBLIC / 'audio')
+    sound = write_sounds(OUTPUT / 'audio')
     motion['sound'] = sound
     motion['soundCues'] = {
         'installPlank': 'hammer', 'replacePlank': 'hammer', 'removePlank': 'pry',
@@ -596,7 +596,7 @@ def output(preview_path):
         'puddleFall': 'splash', 'writeReadonly': 'spark', 'assertFailed': 'collapse',
         'threadsDeadlocked': 'lock', 'watchChanged': 'watch-bell', 'showRecording': 'tape-rewind',
     }
-    (PUBLIC / 'motion.json').write_text(json.dumps(motion, indent=2) + '\n', encoding='utf-8')
+    (OUTPUT / 'motion.json').write_text(json.dumps(motion, indent=2) + '\n', encoding='utf-8')
     if preview_path:
         template = (ROOT / 'preview.template').read_text(encoding='utf-8')
         encoded = base64.b64encode(image_path.read_bytes()).decode('ascii')
@@ -606,7 +606,7 @@ def output(preview_path):
         ).replace('/* MANOR_TEXTURE */', json.dumps('data:image/png;base64,' + encoded))
         audio = {
             name: 'data:audio/wav;base64,'
-            + base64.b64encode((PUBLIC / item['file']).read_bytes()).decode('ascii')
+            + base64.b64encode((OUTPUT / item['file']).read_bytes()).decode('ascii')
             for name, item in sound.items()
         }
         preview = preview.replace('/* MANOR_AUDIO */', json.dumps(audio))

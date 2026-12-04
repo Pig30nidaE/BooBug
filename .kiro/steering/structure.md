@@ -11,12 +11,14 @@ inclusion: always
 workspace-tools 작업 1에서 이 구조로 나눴다. `shell/`, `platform/`, `test-support/`, `server/bridge/`(clang + lldb-dap 브리지, 2026-11-29 결정)는 그 뒤에 더해졌다.
 
 ```
-package.json, pnpm-lock.yaml, tsconfig.json, vite.config.ts, index.html
+package.json, pnpm-lock.yaml, tsconfig.json, vite.config.ts, vite.demo.config.ts, index.html
 examples/        c/(내장 C 예제), native/(clang + LLDB 예제), interp/(해석기 예제와 기대 결과)
 public/assets/   manor-3d/ 에셋 (모델, 동작, audio/)
+media/           음원 생성 원본과 보존된 2D 아트 제작 자료
 scripts/         examples-regression.ts, e2e.sh, prepare-manor-assets.py,
                  verify-manor-*.mjs, record-manor-*.mjs(저택 브라우저 확인·녹화)
 server/bridge/   Vite dev 서버 플러그인: clang + lldb-dap 실행·녹화, live LLDB 세션 (Node)
+.github/workflows/  정적 브라우저 데모 배포
 src/
   interp/        해석기: 파서, 실행, 타입 (순수 TS)
   state/         공통 상태: 소스, 실행 기록, 선택, 브레이크포인트, 출력, 파일(files/),
@@ -25,6 +27,7 @@ src/
   game/          Three.js 3D 저택(manor-*), 흐름 방, 코드 패치
   shell/         상단 바, 왼쪽 아이콘 바, 크기 조절, 레이아웃 저장 (React)
   platform/      브라우저 디스크 접근(File System Access), 브리지 클라이언트. DOM은 여기서만
+  demo/          시뮬레이션 실행 기록, 메모리 작업 공간과 플랫폼 어댑터 (정적 데모 전용)
   test-support/  테스트 도우미
   main.tsx, app.tsx
 .kiro/
