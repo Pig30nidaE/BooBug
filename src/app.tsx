@@ -822,20 +822,20 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     const { layout: now, onToggle } = frameRef.current;
     if (!now[name]) onToggle(name);
   }, []);
-  // Switching Play (map >= 60%) vs Explore (editor >= 60%) adjusts the split ratio (1.4).
-  const lastDebugView = useRef(state.debugView);
-  useEffect(() => {
-    if (!isDebug) {
-      lastDebugView.current = state.debugView;
-      return;
-    }
-    if (lastDebugView.current !== state.debugView) {
-      lastDebugView.current = state.debugView;
-      const room = upper.current?.clientWidth ?? window.innerWidth;
-      onResize({ dockWidth: dockWidthForDebugView(state.debugView, room) });
-    }
-    if (state.debugView === 'explore') showPanel('code');
-  }, [isDebug, state.debugView, showPanel, onResize]);
+  const closeSourceEditor = useCallback(() => {
+    const { layout: now, onToggle } = frameRef.current;
+    if (now.code) onToggle('code');
+  }, []);
+  // Only the explicit mode toggle changes the source editor's width. Walking and
+  // stepping change which actor the camera follows without changing the layout.
+  const toggleDebugView = useCallback(() => {
+    setAnimating(false);
+    actions.toggleDebugView();
+    const view = store.getState().debugView;
+    const room = upper.current?.clientWidth ?? window.innerWidth;
+    onResize({ dockWidth: dockWidthForDebugView(view, room) });
+    if (view === 'explore') showPanel('code');
+  }, [onResize, showPanel]);
   const [followEditor, setFollowEditor] = useState<{ line: number; request: number } | null>(null);
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
@@ -1020,13 +1020,14 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
       showPanel('code');
       return;
     }
+    closeSourceEditor();
     const fn = symbol?.fn ?? room;
     const accepted = acceptedSource(store.getState(), selected) ?? selected.text;
     setCoding(previous => previous &&
       previous.fileId === selected.id
       ? { ...previous, room: fn, name }
       : { fileId: selected.id, room: fn, name, baseline: accepted });
-  }, [showPanel]);
+  }, [showPanel, closeSourceEditor]);
   const onManorExplore = useCallback(() => {
     setAnimating(false);
     if (store.getState().mode === 'debug') actions.setDebugView('explore');
@@ -1035,6 +1036,9 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
   const onManorPause = useCallback(() => setAnimating(false), []);
   const codingVisible = coding !== null &&
     coding.fileId === file.id;
+  useEffect(() => {
+    if (layout.code) setCoding(null);
+  }, [layout.code]);
   useEffect(() => {
     if (acceptedText === null || !codingVisible) return;
     setCoding(previous => previous && previous.baseline !== acceptedText
@@ -1344,8 +1348,9 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
     onStep,
     onStepIn,
     onStepOut,
+    toggleDebugView,
   });
-  shortcutRef.current = { isDebug, running, onRun, onStep, onStepIn, onStepOut };
+  shortcutRef.current = { isDebug, running, onRun, onStep, onStepIn, onStepOut, toggleDebugView };
   useEffect(() => {
     function onKey(e: KeyboardEvent): void {
       const { isDebug: dbg, running: canStep, onRun: run_, onStep: over, onStepIn: into, onStepOut: out } =
@@ -1355,7 +1360,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
       if (action === null) return;
       e.preventDefault();
       if (action === 'toggleView') {
-        actions.toggleDebugView();
+        shortcutRef.current.toggleDebugView();
         return;
       }
       if (!canStep) return;
@@ -1775,10 +1780,7 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
       if (session !== null) rewindTo(session.selected - 1);
     },
     onResume,
-    onToggleView: () => {
-      setAnimating(false);
-      actions.toggleDebugView();
-    },
+    onToggleView: toggleDebugView,
     onStop: () => {
       setAnimating(false);
       setExecution(null);
@@ -1870,63 +1872,8 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
         <div className="upper manor-workspace" ref={upper}
           style={{ '--dock-width': `${dockWidth}px` } as CSSProperties}>
           <main className="stage">
-            <div className="stage-head">
-              <div className="group">
-                <span className="live-dot" />
-                <span className="stage-title">Haunted manor</span>
-                <span className="chip">
-                  {!tracing
-                    ? `${project.name} · ${rooms.length} room(s)`
-                    : current.status === 'terminated' ? 'Execution finished'
-                      : `${current.status === 'error' ? 'Stopped' : 'Next'}: ${topFn}() · line ${highlightLine ?? '—'}`}
-                </span>
-              </div>
-              <div className="group">
-                <button type="button" className="btn-chip" aria-pressed={gameFocused}
-                  onClick={focusGame}>{gameFocused ? 'Restore panels' : 'Focus game'}</button>
-                <button
-                  type="button"
-                  className="btn-chip"
-                  aria-label="Manor sound"
-                  aria-pressed={!muted}
-                  onClick={() => setMuted((value) => !value)}
-                >
-                  Sound {muted ? 'off' : 'on'}
-                </button>
-                <div className="zoom">
-                  <button
-                    type="button"
-                    title="Zoom out"
-                    onClick={() => setZoomIndex((i) => Math.max(0, i - 1))}
-                  >
-                    −
-                  </button>
-                  <span>{Math.round(ZOOM_STEPS[zoomIndex] * 100)}%</span>
-                  <button
-                    type="button"
-                    title="Zoom in"
-                    onClick={() => setZoomIndex((i) => Math.min(ZOOM_STEPS.length - 1, i + 1))}
-                  >
-                    +
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  className="btn-icon boxed"
-                  title="Reset view"
-                  onClick={() => {
-                    manorHandle.current?.resetView();
-                    setZoomIndex(ZOOM_STEPS.indexOf(1));
-                  }}
-                >
-                  ⌖
-                </button>
-              </div>
-            </div>
             <div className="stage-canvas manor-stage">
-              <div className={`manor-map-frame ${
-                isDebug && state.debugView === 'explore' ? 'explore' : ''}`}
-                data-coding={codingVisible}>
+              <div className="manor-map-frame">
                 <ManorPlay
                   rooms={world.rooms}
                   purposes={world.purposes}
@@ -1968,11 +1915,23 @@ function Workbench({ state, session, file, frame, onResize, pane }: WorkbenchPro
                   mode={manorMode}
                   muted={muted}
                   zoom={ZOOM_STEPS[zoomIndex]}
+                  view={{
+                    focused: gameFocused,
+                    editing: codingVisible,
+                    sourceEditorOpen: layout.code,
+                    onCloseSourceEditor: closeSourceEditor,
+                    onFocus: focusGame,
+                    onToggleSound: () => setMuted(value => !value),
+                    onZoom: delta => setZoomIndex(i => Math.max(0, Math.min(ZOOM_STEPS.length - 1, i + delta))),
+                    onReset: () => {
+                      manorHandle.current?.resetView();
+                      setZoomIndex(ZOOM_STEPS.indexOf(1));
+                    },
+                  }}
                   cursorRoom={isFlow || isDebug && state.debugView === 'play' ? null : cursorRoom}
                   cursorLine={isFlow || isDebug && state.debugView === 'play' ? null : state.cursor.line}
                   followExecution={isFlow || isDebug && state.debugView === 'play'}
                   frameSource={frameSource}
-                  firstPerson={isDebug}
                   flow={isFlow}
                   flowStepMs={flowStepMs}
                   onDrawn={onDrawn}

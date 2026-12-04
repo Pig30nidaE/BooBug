@@ -379,7 +379,6 @@ button:disabled {
   position: relative;
 }
 
-.stage-head,
 .dock-head,
 .tl-head {
   min-height: 36px;
@@ -395,33 +394,10 @@ button:disabled {
   font-family: var(--mono);
 }
 .dock-head { height: 36px; }
-.stage-head,
 .tl-head {
   flex-wrap: wrap;
   padding: 4px 10px;
   box-sizing: border-box;
-}
-.stage-head > .group {
-  min-width: 0;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.stage-head > .group:first-child .chip {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.stage-head > .group:last-child > * {
-  flex-shrink: 0;
-}
-
-.stage-title {
-  color: var(--text);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  white-space: nowrap;
 }
 
 .chip {
@@ -441,27 +417,6 @@ button:disabled {
   color: var(--muted);
 }
 
-.zoom {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 4px;
-  background: var(--lowest);
-  border: 1px solid var(--line);
-}
-.zoom button {
-  padding: 1px 6px;
-  color: var(--muted);
-}
-.zoom button:hover {
-  color: var(--text);
-}
-.zoom span {
-  min-width: 34px;
-  text-align: center;
-  font-size: 10px;
-}
 
 .stage-canvas {
   flex: 1;
@@ -480,9 +435,10 @@ button:disabled {
   position: relative;
   overflow: hidden;
 }
-.manor-map-frame .map {
-  position: absolute;
-  inset: 0;
+.manor-map-frame > .map {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
 }
 .manor-stage::before {
   display: none;
@@ -1880,9 +1836,6 @@ button:disabled {
   .btn-resume span {
     display: none;
   }
-  .stage-title {
-    display: none;
-  }
 }
 
 /* ---------- editor problems (diagnostics-field.ts) ---------- */
@@ -2054,10 +2007,6 @@ button:disabled {
   cursor: default;
 }
 
-.manor-map-frame.explore > .map {
-  filter: saturate(0.45) brightness(0.92);
-  transition: filter 180ms ease;
-}
 
 .badge-btn {
   cursor: pointer;

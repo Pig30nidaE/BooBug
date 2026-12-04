@@ -42,15 +42,14 @@ Q and R turn the camera, and F restores its angle without moving the explorer.
 Open **Floor plan** to see the connected wings and choose a room to walk to.
 Amber marks your room, and teal marks the running function. Esc cancels a route.
 
-Debug mode enters first person and focuses the scene. **Restore panels** brings
+Debug mode follows execution with the orbit camera and focuses the scene. **Restore panels** brings
 back the editor and other panels; stopping debug restores the previous layout.
-Use **Step in**, **Step over**, or **Step out** in the scene's debugger dock;
+Use **Step in**, **Step over**, or **Step out** in the compact manor toolbar;
 manual steps apply immediately, even during playback. **Play trace** animates
-calls through doorways. The dock separates the last event and observed changes
-from the next code to execute. Changed values and heap blocks stay in view even
-when they were outside the displayed slots.
-**Pause scene / Resume scene** controls a step's presentation. **Skip animation**
-shows the selected step immediately without executing an additional step.
+calls through doorways. Select the current step to open **Trace details**, which
+separates the last event, observed changes and next code to execute.
+**Pause scene / Resume scene** and **Skip animation** are in that panel when a
+step is being presented; skipping shows the selected step without executing another.
 The camera status identifies the viewed function and free exploration.
 **Focus execution** returns to the execution view without advancing or playing.
 Expand the call path and select a frame to inspect its accepted source and values,
@@ -58,9 +57,17 @@ including recursive calls, without moving execution. **Inspect values** or click
 a value or heap object opens read-only inspection; source editing is a separate
 explicit action. Playback stops at breakpoints; walking manually pauses it and
 switches the global mode to exploration. Additional tools are in **View tools**.
+Walking changes to exploration without opening, resizing or rearranging the code panel.
+Only the explicit **Explore / Play** toggle (F2) changes the source editor's width.
+Call stack, trace details, values and view tools open on request. Editing and
+exploration show a compact code hotbar by default; toggle it with **Code tools**
+or use keys 1–7 to configure a statement. The source editor, room workbench and
+statement forms overlay the scene without resizing it. Entering or leaving rooms
+keeps the 3D canvas size unchanged. Closed, empty rooms are darkened by mist;
+opening a door reveals its interior.
 
 The manor uses original 3D materials, lighting and shadows in both edit and debug
-modes. Editing retains the orbit camera; the wardrobe keeps its 3D preview.
+modes. Both use the orbit camera; the wardrobe keeps its 3D preview.
 Labels, source and controls remain readable text. Rewind restores the selected
 state without replaying movement; reduced motion omits travel between recorded
 steps.
@@ -180,8 +187,8 @@ Execution presents travel, preparation, application and result in order. Old val
 visible until arrival. **Pause trace** freezes presentation while camera controls remain usable;
 it does not pause a native process that has already finished recording.
 
-The action strip shows changed values; **All changes / Details** retains the full observed
-change set. Typed value chests connect pointer aliases to the same observed allocation.
+**Trace details** shows changes; **All changes / Inspect values** retains the full
+observed change set. Typed value chests connect pointer aliases to the same observed allocation.
 The minimap shows one wing; **Locate** restores following. **Floor plan** searches complete
 function names. Initial placement follows known source calls; existing rooms retain their slots.
 
@@ -195,10 +202,9 @@ and `!` marks a fault. Select a room to walk there. Source features select entry
 memory, control, output or study furnishings. Workbenches display recorded locals,
 call depth and live heap blocks. Observed branches select TRUE/FALSE signs; loops
 turn a floor dial. Native steps without a recorded branch outcome do not guess one.
-On a narrow game view, open **Details** for execution or **Show** for the minimap.
-The inspector has its own panel, below the editor when it is open and beside the
-manor otherwise. At narrow widths the panels stack and the workspace scrolls.
-The hotbar and timeline controls scroll horizontally when they do not fit.
+The same toolbar and on-demand panes work in narrow game views.
+The inspector has its own panel beside the manor; at narrow widths it stacks below.
+The code hotbar and timeline controls scroll horizontally when needed.
 
 An actual NULL or invalid-memory access opens a pit beneath the execution guide.
 **Rewind before fault** restores the floor; **Open failing line** opens the source.

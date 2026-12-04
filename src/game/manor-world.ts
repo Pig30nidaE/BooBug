@@ -1,5 +1,4 @@
 import { wardrobeFrustum } from './wardrobe-camera.ts';
-import { ManorFirstPerson } from './manor-first-person.ts';
 import type { WardrobeViewport } from './wardrobe-camera.ts';
 import {
   ACESFilmicToneMapping, BufferGeometry, Color, CylinderGeometry, DirectionalLight, DoubleSide,
@@ -87,7 +86,6 @@ export interface ManorHud {
   wing: number;
   room: string | undefined;
   viewedRoom?: string;
-  lookingAround: boolean;
   destination: string;
   offer: string;
   overflow: string;
@@ -145,8 +143,6 @@ export class ManorWorld {
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
   private readonly camera = new OrthographicCamera();
-  private debugView?: ManorFirstPerson;
-  private firstPerson = false;
   private readonly lamps = Array.from({ length: 4 }, () => new PointLight(0xff9e48, 0, 5.6, 1.8));
   private readonly signal = new PointLight(0x76e4ca, 0, 3.8, 2);
   private readonly sky = new HemisphereLight(0xb4b5ff, 0x5b2e43, 2.1);
@@ -155,7 +151,6 @@ export class ManorWorld {
   private readonly trap = new ManorTrap(this.scene);
   private readonly roomStage: ManorRoomStage;
   private readonly waypoint = new Vector3();
-  private readonly debugFocus = new Vector3();
   private readonly followPoint = new Vector3();
   private readonly viewTarget = new Vector3();
   private readonly cameraRay = new Ray();
@@ -243,8 +238,8 @@ export class ManorWorld {
   private pitch = START_PITCH;
   private desiredPitch = START_PITCH;
   private drag: { id: number; x: number; y: number; distance: number } | undefined;
-  private width = 1;
-  private height = 1;
+  private width = 0;
+  private height = 0;
   private clock = 0;
   private actUntil = 0;
   private destination = '';
@@ -429,7 +424,6 @@ export class ManorWorld {
     this.layout = manorLayout(names, this.layout, plans);
     this.clearBuilding();
     this.building = buildManor(this.assets, this.layout, purposes);
-    this.debugView?.camera.resetView();
     this.scene.add(this.building.root);
     if (sameRooms) {
       // Keep the explorer inside the room if a deletion shrank the room bounds.
@@ -460,10 +454,11 @@ export class ManorWorld {
 
   private clearBuilding(): void {
     if (!this.building) return;
-    this.building.disposeFirstPersonInterior();
     for (const cutaway of this.building.cutaways) {
       for (const material of cutaway.materials) material.dispose();
     }
+    this.building.mistGeometry.dispose();
+    for (const mist of this.building.roomMist) mist.material.dispose();
     for (const sign of this.building.signs) {
       sign.material.map?.dispose();
       sign.material.dispose();
@@ -472,19 +467,9 @@ export class ManorWorld {
   }
 
   setPresentation(
-    follow: boolean, zoom: number, mode: 'day' | 'night', firstPerson: boolean,
+    follow: boolean, zoom: number, mode: 'day' | 'night',
     flow = false, flowStepSeconds = 0.9,
   ): void {
-    if (firstPerson && !this.debugView) {
-      this.debugView = new ManorFirstPerson(this.host);
-      this.scene.add(this.debugView.scenery);
-    }
-    if (this.firstPerson !== firstPerson) {
-      this.firstPerson = firstPerson;
-      this.debugView?.hide();
-      this.debugView?.camera.resetView();
-      this.fit();
-    }
     if (this.follow && !follow) this.beginExploration();
     else this.follow = follow;
     this.flowStep = flowStepSeconds;
@@ -709,7 +694,6 @@ export class ManorWorld {
     if (!transition) {
       this.resident.resetPresentation();
       this.trap.clear();
-      this.debugView?.camera.resetView();
     }
     this.pendingSnapshot = snapshot;
     this.pendingExecution = execution;
@@ -906,17 +890,12 @@ export class ManorWorld {
   }
 
   turnCamera(radians: number, elevation = 0): void {
-    if (this.firstPerson && !this.studio) {
-      this.debugView?.camera.turn(-radians, elevation);
-      return;
-    }
     this.desiredYaw += radians;
     this.desiredPitch = MathUtils.clamp(this.desiredPitch + elevation,
       this.studio ? 0.08 : 0.31, 1.3);
   }
 
   resetCamera(): void {
-    if (this.firstPerson && !this.studio) this.debugView?.camera.resetView();
     this.desiredYaw = this.yaw + MathUtils.euclideanModulo(START_YAW - this.yaw + Math.PI, Math.PI * 2) - Math.PI;
     this.desiredPitch = START_PITCH;
     this.orbitZoom = 1;
@@ -933,9 +912,8 @@ export class ManorWorld {
     const drag = this.drag;
     if (drag?.id !== event.pointerId) return;
     drag.distance += Math.hypot(event.clientX - drag.x, event.clientY - drag.y);
-    const direction = this.firstPerson && !this.studio ? -1 : 1;
-    this.turnCamera((drag.x - event.clientX) * 0.008 * direction,
-      (event.clientY - drag.y) * 0.007 * direction);
+    this.turnCamera((drag.x - event.clientX) * 0.008,
+      (event.clientY - drag.y) * 0.007);
     drag.x = event.clientX;
     drag.y = event.clientY;
   };
@@ -952,7 +930,7 @@ export class ManorWorld {
     if (this.studio) return;
     const bounds = this.host.getBoundingClientRect();
     const target = this.roomStage.pickTarget(
-      this.firstPerson && this.debugView ? this.debugView.camera : this.camera,
+      this.camera,
       (event.clientX - bounds.left) / bounds.width * 2 - 1,
       1 - (event.clientY - bounds.top) / bounds.height * 2,
     );
@@ -1347,8 +1325,11 @@ export class ManorWorld {
   };
 
   private fit(): void {
-    this.width = Math.max(1, this.host.clientWidth);
-    this.height = Math.max(1, this.host.clientHeight);
+    const width = Math.max(1, this.host.clientWidth);
+    const height = Math.max(1, this.host.clientHeight);
+    const resized = width !== this.width || height !== this.height;
+    this.width = width;
+    this.height = height;
     const half = 5.15 / (this.zoom * this.orbitZoom);
     const span = half * this.width / this.height;
     Object.assign(this.camera, this.studio
@@ -1358,8 +1339,7 @@ export class ManorWorld {
     this.camera.near = 0.1;
     this.camera.far = 70;
     this.camera.updateProjectionMatrix();
-    this.debugView?.camera.resize(this.width, this.height, this.zoom * this.orbitZoom);
-    this.renderer.setSize(this.width, this.height, false);
+    if (resized) this.renderer.setSize(width, height, false);
   }
 
   private advanceRoute(
@@ -1568,11 +1548,10 @@ export class ManorWorld {
     const map: ManorMapPosition = {
       player: { x: player.x, z: player.z },
       guide: this.resident.object.visible ? { x: resident.x, z: resident.z } : null,
-      heading: this.firstPerson ? this.debugView?.camera.rotation.y ?? this.yaw : this.yaw,
+      heading: this.yaw,
       route: route.map(point => ({ x: point.x, z: point.z })),
       hazard: pit ? { x: pit.x, z: pit.z } : null,
     };
-    const lookingAround = this.firstPerson && this.follow && (this.debugView?.camera.lookingAround ?? false);
     const aimHit = this.follow ? null : this.nearestEditableStation();
     const aim = aimHit ? {
       room: aimHit.room.name, line: aimHit.line, deletable: (aimHit.room.plan?.stations.length ?? 0) > 0,
@@ -1582,7 +1561,7 @@ export class ManorWorld {
       this.phase(), this.paused, this.snapshot?.step, where, offer, this.page, heaps, this.destination, playerWing, playerRoom, executionDestination,
       Math.round(player.x * 10), Math.round(player.z * 10),
       Math.round(resident.x * 10), Math.round(resident.z * 10),
-      Math.round(map.heading * 10), route.length, pit !== null, this.follow, lookingAround,
+      Math.round(map.heading * 10), route.length, pit !== null, this.follow,
       this.resident.object.visible,
     ]);
     if (key !== this.hudKey || this.hudSnapshot !== this.snapshot) {
@@ -1591,7 +1570,7 @@ export class ManorWorld {
       this.actions.hud({
         phase: this.phase(), paused: this.paused, shownStep: this.snapshot?.step ?? 0,
         shownSnapshot: this.snapshot, shownExecution: this.shownExecution,
-        where, wing: playerWing, room: playerRoom, viewedRoom: room?.name, lookingAround,
+        where, wing: playerWing, room: playerRoom, viewedRoom: room?.name,
         destination: this.destination,
         offer, page: this.page, pages, heaps, executionDestination, map, aim,
         overflow: this.roomStage.overflowLabel,
@@ -1617,7 +1596,8 @@ export class ManorWorld {
       const npc = this.resident.object.visible && Math.hypot(x - resident.x, z - resident.z) < 1.35;
       const occupied = Math.abs(x - player.x) < 0.9 && Math.abs(z - player.z) < 0.19;
       const open = this.unlocked.has(door.room.name) || guide || npc || occupied;
-      door.panel.rotation.y = MathUtils.damp(door.panel.rotation.y, open ? -1.4 : 0, 14, wallDelta);
+      door.panel.rotation.y = this.motion.matches ? (open ? -1.4 : 0)
+        : MathUtils.damp(door.panel.rotation.y, open ? -1.4 : 0, 14, wallDelta);
       if (open) this.open.add(door.room.name);
       else this.open.delete(door.room.name);
     }
@@ -1628,9 +1608,7 @@ export class ManorWorld {
     const right = Number(this.keys.has(KEY_CODE.KeyD) || this.keys.has(KEY_CODE.ArrowRight));
     const dx = right - left, dz = back - forward;
     const jog = this.keys.has(KEY_CODE.ShiftLeft) || this.keys.has(KEY_CODE.ShiftRight);
-    const debug = this.firstPerson && !this.studio ? this.debugView : undefined;
-    const inputYaw = debug?.camera.rotation.y ?? this.yaw;
-    const sin = Math.sin(inputYaw), cos = Math.cos(inputYaw);
+    const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
     const input = Math.hypot(dx, dz);
     const explorer = this.explorerMotor;
     let explorerSpeed = 0;
@@ -1721,26 +1699,6 @@ export class ManorWorld {
       this.actions.sound('wood-step');
 
     const focus = !this.studio && this.follow && this.resident.object.visible ? resident : player;
-    const path = this.follow ? this.residentRoute : this.walkRoute;
-    const room = debug && this.layout.rooms.find(item => this.follow
-      ? item.name === this.residentRoom : contains(item.bounds, focus.x, focus.z));
-    if (debug) {
-      debug.scenery.visible = true;
-      const traveling = this.follow && this.isInTransit();
-      const changed = this.follow && !traveling && !this.pendingSnapshot && this.roomStage.targetLabel;
-      if (changed) this.debugFocus.copy(this.roomStage.target).y += 0.2;
-      debug.camera.updateView(focus, room, path, this.follow, floorHeight(this.layout, focus.x, focus.z),
-        this.follow && this.trap.occupied, wallDelta, this.motion.matches,
-        changed ? this.debugFocus : undefined);
-      debug.route(focus, path, this.layout);
-      const next = path.find(point => Math.hypot(point.x - focus.x, point.z - focus.z) > 0.16);
-      const target = changed ? this.roomStage.target : traveling ? next : room?.bench;
-      debug.label(target ?? focus, changed ? this.roomStage.target.y + 0.53
-        : traveling && target ? floorHeight(this.layout, target.x, target.z) + 1 : 1.2,
-        changed ? '' : traveling && room ? '→ ' + room.name + '()'
-          : this.follow && room ? room.name + '() workbench' : '');
-    } else if (this.debugView?.scenery.visible) this.debugView.hide();
-    this.building.firstPersonInterior.visible = debug !== undefined;
     this.player.object.visible =
       this.studio !== null || !this.follow || !this.resident.object.visible;
     this.viewTarget.copy(focus);
@@ -1766,25 +1724,61 @@ export class ManorWorld {
     this.camera.position.z += Math.cos(this.yaw) * horizontal;
     this.camera.lookAt(this.viewTarget);
     this.camera.updateMatrixWorld();
-    this.roomStage.update(dt, this.motion.matches, debug?.camera ?? this.camera, !!debug, this.width);
+    this.roomStage.update(dt, this.motion.matches, this.camera);
     this.headScreen.copy(focus);
     this.headScreen.y += 1.95;
     this.headScreen.project(this.camera);
     this.feetScreen.copy(focus).project(this.camera);
     const viewWidth = this.camera.right - this.camera.left;
     const viewHeight = this.camera.top - this.camera.bottom;
+    // Occupancy is sampled after movement and teleports, not from the guide's destination.
+    let playerInRoom: string | undefined;
+    let residentInRoom: string | undefined;
+    for (let i = 0; i < this.layout.rooms.length; i++) {
+      const room = this.layout.rooms[i];
+      if (contains(room.bounds, player.x, player.z)) playerInRoom = room.name;
+      if (this.resident.object.visible && contains(room.bounds, resident.x, resident.z)) residentInRoom = room.name;
+    }
+    const activeRooms = new Set<string>();
+    for (let i = 0; i < this.building.roomMist.length; i++) {
+      const mist = this.building.roomMist[i];
+      const name = mist.name;
+      const occupied = name === playerInRoom || name === residentInRoom;
+      const target = occupied || this.open.has(name) ? 0 : 1;
+      const strength = occupied || this.motion.matches ? target
+        : MathUtils.damp(mist.material.uniforms.strength.value, target, 7, wallDelta);
+      mist.material.uniforms.strength.value = strength;
+      mist.group.visible = strength > 0.005;
+      if (target === 0 || strength < 0.995) activeRooms.add(name);
+    }
+    // Build a guide's next room ahead of time, but don't expose it while its door is shut.
+    let newlyBuilt = false;
+    for (const [name, interior] of this.building.interiors) {
+      const visible = activeRooms.has(name);
+      if ((visible || this.follow && this.resident.object.visible && name === this.residentRoom) && !interior.built) {
+        interior.ensureBuilt();
+        newlyBuilt = true;
+      }
+      interior.group.visible = visible;
+    }
+    if (newlyBuilt) this.updateFlowVisuals();
     for (const sign of this.building.signs) {
       sign.visible = true;
-      sign.material.depthTest = !!debug;
+      sign.material.depthTest = false;
       sign.getWorldPosition(this.labelScreen).project(this.camera);
       const width = (sign.scale.x + 0.6) / viewWidth;
       const height = sign.scale.y / viewHeight;
       const coversCharacter = Math.abs(this.labelScreen.x - this.headScreen.x) < width &&
         this.labelScreen.y > this.feetScreen.y - height &&
         this.labelScreen.y < this.headScreen.y + height;
-      const opacity = !debug && coversCharacter ? 0.12 : 1;
-      sign.material.opacity = this.motion.matches ? opacity
-        : MathUtils.damp(sign.material.opacity, opacity, 14, wallDelta);
+      const opacity = coversCharacter ? 0.12 : 1;
+      let ancestor = sign.parent;
+      while (ancestor && !ancestor.userData.roomMist) ancestor = ancestor.parent;
+      const mistStrength = sign.userData.entranceSign ? 0
+        : (ancestor?.userData.roomMist?.material.uniforms.strength.value ?? 0) as number;
+      const targetOpacity = opacity * (1 - mistStrength);
+      sign.material.opacity = this.motion.matches ? targetOpacity
+        : MathUtils.damp(sign.material.opacity, targetOpacity, 14, wallDelta);
     }
     this.cameraRay.origin.set(focus.x, floorHeight(this.layout, focus.x, focus.z) + 0.82, focus.z);
     this.cameraRay.direction.copy(this.camera.position).sub(this.cameraRay.origin).normalize();
@@ -1802,7 +1796,7 @@ export class ManorWorld {
       const cx = (cutaway.bounds.min.x + cutaway.bounds.max.x) / 2 - focus.x;
       const cz = (cutaway.bounds.min.z + cutaway.bounds.max.z) / 2 - focus.z;
       const foreground = Math.hypot(cx, cz) < 6.3 && cx * Math.sin(this.yaw) + cz * Math.cos(this.yaw) > 0.4;
-      const opacity = !debug && (obscured || foreground) ? 0.08 : 1;
+      const opacity = obscured || foreground ? 0.08 : 1;
       cutaway.opacity = this.motion.matches ? opacity : MathUtils.damp(cutaway.opacity, opacity, 12, wallDelta);
       for (const material of cutaway.materials) {
         material.opacity = cutaway.opacity;
@@ -1816,25 +1810,6 @@ export class ManorWorld {
     this.moon.target.position.copy(this.followPoint);
     this.moon.position.copy(this.followPoint).add(LIGHT_OFFSET);
     const cameraX = this.followPoint.x;
-    const activeRooms = new Set<string>();
-    const playerInRoom = this.layout.rooms.find(r => contains(r.bounds, player.x, player.z))?.name;
-    if (playerInRoom) activeRooms.add(playerInRoom);
-    if (this.resident.object.visible) {
-      const residentInRoom = this.layout.rooms.find(r => contains(r.bounds, resident.x, resident.z))?.name;
-      if (residentInRoom) activeRooms.add(residentInRoom);
-      if (this.residentRoom && this.follow) activeRooms.add(this.residentRoom);
-    }
-    for (const roomName of this.open) activeRooms.add(roomName);
-    let newlyBuilt = false;
-    for (const [name, interior] of this.building.interiors) {
-      const visible = activeRooms.has(name);
-      if (visible && !interior.built) {
-        interior.ensureBuilt();
-        newlyBuilt = true;
-      }
-      interior.group.visible = visible;
-    }
-    if (newlyBuilt) this.updateFlowVisuals();
     const editHit = !this.follow ? this.nearestEditableStation() : null;
     if (editHit) {
       const hasStations = (editHit.room.plan?.stations.length ?? 0) > 0;
@@ -1886,7 +1861,7 @@ export class ManorWorld {
     }
     this.host.dataset.presentation = this.paused ? 'paused' : this.phase();
     this.host.dataset.shownStep = String(this.snapshot?.step ?? 0);
-    this.host.dataset.view = this.studio ? 'wardrobe' : debug ? 'first-person' : 'orbit';
+    this.host.dataset.view = this.studio ? 'wardrobe' : 'orbit';
     this.host.dataset.characterMotion = this.player.currentMotion;
     this.host.dataset.guideMotion = this.resident.currentMotion;
     this.host.dataset.wardrobe = String(this.studio !== null);
@@ -1894,14 +1869,6 @@ export class ManorWorld {
     this.host.dataset.wardrobeScale = this.studio?.scale ?? '';
     if (this.studio) {
       this.renderWardrobe();
-    } else if (debug) {
-      const guideVisible = this.resident.object.visible;
-      const explorerVisible = this.player.object.visible;
-      if (this.follow || resident.distanceToSquared(player) < 0.64) this.resident.object.visible = false;
-      this.player.object.visible = false;
-      this.renderer.render(this.scene, debug.camera);
-      this.resident.object.visible = guideVisible;
-      this.player.object.visible = explorerVisible;
     } else {
       this.renderer.render(this.scene, this.camera);
     }
@@ -1953,7 +1920,6 @@ export class ManorWorld {
 
   dispose(): void {
     this.abort.abort();
-    this.debugView?.dispose();
     this.assets.dispose();
     this.resize.disconnect();
     this.renderer.setAnimationLoop(null);
