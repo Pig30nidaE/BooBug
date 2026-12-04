@@ -42,6 +42,7 @@ Phaser 4 + CodeMirror 6 + React + Vite + TypeScript 해석기로 만들고, pnpm
 | C는 clang + lldb-dap으로만 돌린다 (2026-11-29) | C 프로그램은 실제 컴파일러로 돌려야 한다. 해석기는 C 일부만 읽어서 실제 C(`argv[1]`, `!`, 포인터)에 엉뚱한 오류를 냈다 | 해석기와 브리지 두 경로. 해석기가 읽는 파일만 해석기로 돌리면, 같은 C가 파일에 따라 다르게 돌고 해석기 오류가 섞인다 |
 | clang + lldb-dap 브리지는 실제 C를 컴파일해 줄마다 기록하고, 그 기록을 해석기와 같은 `Session`으로 바꾼다. C 파일의 Start Debug는 브리지가 있으면 live LLDB로 시작한다 (2026-11-29) | 실제 C 전체를 돌리고, 되감기·타임라인·맵을 해석기 실행과 같이 쓴다. jump, until, return, expr을 LLDB로 한다 | clang + LLDB만 쓰기. 코드를 바꾸면 기록이 무효가 되어 고친 곳부터 이어서 실행할 수 없다(브리지 실행은 처음부터 다시 돈다). 개발 서버와 도구 설치가 필요해 정적 배포에서는 못 쓴다 |
 | 터미널은 xterm + node-pty, 셸은 `BOOBUG_SHELL=1`일 때만 (2026-12-02) | 실제 터미널처럼 색·커서·탭 완성·전체 화면 프로그램이 된다. 셸은 이 컴퓨터의 명령을 실행하므로 켤 때만 연다. 전송은 새 WebSocket 없이 fetch 스트림 + POST | 직접 만든 줄 단위 화면, macOS `script` 명령으로 만든 가상 터미널 |
+| 앱 실행은 `pnpm build` 뒤 `pnpm start`(`vite preview`), 개발은 `pnpm dev`(`vite`) (2026-12-05) | 앱을 쓰기만 할 때는 핫 리로드가 필요 없다. `pnpm build`가 만든 `dist/`를 preview 서버로 띄우고, 같은 브리지 플러그인을 preview 서버에도 붙여(`configurePreviewServer`) 실제 C를 돌린다. 빌드와 실행은 따로 둔다. 코드를 고치는 사람은 그대로 `pnpm dev`를 쓴다 | `pnpm dev`를 `pnpm start`로 바꾸기(개발에 핫 리로드가 없어짐), `start`를 `vite`의 별칭으로 두기(이름만 다르고 HMR·파일 감시가 그대로 돈다), `start`에 빌드까지 묶기(실행할 때마다 다시 빌드한다) |
 | 에디터는 CodeMirror 6 | 작고 브라우저에서 바로 뜬다. 줄 강조, 여백 표시, 장식을 직접 다룬다 | Monaco |
 | 게임 화면은 Three.js 3D 저택 하나 (2026-12-02) | 실제로 쓰는 화면은 3D 저택뿐이고, 2.5D 맵은 WebGL이 없을 때만 나와 관리 비용만 들었다. CC0 3D 팩으로 방·복도를 만든다(힙 묘지는 2026-12-04 #50에서 지움) | Phaser 4 2.5D 호출 맵(2026-11-24 결정, 2026-12-02 지움), 직접 짠 Canvas 던전 렌더러(`desktop/dungeon.js`) |
 | 언어는 TypeScript strict | 해석기 상태와 패널이 같은 타입을 본다 | JavaScript + `checkJs` |
@@ -64,7 +65,7 @@ Phaser 4 + CodeMirror 6 + React + Vite + TypeScript 해석기로 만들고, pnpm
 | 브리지 지원 OS | macOS에서 확인. Linux 확인 안 함. Windows는 heap shim이 POSIX라 안 됨 (`native-bridge` N3) |
 | 정수가 아닌 변수 표시(구조체, 배열, `double`, 문자열) | `Frame.vars`가 숫자만 담아 버린다. 계약 변경 필요 (`native-bridge` N4) |
 | 브리지 실행에서 이어서 실행 | 지금은 Resume with edits가 처음부터 다시 컴파일하고 실행한다. 고친 곳부터 이어 가는 방법은 미정 |
-| 브리지 배포 | 브리지는 Vite 개발 서버 플러그인이라 `pnpm build` 결과물에는 없다. 정적 배포에서 실제 C를 돌릴 방법은 미정 |
+| 브리지 배포 | 브리지는 Vite 서버 플러그인이라 `pnpm dev`와 `pnpm start`(`dist/`를 띄우는 preview 서버)에서만 돈다. `pnpm build` 결과물만 정적 배포하면 브리지가 없다. 정적 배포에서 실제 C를 돌릴 방법은 미정 |
 | 해석기 C 범위 확장 | 하지 않음(2026-11-29). C는 clang이 돌린다. `interpreter-pointers` spec은 만들지 않는다 |
 | 저택에서 코드 고치기(핫바 넣기, Space 지우기)의 확정 단계 | 지금은 미리보기 없이 바로 에디터 텍스트를 바꾼다. 핵심 원칙 2(패치는 미리보기 → 확정)와 맞출지 정해야 한다 (`manor-flow` 10.6) |
 | 런타임 행동(free, kill, reap, close)을 해석기 상태에 적용하는 방법 | 미정 |

@@ -8,7 +8,7 @@
 
 > **실행 조건**
 > - 개발에는 Node.js 24와 pnpm(corepack)이 있어야 한다. 화면은 최신 브라우저에서 본다.
-> - 실제 C 실행에는 `clang`과 `lldb-dap`이 있어야 한다. macOS는 Xcode Command Line Tools(`xcrun -f lldb-dap`)를 설치한다. 확인한 곳은 macOS다. Linux는 LLVM을 설치해 `PATH`에 두면 되지만 아직 확인하지 않았고, Windows는 지원하지 않는다. `pnpm start`로 띄우면 브리지도 함께 돈다. 정적 빌드(`pnpm build`)에는 브리지가 없다.
+> - 실제 C 실행에는 `clang`과 `lldb-dap`이 있어야 한다. macOS는 Xcode Command Line Tools(`xcrun -f lldb-dap`)를 설치한다. 확인한 곳은 macOS다. Linux는 LLVM을 설치해 `PATH`에 두면 되지만 아직 확인하지 않았고, Windows는 지원하지 않는다. `pnpm build` 뒤 `pnpm start`로 띄우면 빌드한 앱이 핫 리로드 없이 브리지와 함께 돈다. 개발할 때는 핫 리로드가 되는 `pnpm dev`를 쓴다. `dist/` 정적 파일만으로는 브리지가 없다.
 > - clang이나 lldb-dap이 없거나 `pnpm build`로 만든 정적 파일이면 C를 돌리지 않는다. 화면과 에디터는 열린다.
 > - Electron은 쓰지 않는다.
 
@@ -170,7 +170,8 @@ git clone https://github.com/Pig30nidaE/BooBug.git
 cd BooBug
 corepack enable pnpm              # package.json의 pnpm 12.23.0
 pnpm install --frozen-lockfile
-pnpm start                        # 앱과 브리지, http://127.0.0.1:5173/
+pnpm build                        # dist/에 앱 빌드
+pnpm start                        # dist/와 브리지, http://127.0.0.1:5173/
 ```
 
 `http://127.0.0.1:5173/`을 열고 Files의 **Open folder**에서 로컬 C 프로젝트를 선택한다.
@@ -223,7 +224,7 @@ pnpm start                        # 앱과 브리지, http://127.0.0.1:5173/
 ### 터미널
 
 - 아래 패널 위의 **Console / Terminal** 탭으로 바꾼다. Console은 LLDB 명령 콘솔 그대로다.
-- **Shell**(첫 화면): `BOOBUG_SHELL=1 pnpm start`로 띄웠을 때만 열린다. 이 컴퓨터의 로그인 셸이 앱에서 연 프로젝트 폴더에서 뜨고(다른 폴더를 열면 `cd`), 탭을 닫아도 살아 있다. 브라우저는 폴더의 실제 경로를 알려 주지 않아서, 브리지가 Spotlight로 같은 이름과 같은 파일(크기)을 가진 폴더를 찾는다. 못 찾거나 예제·새 파일이면 개발 서버 폴더에서 뜬다. 이 셸은 브라우저에서 이 컴퓨터의 명령을 실행하므로 필요할 때만 켠다.
+- **Shell**(첫 화면): `BOOBUG_SHELL=1 pnpm start`(또는 `pnpm dev`)로 띄웠을 때만 열린다. 이 컴퓨터의 로그인 셸이 앱에서 연 프로젝트 폴더에서 뜨고(다른 폴더를 열면 `cd`), 탭을 닫아도 살아 있다. 브라우저는 폴더의 실제 경로를 알려 주지 않아서, 브리지가 Spotlight로 같은 이름과 같은 파일(크기)을 가진 폴더를 찾는다. 못 찾거나 예제·새 파일이면 개발 서버 폴더에서 뜬다. 이 셸은 브라우저에서 이 컴퓨터의 명령을 실행하므로 필요할 때만 켠다.
 - **Program**: START DEBUG(live LLDB) 중에만 나온다. 프로그램 출력이 바로 나오고, 친 줄이 Enter로 프로그램의 stdin에 간다(`scanf`, `getchar`). Ctrl+D는 입력 끝이다. Console의 Args / Stdin에 적은 stdin은 먼저 들어간다.
 
 ### flow 모드
@@ -461,7 +462,7 @@ Biome과 tsc로 바로 잡는 규칙이다. 표에 없는 규칙은 PRoof 모델
 ```sh
 corepack enable pnpm
 pnpm install --frozen-lockfile
-pnpm start                        # 앱과 브리지, http://127.0.0.1:5173/
+pnpm dev                          # 개발 서버(핫 리로드)와 브리지, http://127.0.0.1:5173/
 ```
 
 실제 C 실행에는 `clang`과 `lldb-dap`이 필요하다. macOS는 `xcode-select --install`을 실행한다. Linux(확인 안 함)는 LLVM을 설치하고 `clang --version`과 `lldb-dap`이 `PATH`에서 찾히는지 확인한다. Windows는 지원하지 않는다. 없으면 C를 돌리지 않는다. 자세한 내용은 `.kiro/specs/native-bridge/`에 있다.

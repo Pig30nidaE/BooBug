@@ -25,7 +25,7 @@ inclusion: always
 
 Electron, VSCodium은 쓰지 않는다.
 
-clang과 lldb-dap은 실제 C 실행에 쓴다(2026-11-29 결정). `server/bridge/`가 `pnpm start`(`pnpm dev`)에서 `clang`과 `xcrun -f lldb-dap` 또는 `PATH`의 `lldb-dap`을 찾는다. 없으면 C를 돌리지 않는다(해석기는 C 실행에 쓰지 않는다). macOS는 Xcode Command Line Tools를 설치한다. Linux는 확인 안 함, Windows는 지원 안 함(`native-bridge` N3).
+clang과 lldb-dap은 실제 C 실행에 쓴다(2026-11-29 결정). `server/bridge/`가 `pnpm dev`와 `pnpm start`에서 `clang`과 `xcrun -f lldb-dap` 또는 `PATH`의 `lldb-dap`을 찾는다. 없으면 C를 돌리지 않는다(해석기는 C 실행에 쓰지 않는다). macOS는 Xcode Command Line Tools를 설치한다. Linux는 확인 안 함, Windows는 지원 안 함(`native-bridge` N3).
 
 ## 도구 검사 현황
 
@@ -40,11 +40,12 @@ clang과 lldb-dap은 실제 C 실행에 쓴다(2026-11-29 결정). `server/bridg
 ```sh
 corepack enable pnpm
 pnpm install --frozen-lockfile
-pnpm start        # http://127.0.0.1:5173/ (pnpm dev와 같음)
+pnpm dev          # http://127.0.0.1:5173/, 핫 리로드
 pnpm test         # node --test (src/, server/), 감시 모드 없음
 pnpm typecheck    # tsc --noEmit
 pnpm test:e2e     # scripts/e2e.sh, .githooks/pre-push에서도 돈다 (pnpm hooks:install)
 pnpm exec tsc --noEmit
 pnpm build        # dist/
+pnpm start        # dist/를 브리지와 함께 띄움 (vite preview, 핫 리로드 없음)
 ```
 

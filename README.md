@@ -8,7 +8,7 @@ A game that moves through code. First language: **C**.
 
 > **Requirements**
 > - Development needs Node.js 24 and pnpm (via corepack). The app is shown in a current web browser.
-> - Running real C needs `clang` and `lldb-dap`. On macOS install the Xcode Command Line Tools (`xcrun -f lldb-dap`). Only macOS has been tested. Linux should work with LLVM on `PATH` but is untested; Windows is not supported. `pnpm start` runs the app with the bridge. A static `pnpm build` has no bridge. Details are in `.kiro/specs/native-bridge/`.
+> - Running real C needs `clang` and `lldb-dap`. On macOS install the Xcode Command Line Tools (`xcrun -f lldb-dap`). Only macOS has been tested. Linux should work with LLVM on `PATH` but is untested; Windows is not supported. `pnpm build` then `pnpm start` runs the built app with the bridge, without hot reload; `pnpm dev` runs it with hot reload for development. The static `dist/` alone has no bridge. Details are in `.kiro/specs/native-bridge/`.
 > - Without clang or lldb-dap, or in the static `pnpm build` output, C does not run. The screens and editor still open.
 > - No Electron.
 
@@ -204,10 +204,11 @@ git clone https://github.com/Pig30nidaE/BooBug.git
 cd BooBug
 corepack enable pnpm              # pnpm 12.23.0 from package.json
 pnpm install --frozen-lockfile
-pnpm start                        # app and bridge, http://127.0.0.1:5173/
+pnpm build                        # build the app into dist/
+pnpm start                        # serve dist/ with the bridge, http://127.0.0.1:5173/
+pnpm dev                          # development: dev server with hot reload and the bridge
 pnpm test                         # node --test, no watch mode
 pnpm exec tsc --noEmit            # strict type check
-pnpm build                        # static build into dist/
 ```
 
 Open `http://127.0.0.1:5173/`, choose **Open folder** in Files, and select your local C project.
