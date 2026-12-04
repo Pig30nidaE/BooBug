@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import { KEY } from '../../state/keys.ts';
 import { EDITOR_SHORTCUTS } from '../../state/shortcut-list.ts';
 import { DEBUGGER_SHORTCUTS } from '../toolbar/shortcuts.ts';
-import { DEMO_REPO_URL } from '../../demo/source.ts';
+import { DEMO_INSTALL_URL } from '../../demo/source.ts';
 
 interface HelpModalProps {
   nativeAvailable: boolean;
@@ -82,8 +82,8 @@ export function HelpModal({ nativeAvailable, onClose }: HelpModalProps) {
                 <p>Add <code>free(cache);</code> after the allocation to fix the leak. To see a
                   loop, add <code>while (coins &lt; 9) {'{ coins += 1; }'}</code> before the return,
                   then apply the edits. The same sample works in Flow mode.</p>
-                <p>For real C compilation, projects and terminals,{' '}
-                  <a href={DEMO_REPO_URL} target="_blank" rel="noopener noreferrer">install BooBug from GitHub</a>.</p>
+                <p>Want to debug your own local C files?{' '}
+                  <a href={DEMO_INSTALL_URL} target="_blank" rel="noopener noreferrer">Install BooBug</a> for real C compilation, projects and terminals.</p>
               </>
             ) : (
               <>

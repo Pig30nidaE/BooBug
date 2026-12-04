@@ -87,28 +87,71 @@ button:disabled {
   justify-content: space-between;
   flex: none;
   flex-wrap: wrap;
-  gap: 6px 16px;
-  padding: 7px 12px;
+  gap: 10px 20px;
+  padding: 8px 12px;
   background: var(--low);
   border-bottom: 1px solid var(--purple-dim);
   font-size: 11px;
 }
-.demo-banner > div:first-child, .demo-actions {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 12px;
+.demo-guide {
+  flex: 1 1 420px;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
 }
-.demo-banner strong, .demo-banner code { color: var(--green); }
+.demo-guide-header, .demo-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.demo-banner p { margin: 0; line-height: 1.45; }
+.demo-guide strong, .demo-guide code { color: var(--green); }
+.demo-guide strong { font-size: 12px; }
 .demo-limit { color: var(--muted); }
-.demo-actions button, .demo-actions a {
-  color: var(--text);
+.demo-guide-header button {
+  color: var(--muted);
   text-decoration: underline;
   text-underline-offset: 3px;
-  padding: 3px 0;
+  padding: 2px 0;
 }
-.demo-actions a { color: var(--purple); font-weight: 700; }
-.demo-actions :focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+.demo-install {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.demo-install p {
+  color: var(--text);
+  font: 600 13px/1.4 var(--sans);
+}
+.demo-actions { gap: 6px; }
+.demo-actions a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  box-sizing: border-box;
+  padding: 6px 12px;
+  border: 1px solid;
+  border-radius: 5px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.demo-install-link {
+  color: var(--lowest);
+  background: var(--green);
+  border-color: var(--green);
+}
+.demo-install-link:hover { background: #79ffba; }
+.demo-star-link {
+  color: var(--gold);
+  border-color: var(--gold);
+  background: var(--highest);
+}
+.demo-star-link:hover { background: var(--bright); }
+.demo-banner :is(a, button):focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
 
 .topbar {
   min-height: 56px;

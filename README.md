@@ -197,7 +197,11 @@ Out of scope: `char` strings, structs, globals, threads, `fork`, multiple files 
 
 The app lives at the repository root. It was moved from the prototype (`spike/codemirror/` on `feat/codemirror-spike`), which stays on that branch as the comparison record.
 
+Install Node.js 24 and the local clang + LLDB tools listed in [Requirements](#boobug) first.
+
 ```sh
+git clone https://github.com/Pig30nidaE/BooBug.git
+cd BooBug
 corepack enable pnpm              # pnpm 12.23.0 from package.json
 pnpm install --frozen-lockfile
 pnpm dev                          # dev server and bridge, http://127.0.0.1:5173/
@@ -205,6 +209,9 @@ pnpm test                         # node --test, no watch mode
 pnpm exec tsc --noEmit            # strict type check
 pnpm build                        # static build into dist/
 ```
+
+Open `http://127.0.0.1:5173/`, choose **Open folder** in Files, and select your local C project.
+Use **Start Debug** to compile and explore your own code.
 
 ## Usage
 

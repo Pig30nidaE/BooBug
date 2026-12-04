@@ -10,7 +10,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { DEMO_REPO_URL } from './demo/source.ts';
+import { DEMO_INSTALL_URL, DEMO_REPO_URL } from './demo/source.ts';
 import type { RewindBench } from './state/bench.ts';
 import { CloseDialog } from './panels/editor/close-dialog.tsx';
 import { ConsolePanel } from './panels/console/console.tsx';
@@ -340,14 +340,20 @@ function Frame({
       {topbar}
       {DEMO && (
         <aside className="demo-banner" aria-label="Browser demo">
-          <div>
-            <strong>Browser demo</strong>
-            <span>Start Debug to find the leak. Add <code>free(cache);</code> and Resume with edits.</span>
-            <span className="demo-limit">Simulated execution; no compiler or local files.</span>
+          <div className="demo-guide">
+            <div className="demo-guide-header">
+              <strong>Browser demo</strong>
+              <button type="button" onClick={() => window.location.reload()}>Reset demo</button>
+            </div>
+            <p>Start Debug, add <code>free(cache);</code> to fix the leak, then Resume with edits.</p>
+            <p className="demo-limit">Simulated execution; no compiler or local files.</p>
           </div>
-          <div className="demo-actions">
-            <button type="button" onClick={() => window.location.reload()}>Reset demo</button>
-            <a href={DEMO_REPO_URL} target="_blank" rel="noopener noreferrer">Install BooBug ↗</a>
+          <div className="demo-install">
+            <p>Want to debug your own local C files? Try the full app!</p>
+            <div className="demo-actions">
+              <a className="demo-install-link" href={DEMO_INSTALL_URL} target="_blank" rel="noopener noreferrer">Install BooBug</a>
+              <a className="demo-star-link" href={DEMO_REPO_URL} target="_blank" rel="noopener noreferrer"><span aria-hidden="true">★</span> Please star us on GitHub</a>
+            </div>
           </div>
         </aside>
       )}

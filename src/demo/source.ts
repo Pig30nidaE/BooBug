@@ -18,4 +18,5 @@ int main(void) {
 `;
 
 export const DEMO_REPO_URL = 'https://github.com/Pig30nidaE/BooBug';
-export const INSTALL_NOTICE = `This browser demo does not compile C or access local files. Install BooBug from ${DEMO_REPO_URL} to use the full app.`;
+export const DEMO_INSTALL_URL = `${DEMO_REPO_URL}#getting-started`;
+export const INSTALL_NOTICE = `This browser demo does not compile C or access local files. To debug your own local projects, install BooBug: ${DEMO_INSTALL_URL}`;

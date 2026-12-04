@@ -163,11 +163,18 @@ C는 clang이 컴파일하는 그대로 돈다(2026-11-29부터 해석기로 C�
 
 앱은 저장소 루트에 있다. 시제품(`feat/codemirror-spike`의 `spike/codemirror/`)을 옮겨 왔고, 시제품 폴더는 그 브랜치에 비교 기록으로 남아 있다.
 
+먼저 Node.js 24와 위 실행 조건에 있는 clang + LLDB 도구를 설치한다.
+
 ```sh
+git clone https://github.com/Pig30nidaE/BooBug.git
+cd BooBug
 corepack enable pnpm              # package.json의 pnpm 12.23.0
 pnpm install --frozen-lockfile
 pnpm dev                          # http://127.0.0.1:5173/
 ```
+
+`http://127.0.0.1:5173/`을 열고 Files의 **Open folder**에서 로컬 C 프로젝트를 선택한다.
+**Start Debug**로 내 코드를 실제 컴파일하고 탐색할 수 있다.
 
 ## 사용법
 
