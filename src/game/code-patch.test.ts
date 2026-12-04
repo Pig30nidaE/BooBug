@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fc from 'fast-check';
 import {
+  returnValueOf,
+  withReturnValue,
   blockRows, deleteStatementAt, deletionRange, unwrapBlockAt, unwrapPlan, findBlockEndLine, insertSnippetAfter, replaceLineAt,
   wrapSegmentsAfter, wrapStatementsAfter,
 } from './code-patch.ts';
@@ -234,4 +236,15 @@ test('unwrapBlockAt keeps nested blocks, and handles while, do-while and one-lin
   assert.equal(unwrapBlockAt(inline, 2), ['int h(int n) {', '  n = 0;', '  return n;', '}'].join('\n'));
   const next = ['int k(int n) {', '  for (int i = 0; i < 3; i++)', '    n++;', '  return n;', '}'].join('\n');
   assert.equal(unwrapBlockAt(next, 2), ['int k(int n) {', '  n++;', '  return n;', '}'].join('\n'));
+});
+
+test('a return line reads and rewrites its value, keeping a trailing comment', () => {
+  assert.equal(returnValueOf('return x + 1;'), 'x + 1');
+  assert.equal(returnValueOf('  return ;'), '');
+  assert.equal(returnValueOf('return (a > b) ? a : b; // larger'), '(a > b) ? a : b');
+  assert.equal(returnValueOf('int v = 0;'), null);
+  assert.equal(returnValueOf('returned = 1;'), null);
+  assert.equal(withReturnValue('return 0;', 'total'), 'return total;');
+  assert.equal(withReturnValue('return 0; // done', 'n * 2;'), 'return n * 2; // done');
+  assert.equal(withReturnValue('return 1;', '  '), 'return;');
 });

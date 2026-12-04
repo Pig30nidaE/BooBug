@@ -315,8 +315,19 @@ export function Editor(props: EditorProps) {
     const current = view.current;
     if (current === null || shownId.current !== fileId) return;
     const doc = current.state.doc;
-    if (doc.length === text.length && doc.toString() === text) return;
-    current.dispatch({ changes: { from: 0, to: doc.length, insert: text } });
+    const old = doc.toString();
+    if (old === text) return;
+    // Replace only the changed middle, so the caret stays where it was instead of jumping to
+    // line 1 (which would also walk the manor explorer to the file's first room).
+    let from = 0;
+    const max = Math.min(old.length, text.length);
+    while (from < max && old.charCodeAt(from) === text.charCodeAt(from)) from += 1;
+    let tail = 0;
+    while (tail < max - from &&
+      old.charCodeAt(old.length - 1 - tail) === text.charCodeAt(text.length - 1 - tail)) tail += 1;
+    current.dispatch({
+      changes: { from, to: old.length - tail, insert: text.slice(from, text.length - tail) },
+    });
   }, [fileId, text]);
 
   useEffect(() => {

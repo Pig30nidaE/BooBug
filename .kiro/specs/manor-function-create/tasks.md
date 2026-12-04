@@ -1,0 +1,22 @@
+# Implementation Plan: manor-function-create
+
+- [x] 1. spec 작성
+- [x] 2. 순수 모듈과 테스트 (`function-create.ts`, `function-create.test.ts`, fast-check 위치 속성)
+  - _Requirements: 2, 3, 4, 5_
+- [x] 3. 창과 핫바 8 (`manor-function-composer.tsx`, `manor-play.tsx`, `manor-world.ts`, `manor-keys.ts`)
+  - _Requirements: 1, 2, 3_
+- [x] 4. 앱 연결: 파일에 쓰기, 되돌리기 기록, 에디터 줄 이동, 방으로 이동 (`app.tsx`)
+  - _Requirements: 6, 7_
+- [x] 6. 호출 함수 검색 (`call-search.ts`, `call-search.test.ts`, `manor-call-search.tsx`)
+  - _Requirements: 8_
+  - 브라우저 확인(2026-12-02): 빈 칸은 전체, `tw` → twice·add_two, ↓·Enter로 `reset_all()`(void), `add` → Enter로 `add_two(a, b)`, 결과 변수 `v` → Enter로 넣음
+- [x] 7. 수정 모드에서 return에 E로 반환값 바꾸기 (`returnValueOf`/`withReturnValue`, `ManorWorld.setEditable`, 정거장 편집 창)
+  - _Requirements: 9_
+  - 브라우저 확인(2026-12-02): `return 0; // result`에 E → `Change return value · L5`, 값 비우면 오류, `y + 1` → `return y + 1; // result`. void `noop()`의 `return;`에 E → `no value`, 값 넣으면 오류
+  - 2026-12-02 고침: `return square(x) * 2;`도 E로 함수에 들어가지 않고 값을 고친다. 저택 편집 뒤 에디터가 문서 전체를 바꿔 커서가 1줄로 가고 탐험자가 첫 방으로 가던 문제를 바뀐 부분만 바꾸게 고침(`editor.tsx`)
+- [ ] 5. 마무리
+  - [x] 5.1 브라우저 확인(2026-12-02, 두 파일 프로젝트): 이미 있는 이름 오류, main.c `Before main()`에 `int cube(int x)`와 선언 → 방 4개, 탐험자가 cube() 방, 에디터 9줄. 핫바 8 → util.c 파일 끝에 `void greet(void)` → util.c 탭, greet() 방. Ctrl/Cmd+Z로 되돌림
+  - [x] 5.2 README 사용법, steering product.md
+  - [ ] 5.3 디버그 중 만들고 Apply 뒤 방으로 가는지 브라우저 확인
+  - [x] 5.5 main(#46) 병합 뒤 다시 확인(2026-12-02): Code tools 창 안에서 새 함수·호출 검색·반환값 편집 동작. 캡처 `new-function.png`, `call-search.png`, `return-edit.png`
+  - [ ] 5.4 캡처를 붙인 PR (G5)
