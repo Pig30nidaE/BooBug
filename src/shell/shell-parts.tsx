@@ -405,7 +405,8 @@ interface ResizeHandleProps {
 // A 4px bar between two panels. Drag to resize; arrow keys move it by 16px.
 export function ResizeHandle({ axis, onDrag, onStart, label }: ResizeHandleProps) {
   return (
-    // biome-ignore lint/a11y/useSemanticElements: a focusable separator is the ARIA pattern
+    // A focusable div with role="separator" is the ARIA pattern for a resize handle;
+    // <hr> cannot take focus.
     <div
       className={`resize ${axis}`}
       role="separator"

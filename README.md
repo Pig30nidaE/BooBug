@@ -4,7 +4,7 @@ A game that moves through code. First language: **C**.
 
 - Code is the game map. Functions become **rooms**, and the execution point is an **inhabitant**.
 - Stepping through the code moves the inhabitant between rooms. `malloc` and `free` make objects appear and disappear.
-- C is compiled by the **clang + LLDB bridge** on the dev server and run line by line under LLDB. The same screens rewind that recording.
+- C is compiled by the **clang + LLDB bridge** in the local Vite server (`pnpm start`, `pnpm dev`) and run line by line under LLDB. The same screens rewind that recording.
 
 > **Requirements**
 > - Development needs Node.js 24 and pnpm (via corepack). The app is shown in a current web browser.
@@ -22,7 +22,11 @@ It never compiles C, reads local projects or sends commands to a backend.
 ```bash
 pnpm install
 pnpm dev:demo
-# Static deployment:
+```
+
+To check the static build:
+
+```bash
 pnpm build:demo
 pnpm preview:demo
 ```
@@ -122,7 +126,7 @@ See bugs such as memory leaks, and fix them inside the game.
 | Part | Role | Folder |
 |---|---|---|
 | Interpreter | Parses a subset of C and runs one statement at a time. Produces an immutable state per step (call stack, variables, heap) | `src/interp/` |
-| Bridge | Vite dev server plugin. Compiles with `clang -g -O0`, runs line by line under `lldb-dap` and records frames, variables, `malloc`/`free` and output. Also opens live LLDB sessions | `server/bridge/` |
+| Bridge | Vite server plugin (`pnpm dev`, `pnpm start`). Compiles with `clang -g -O0`, runs line by line under `lldb-dap` and records frames, variables, `malloc`/`free` and output. Also opens live LLDB sessions | `server/bridge/` |
 | Browser demo | Simulated execution and in-memory workspace, without the native bridge or local file access | `src/demo/` |
 | Shared state | Holds the source, run history, selected step, breakpoints and output. Does rewind and resume. The game attaches here. Turns bridge recordings into the same session format (`native/`) | `src/state/` |
 | Panels | Editor (CodeMirror 6), toolbar, inspector (notebook), timeline, console, terminal (xterm), help | `src/panels/` |
@@ -154,11 +158,11 @@ See bugs such as memory leaks, and fix them inside the game.
 | Game | Three.js 0.187.0 | 3D manor. See [asset licenses](THIRD_PARTY_LICENSES.md) |
 | Editor | CodeMirror 6 (`@codemirror/lang-cpp`) | `src/panels/editor/`. Syntax colors, line numbers, current-line highlight |
 | Execution | Hand-written TypeScript C interpreter (recursive-descent parser, explicit call stack) | `src/interp/`. Frozen state per step |
-| Real C execution | clang + `lldb-dap` (Debug Adapter Protocol) | `server/bridge/`. Dev server only. Serves only same-origin requests with the `X-BooBug` header. Records up to 3,000 steps |
+| Real C execution | clang + `lldb-dap` (Debug Adapter Protocol) | `server/bridge/`. Runs under `pnpm dev` and `pnpm start`. Serves only same-origin requests with the `X-BooBug` header. Records up to 3,000 steps |
 | Rewind and resume | Snapshot history | `src/state/`. Up to 10,000 steps |
 | Language | TypeScript 7 strict | `tsconfig.json` |
 | Tests | Node `node:test` + fast-check properties | `src/**/*.test.ts`, `server/**/*.test.ts`, `pnpm test`. Bridge tests are skipped without clang or lldb-dap |
-| Format/lint | Biome 2.6.8 | `biome.json` not written yet |
+| Checks | tsc (`pnpm typecheck`) + PRoof model checker | no separate format/lint tool (2026-12-05) |
 | Package | pnpm 12.23.0 (corepack) | `pnpm-lock.yaml` |
 
 One package at the repository root, no monorepo. Folder boundaries are enforced by collaboration rules A1–A4.
@@ -174,7 +178,6 @@ One package at the repository root, no monorepo. Folder boundaries are enforced 
 | React / react-dom | 19.3.1 |
 | CodeMirror | `codemirror` 6.0.2, `@codemirror/view` 6.43.15, `@codemirror/state` 6.7.6, `@codemirror/language` 6.13.1, `@codemirror/lang-cpp` 6.0.3 |
 | fast-check | 4.11.0 |
-| Biome | 2.6.8 |
 | clang, lldb-dap | Installed version (Xcode Command Line Tools on macOS) |
 
 ## Language
@@ -205,14 +208,13 @@ Install Node.js 24 and the local clang + LLDB tools listed in [Requirements](#bo
 ```sh
 git clone https://github.com/Pig30nidaE/BooBug.git
 cd BooBug
-corepack enable pnpm              # pnpm 12.23.0 from package.json
+corepack enable pnpm
 pnpm install --frozen-lockfile
-pnpm build                        # build the app into dist/
-pnpm start                        # serve dist/ with the bridge, http://127.0.0.1:5173/
-pnpm dev                          # development: dev server with hot reload and the bridge
-pnpm test                         # node --test, no watch mode
-pnpm exec tsc --noEmit            # strict type check
+pnpm build
+pnpm start
 ```
+
+`corepack enable pnpm` uses pnpm 12.23.0 from `package.json`. `pnpm build` builds the app into `dist/`, and `pnpm start` serves `dist/` with the bridge at `http://127.0.0.1:5173/`. Press Ctrl+C to stop it.
 
 Open `http://127.0.0.1:5173/`, choose **Open folder** in Files, and select your local C project.
 Use **Start Debug** to compile and explore your own code.
@@ -247,7 +249,7 @@ The code hotbar and timeline controls scroll horizontally when needed.
 
 An actual NULL or invalid-memory access opens a pit beneath the execution guide.
 **Rewind before fault** restores the floor; **Open failing line** opens the source.
-Try `examples/native/null-access.c` with the local development server's clang +
+Try `examples/native/null-access.c` with the local server's (`pnpm start`, `pnpm dev`) clang +
 LLDB bridge. This example intentionally crashes. Zero-valued variables and
 `free(NULL)` do not trigger a pit. Reduced motion disables falling and rotation.
 
@@ -273,6 +275,37 @@ The workspace has one project folder.
 - Focus an editor tab and use Left/Right to switch tabs, or Home/End to select the first/last tab.
 
 Planned (workspace-tools): stacking overlapping timeline event markers (task 11). Nice-to-have features such as variable hover, patch preview and a watch list (task 15) wait for a human go-ahead.
+
+## Build from source
+
+```sh
+corepack enable pnpm
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+`pnpm dev` runs the development server with hot reload and the bridge at `http://127.0.0.1:5173/`.
+
+Real C execution needs `clang` and `lldb-dap`. On macOS, run `xcode-select --install`. On Linux (not yet verified), install LLVM and check that `clang --version` and `lldb-dap` are found on `PATH`. Windows is not supported. Without them, C does not run. Details are in `.kiro/specs/native-bridge/`.
+
+Checks:
+
+| Command | What it does |
+|---|---|
+| `pnpm start` | Serves the `pnpm build` output in `dist/` with the bridge at `http://127.0.0.1:5173/`. No hot reload |
+| `pnpm dev` | Development server with hot reload and the bridge, at the same `http://127.0.0.1:5173/` |
+| `pnpm build` | Static build into `dist/`. The static files alone have no bridge |
+| `pnpm dev:demo` | Browser demo dev server, no bridge. Default address `http://127.0.0.1:5173/` |
+| `pnpm build:demo` | Static demo build into `dist-demo/` |
+| `pnpm preview:demo` | Serves `dist-demo/` at `http://127.0.0.1:4173/` |
+| `pnpm test` | `node --test` over `src/` and `server/`, fast-check properties, no watch mode. Bridge tests are skipped without clang or lldb-dap |
+| `pnpm typecheck` (`pnpm exec tsc --noEmit`) | Strict type check |
+| `pnpm test:e2e` | Builds the app and the demo and checks them in a browser. See below |
+| `pnpm hooks:install` | Sets `.githooks/` as the Git hooks folder. After that, `git push` runs `pnpm typecheck` and `pnpm test:e2e` |
+
+Ports: `pnpm start`, `pnpm dev` and `pnpm dev:demo` all use 5173, so run one at a time. `pnpm preview:demo` uses 4173 (the Vite default). If a port is busy, Vite moves to the next free port and prints that address; open the printed address.
+
+`pnpm test:e2e` runs `pnpm build` and `pnpm build:demo`, serves the app with `pnpm start` on 5173 and the demo with `pnpm preview:demo` on 4173, checks them with ego-browser and stops the servers. Both servers start with `--strictPort`. Both ports must be free; if one is busy, the run shows the listening process and fails. Stop `pnpm dev` or `pnpm start` first. At start it clears browser storage for the two origins (`http://127.0.0.1:5173`, `http://127.0.0.1:4173`) in the default ego-browser profile, so a BooBug workspace you kept in that browser (open folder, tabs, edits not written to disk) is wiped. The app check covers edit mode, the editor, panels and help; the demo check covers the memory leak flow. Without ego-browser it prints SKIPPED and exits 0; with `REQUIRE_E2E=1` it fails. If `/bridge/health` reports that clang or lldb-dap is missing, it reports the real C debug check as skipped and runs the rest; with `REQUIRE_E2E=1` that also fails. It takes about 7 seconds plus build time. After `pnpm hooks:install`, `git push` runs it together with `pnpm typecheck`; `SKIP_E2E=1 git push` skips it.
 
 ## License
 

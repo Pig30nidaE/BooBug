@@ -15,6 +15,8 @@ Phaser 4 + CodeMirror 6 + React + Vite + TypeScript 해석기로 만들고, pnpm
 
 2026-11-29: C는 clang + lldb-dap으로만 돌린다. TypeScript 해석기는 C 실행과 진단에 쓰지 않는다. 브리지가 없으면 C를 돌리지 않고 필요한 것을 알린다. `src/interp/`는 공통 타입(`types.ts`)과 테스트용 기록 만들기에만 남는다. 내장 예제는 실제 C(`examples/c/`)다.
 
+2026-12-05: Biome을 쓰지 않기로 정함.
+
 ## 근거
 
 `feat/codemirror-spike` 브랜치의 `.kiro/specs/codemirror-spike/results.md` (2026-11-24 비교 실험):
@@ -47,6 +49,7 @@ Phaser 4 + CodeMirror 6 + React + Vite + TypeScript 해석기로 만들고, pnpm
 | 게임 화면은 Three.js 3D 저택 하나 (2026-12-02) | 실제로 쓰는 화면은 3D 저택뿐이고, 2.5D 맵은 WebGL이 없을 때만 나와 관리 비용만 들었다. CC0 3D 팩으로 방·복도를 만든다(힙 묘지는 2026-12-04 #50에서 지움) | Phaser 4 2.5D 호출 맵(2026-11-24 결정, 2026-12-02 지움), 직접 짠 Canvas 던전 렌더러(`desktop/dungeon.js`) |
 | 언어는 TypeScript strict | 해석기 상태와 패널이 같은 타입을 본다 | JavaScript + `checkJs` |
 | 패키지는 pnpm (`pnpm-lock.yaml`) | 시제품에서 문제없이 썼다. corepack으로 버전을 고정한다 | npm (`package-lock.json`) |
+| 포맷·린트 도구를 쓰지 않는다. 타입 검사는 tsc, 나머지 팀 규칙은 PRoof 모델 검사기 (2026-12-05) | Biome은 `package.json`에도 `biome.json`에도 들어온 적이 없다. 훅은 `biome.json`이 없어 아무것도 검사하지 않았고, 그 사이 규칙 S4, S6, S8, S10, A1–A3은 실제로 PRoof 모델이 봤다. 쓰지 않는 도구를 담당으로 적으면 검사하는 곳이 잘못 읽힌다. 새 의존성 없이 tsc(S11, `verbatimModuleSyntax`로 S5)와 PRoof 모델 검사기로 나눈다 | Biome 2.6.8(2026-11-24 결정, 설치하지 않음), ESLint + Prettier |
 
 ## 유지되는 결정
 
@@ -56,7 +59,6 @@ Phaser 4 + CodeMirror 6 + React + Vite + TypeScript 해석기로 만들고, pnpm
 | 진실은 한 곳이다. 소스 텍스트와 실행 기록은 공통 상태(`src/state/`)에 있다 | 에디터, 콘솔, 수첩, 타임라인, 게임이 어긋나지 않는다 | 패널마다 따로 들고 있기 |
 | 게임 행동은 패치(코드 변경)와 런타임 행동(지금 상태만 변경)으로 나눈다 | 코드를 바꾸는 일과 지금만 바꾸는 일은 길이 다르다 | 한 길로 처리 |
 | 편집해도 같은 함수·문장은 같은 ID | 화면이 깜빡이지 않는다. 지금은 줄 번호를 쓰고, 안정 ID는 예정 | 매번 새 ID |
-| 포맷·린트는 Biome, 타입 검사는 tsc, 나머지 팀 규칙은 PRoof 모델 검사기 | 기계로 잡히는 규칙은 도구로, 맥락이 필요한 규칙은 모델로 나눈다 | ESLint + Prettier |
 
 ## 미결 사항
 
@@ -70,7 +72,6 @@ Phaser 4 + CodeMirror 6 + React + Vite + TypeScript 해석기로 만들고, pnpm
 | 저택에서 코드 고치기(핫바 넣기, Space 지우기)의 확정 단계 | 지금은 미리보기 없이 바로 에디터 텍스트를 바꾼다. 핵심 원칙 2(패치는 미리보기 → 확정)와 맞출지 정해야 한다 (`manor-flow` 10.6) |
 | 런타임 행동(free, kill, reap, close)을 해석기 상태에 적용하는 방법 | 미정 |
 | 좀비 프로세스·교착 상태 예제에 필요한 `fork`, 스레드 | 범위 밖. 나중에 정함 |
-| Kiro 훅 | `guard-main`, `post-task-verify`, `examples-regression`, `biome-on-save`(새 구조 `src`·`scripts`, `.tsx` 포함으로 수정함), `kiro-usage-log`, `ui-english-check`를 `.kiro/hooks/`에 만들었다. 프롬프트 훅 둘은 실제 발동을 아직 확인하지 못했다 |
+| Kiro 훅 | `guard-main`, `post-task-verify`, `examples-regression`, `kiro-usage-log`, `ui-english-check`를 `.kiro/hooks/`에 만들었다. 프롬프트 훅 둘은 실제 발동을 아직 확인하지 못했다 |
 | 예제 회귀의 출력 비교 | 해석기에 `printf`가 없어 종료 값·상태·누수 개수·오류·단계 수만 비교한다. `interpreter-pointers`에서 출력 필드를 더함 |
-| `biome.json` 작성 | 준비 중 |
 | 에셋 다시 만들기 | 음원은 `media/haunted-manor/soundkit.py`의 원본을 보존한다. 재생성 절차는 `media/haunted-manor/README.md`를 따른다. 이전 2D 아틀라스와 그 제작 원본은 현재 앱과 분리한다. `scripts/prepare-manor-assets.py`가 선택한 3D 모델을 가져온다. 제작 원본과 라이선스를 유지한다 |

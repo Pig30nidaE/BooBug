@@ -20,8 +20,7 @@ inclusion: always
 | fast-check | 4.11.0 (속성 테스트) |
 | xterm | `@xterm/xterm` 6.0.0, `@xterm/addon-fit` 0.11.0 (터미널 화면) |
 | node-pty | 1.1.0 (devDependency, `BOOBUG_SHELL=1`일 때 셸 터미널) |
-| Biome | 2.6.8 (아직 `package.json`에 없음) |
-| clang, lldb-dap | 설치된 버전 (실제 C 실행, 개발 서버에서만) |
+| clang, lldb-dap | 설치된 버전 (실제 C 실행, `pnpm dev`·`pnpm start`에서만) |
 
 Electron, VSCodium은 쓰지 않는다.
 
@@ -31,8 +30,7 @@ clang과 lldb-dap은 실제 C 실행에 쓴다(2026-11-29 결정). `server/bridg
 
 | 도구 | 상태 |
 |---|---|
-| Biome | `biome.json` 아직 없음. 2칸 들여쓰기·작은따옴표·`noConsole`·파일 이름 규칙·A1–A3 import 제한을 적어야 동작 |
-| tsc | `tsconfig.json` (strict, `noEmit`). `pnpm exec tsc --noEmit` |
+| tsc | `tsconfig.json` (strict, `noEmit`). `pnpm exec tsc --noEmit`. S11, S5(`verbatimModuleSyntax`) |
 | PRoof 모델 | 도구로 안 되는 규칙 담당 (README.ko.md `### 도구 검사`) |
 
 ## 빌드
@@ -40,12 +38,22 @@ clang과 lldb-dap은 실제 C 실행에 쓴다(2026-11-29 결정). `server/bridg
 ```sh
 corepack enable pnpm
 pnpm install --frozen-lockfile
-pnpm dev          # http://127.0.0.1:5173/, 핫 리로드
-pnpm test         # node --test (src/, server/), 감시 모드 없음
-pnpm typecheck    # tsc --noEmit
-pnpm test:e2e     # scripts/e2e.sh, .githooks/pre-push에서도 돈다 (pnpm hooks:install)
-pnpm exec tsc --noEmit
-pnpm build        # dist/
-pnpm start        # dist/를 브리지와 함께 띄움 (vite preview, 핫 리로드 없음)
+pnpm build
+pnpm start
 ```
+
+| 명령 | 하는 일 |
+|---|---|
+| `pnpm start` | `dist/`를 브리지와 함께 `http://127.0.0.1:5173/`에서 띄움 (vite preview, 핫 리로드 없음) |
+| `pnpm dev` | 개발 서버와 브리지, `http://127.0.0.1:5173/`, 핫 리로드 |
+| `pnpm build` | `dist/`. 정적 파일만으로는 브리지 없음 |
+| `pnpm dev:demo` | 데모 개발 서버, 브리지 없음, 기본 `http://127.0.0.1:5173/` |
+| `pnpm build:demo` | `dist-demo/` |
+| `pnpm preview:demo` | `dist-demo/`를 `http://127.0.0.1:4173/`에서 띄움 |
+| `pnpm test` | `node --test` (src/, server/), 감시 모드 없음 |
+| `pnpm typecheck` (`pnpm exec tsc --noEmit`) | `tsc --noEmit` |
+| `pnpm test:e2e` | `scripts/e2e.sh`. 두 빌드 뒤 `pnpm start`(5173)와 `pnpm preview:demo`(4173)를 `--strictPort`로 띄워 ego-browser로 검사. 두 포트가 비어야 함. ego-browser 기본 프로필의 두 출처 저장소를 지움. ego-browser·clang·lldb-dap이 없으면 건너뜀, `REQUIRE_E2E=1`이면 실패 |
+| `pnpm hooks:install` | `.githooks/`를 훅 폴더로. `git push`가 `pnpm typecheck`와 `pnpm test:e2e`를 돌림, `SKIP_E2E=1`로 건너뜀 |
+
+포트: `pnpm start`, `pnpm dev`, `pnpm dev:demo`는 모두 5173이라 하나만 띄운다. `pnpm preview:demo`는 4173(Vite 기본값). `--strictPort`가 없으면 포트가 찰 때 Vite가 다음 빈 포트로 옮기고 주소를 출력한다.
 
