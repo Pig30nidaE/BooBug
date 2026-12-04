@@ -7,6 +7,7 @@
 | 저택 | `src/game/manor-play.tsx`, `manor-world.ts`, `manor-keys.ts` | 핫바 8 버튼과 `Digit8`(`composeFunction` 액션). 만든 이름을 `pendingRoom`에 두고 `rooms`에 나타나면 `goTo` |
 | 앱 | `src/app.tsx` | `functionFiles`(쓸 수 있는 프로젝트 C 파일과 함수), `onManorCreateFunction`: 검사, 파일 열기, `editOpenFile`, 저택 편집 기록(되돌리기), 에디터 줄 이동, 콘솔 알림 |
 | 호출 검색 | `src/game/call-search.ts`, `manor-call-search.tsx` | `RoomSource`에서 반환 타입·매개변수를 읽는 `callTarget`, 순위 `searchCallTargets`. 콤보박스(listbox)는 폼 안 한 줄로 그린다(아래 도구 줄이 스크롤이라 떠 있는 목록은 잘림) |
+| include | `src/state/include-add.ts`, `src/game/manor-include-composer.tsx`, `server/bridge/headers.ts`, `src/platform/bridge.ts` | `addInclude`, `removeInclude`, `includeError`, `suggestedHeaders`, `relativeInclude`, `rankHeaders`, `IncludeTarget`(A4). 브리지 `GET /bridge/headers?q=`가 `clang -E -v`의 include 경로를 한 번 읽어(깊이 3, 최대 30,000개) 순위대로 40개를 돌려준다. 앱의 `editIncludes`가 쓰기·되돌리기 기록을 한다. 핫바 9, `Digit9`(`composeInclude` 액션) |
 
 ## 위치 규칙
 

@@ -86,3 +86,17 @@ export async function stopLiveLldb(sessionId?: string): Promise<void> {
     body: JSON.stringify(sessionId === undefined ? {} : { sessionId }),
   }).catch(() => {});
 }
+
+// Headers clang can find with `#include <…>` that match `query`, best first. Null without the
+// bridge (static build), so the caller falls back to its built-in list.
+export async function searchSystemHeaders(query: string): Promise<string[] | null> {
+  try {
+    const res = await fetch(`/bridge/headers?q=${encodeURIComponent(query)}`, { headers: HEADERS });
+    if (!res.ok) return null;
+    const body: unknown = await res.json();
+    const list = (body as { headers?: unknown }).headers;
+    return Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string') : null;
+  } catch {
+    return null;
+  }
+}
